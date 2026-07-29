@@ -1,0 +1,272 @@
+package config
+
+// Satu-satunya tempat environment variable dibaca.
+// Package lain memanggil config.Get() dan tidak pernah menyentuh os.Getenv,
+// supaya jelas apa saja yang bisa dikonfigurasi dan apa nilai defaultnya.
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"log"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	EnvDevelopment = "development"
+	EnvProduction  = "production"
+)
+
+type Server struct {
+	Env           string // development | production
+	Port          string // port HTTP backend, mis. "8080"
+	UploadDir     string // folder penyimpanan dokumen
+	FrontendURL   string // base URL frontend, dipakai untuk redirect & link email
+	AllowedOrigin string // nilai Access-Control-Allow-Origin
+}
+
+type Database struct {
+	URL string
+}
+
+type Auth struct {
+	Secret     string        // kunci HMAC untuk menandatangani token
+	SessionTTL time.Duration // masa berlaku token login
+}
+
+type Accounts struct {
+	AdminUsername    string
+	AdminPassword    string
+	ReviewerPassword string // password awal akun reviewer yang di-seed
+}
+
+type Review struct {
+	Stages []string // urutan role yang harus menyetujui (maks. 3)
+}
+
+type Google struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+}
+
+type VendorAccount struct {
+	AllowedEmailDomains []string      // kosong = semua domain boleh
+	RequireVerification bool          // wajib klik link verifikasi sebelum bisa login
+	VerificationTTL     time.Duration // masa berlaku link verifikasi
+	PasswordResetTTL    time.Duration // masa berlaku link reset password
+	MinPasswordLength   int
+}
+
+type SMTP struct {
+	Host     string
+	Port     string
+	Username string
+	Password string
+	From     string
+	FromName string
+}
+
+type Config struct {
+	Server        Server
+	Database      Database
+	Auth          Auth
+	Accounts      Accounts
+	Review        Review
+	Google        Google
+	VendorAccount VendorAccount
+	SMTP          SMTP
+}
+
+var current Config
+
+// Get mengembalikan konfigurasi yang sudah dimuat. Panggil Load() lebih dulu di main().
+func Get() Config { return current }
+
+// Load membaca file .env (kalau ada) lalu seluruh environment variable.
+//
+// Urutan file: .env → .env.<APP_ENV> → .env.local
+// File yang belakangan TIDAK menimpa yang sudah terisi, dan environment asli
+// selalu menang atas isi file — lihat dotenv.go.
+func Load() Config {
+	appEnv := envOr("APP_ENV", EnvDevelopment)
+	loadDotEnvFiles(".env", ".env."+appEnv, ".env.local")
+	// APP_ENV bisa saja baru terdefinisi di dalam file .env.
+	appEnv = envOr("APP_ENV", appEnv)
+
+	current = Config{
+		Server: Server{
+			Env:           appEnv,
+			Port:          envOr("PORT", "8080"),
+			UploadDir:     envOr("UPLOAD_DIR", "./uploads"),
+			FrontendURL:   strings.TrimRight(envOr("FRONTEND_URL", "http://localhost:3000"), "/"),
+			AllowedOrigin: envOr("ALLOWED_ORIGIN", "*"),
+		},
+		Database: Database{
+			URL: envOr("DATABASE_URL", "postgres://admin:secretpassword@localhost:5432/mydatabase?sslmode=disable"),
+		},
+		Auth: Auth{
+			Secret:     envOr("AUTH_SECRET", ""),
+			SessionTTL: envDuration("SESSION_TTL_HOURS", 12*time.Hour),
+		},
+		Accounts: Accounts{
+			AdminUsername:    envOr("ADMIN_USERNAME", "jne_admin"),
+			AdminPassword:    envOr("ADMIN_PASSWORD", "Jn3@2026!"),
+			ReviewerPassword: envOr("REVIEWER_PASSWORD", envOr("ADMIN_PASSWORD", "Jn3@2026!")),
+		},
+		Review: Review{
+			Stages: envList("REVIEW_STAGES", []string{"admin"}, 3),
+		},
+		Google: Google{
+			ClientID:     envOr("GOOGLE_CLIENT_ID", ""),
+			ClientSecret: envOr("GOOGLE_CLIENT_SECRET", ""),
+			RedirectURL:  envOr("GOOGLE_REDIRECT_URL", ""),
+		},
+		VendorAccount: VendorAccount{
+			AllowedEmailDomains: envList("ALLOWED_EMAIL_DOMAINS", nil, 0),
+			RequireVerification: envBool("REQUIRE_EMAIL_VERIFICATION", true),
+			VerificationTTL:     envDuration("EMAIL_VERIFICATION_TTL_HOURS", 24*time.Hour),
+			PasswordResetTTL:    envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
+			MinPasswordLength:   envInt("MIN_PASSWORD_LENGTH", 8),
+		},
+		SMTP: SMTP{
+			Host:     envOr("SMTP_HOST", ""),
+			Port:     envOr("SMTP_PORT", "587"),
+			Username: envOr("SMTP_USERNAME", ""),
+			Password: envOr("SMTP_PASSWORD", ""),
+			From:     envOr("SMTP_FROM", envOr("SMTP_USERNAME", "no-reply@jne.co.id")),
+			FromName: envOr("SMTP_FROM_NAME", "JNE Vendor Registration"),
+		},
+	}
+
+	// Redirect URL Google boleh dikosongkan: turunkan dari FRONTEND_URL.
+	if current.Google.RedirectURL == "" {
+		current.Google.RedirectURL = current.Server.FrontendURL + "/api/auth/google/callback"
+	}
+
+	// Tanpa AUTH_SECRET, token hangus setiap backend restart. Aman untuk dev, tidak untuk produksi.
+	if current.Auth.Secret == "" {
+		current.Auth.Secret = randomSecret()
+		log.Println("config: AUTH_SECRET belum diset — memakai secret acak, token akan hangus saat restart")
+	}
+
+	current.warn()
+	return current
+}
+
+// IsProduction dipakai untuk hal-hal yang berbeda antara dev dan produksi,
+// mis. mode gin dan penanda cookie Secure.
+func (c Config) IsProduction() bool { return c.Server.Env == EnvProduction }
+
+func (c Config) GoogleEnabled() bool {
+	return c.Google.ClientID != "" && c.Google.ClientSecret != ""
+}
+
+func (c Config) SMTPEnabled() bool { return c.SMTP.Host != "" }
+
+// warn menyalakan lampu kuning untuk konfigurasi yang berisiko di produksi.
+func (c Config) warn() {
+	log.Printf("config: APP_ENV=%s, review stages=%v", c.Server.Env, c.Review.Stages)
+	if !c.GoogleEnabled() {
+		log.Println("config: GOOGLE_CLIENT_ID/SECRET kosong — tombol 'Masuk dengan Google' dinonaktifkan")
+	}
+	if !c.SMTPEnabled() {
+		log.Println("config: SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
+	}
+	if !c.IsProduction() {
+		return
+	}
+	if os.Getenv("AUTH_SECRET") == "" {
+		log.Println("config: PERINGATAN — AUTH_SECRET wajib diisi di produksi")
+	}
+	if c.Server.AllowedOrigin == "*" {
+		log.Println("config: PERINGATAN — ALLOWED_ORIGIN masih '*', sebaiknya diisi origin frontend")
+	}
+	if c.Accounts.AdminPassword == "Jn3@2026!" {
+		log.Println("config: PERINGATAN — ADMIN_PASSWORD masih memakai nilai default")
+	}
+	if !c.SMTPEnabled() {
+		log.Println("config: PERINGATAN — SMTP belum dikonfigurasi, vendor tidak akan menerima email verifikasi")
+	}
+}
+
+// ================= Pembaca environment =================
+
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		log.Printf("config: %s bukan angka (%q), memakai default %d", key, v, def)
+		return def
+	}
+	return n
+}
+
+func envBool(key string, def bool) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		log.Printf("config: %s bukan boolean (%q), memakai default %v", key, v, def)
+		return def
+	}
+	return b
+}
+
+// envDuration membaca nilai dalam satuan jam, mis. SESSION_TTL_HOURS=12.
+func envDuration(key string, def time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	hours, err := strconv.ParseFloat(v, 64)
+	if err != nil || hours <= 0 {
+		log.Printf("config: %s bukan jumlah jam yang valid (%q), memakai default %v", key, v, def)
+		return def
+	}
+	return time.Duration(hours * float64(time.Hour))
+}
+
+// envList membaca daftar yang dipisah koma. max 0 = tanpa batas.
+func envList(key string, def []string, max int) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def
+	}
+	out := []string{}
+	for _, part := range strings.Split(raw, ",") {
+		if p := strings.ToLower(strings.TrimSpace(part)); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return def
+	}
+	if max > 0 && len(out) > max {
+		log.Printf("config: %s dibatasi %d item, sisanya diabaikan", key, max)
+		out = out[:max]
+	}
+	return out
+}
+
+func randomSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		log.Fatalf("config: tidak bisa membuat secret acak: %v", err)
+	}
+	return hex.EncodeToString(b)
+}

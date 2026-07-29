@@ -58,3 +58,79 @@ export async function vendorJson<T>(input: string, init: RequestInit = {}): Prom
   if (!res.ok) throw new Error((data as { error?: string }).error || "Terjadi kesalahan pada server");
   return data as T;
 }
+
+// ================= Endpoint akun (tanpa token) =================
+
+/** postJson memanggil endpoint publik dan melempar pesan error dari backend apa adanya. */
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || "Terjadi kesalahan pada server");
+  return data as T;
+}
+
+/** Cara masuk apa saja yang aktif di server ini. */
+export interface AuthOptions {
+  google: boolean;
+  password: boolean;
+  verification_required: boolean;
+  min_password_length: number;
+  allowed_email_domains: string[] | null;
+}
+
+export function fetchAuthOptions(): Promise<AuthOptions> {
+  return fetch("/api/auth/vendor/options").then((r) => r.json());
+}
+
+/** Respons login/reset yang langsung memberi sesi. */
+interface SessionResponse {
+  token: string;
+  email: string;
+  name: string;
+}
+
+export async function loginWithPassword(email: string, password: string): Promise<VendorProfile> {
+  const data = await postJson<SessionResponse>("/api/auth/vendor/login", { email, password });
+  const profile = { email: data.email, name: data.name };
+  saveVendorSession(data.token, profile);
+  return profile;
+}
+
+export interface RegisterResult {
+  verification_required: boolean;
+  message: string;
+  token?: string;
+  email?: string;
+  name?: string;
+}
+
+/**
+ * Mendaftarkan akun baru. Kalau server tidak mewajibkan verifikasi email,
+ * respons sudah berisi token dan sesi langsung disimpan.
+ */
+export async function registerWithPassword(name: string, email: string, password: string): Promise<RegisterResult> {
+  const data = await postJson<RegisterResult>("/api/auth/vendor/register", { name, email, password });
+  if (data.token && data.email) {
+    saveVendorSession(data.token, { email: data.email, name: data.name ?? "" });
+  }
+  return data;
+}
+
+export function resendVerification(email: string): Promise<{ message: string }> {
+  return postJson("/api/auth/vendor/resend", { email });
+}
+
+export function requestPasswordReset(email: string): Promise<{ message: string }> {
+  return postJson("/api/auth/vendor/forgot", { email });
+}
+
+export async function resetPassword(token: string, password: string): Promise<VendorProfile> {
+  const data = await postJson<SessionResponse>("/api/auth/vendor/reset", { token, password });
+  const profile = { email: data.email, name: data.name };
+  saveVendorSession(data.token, profile);
+  return profile;
+}

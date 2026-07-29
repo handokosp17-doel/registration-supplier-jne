@@ -17,11 +17,21 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Environment
+# Environment — berisi kredensial, jangan pernah di-commit.
+# Yang boleh masuk repo hanya file contoh & default pengembangan:
+#   backend/.env.example, backend/.env.production.example, backend/.env.development
+#   frontend/.env.example
 .env
 .env.local
+.env.production
 .env.*.local
 backend/.env
+backend/.env.production
+
+# Build backend
+backend/server
+backend/main
+backend/uploads/
 
 # Office temp files
 ~$*

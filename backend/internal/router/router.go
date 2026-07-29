@@ -1,0 +1,110 @@
+package router
+
+// Seluruh rute HTTP dikumpulkan di satu file supaya permukaan API-nya
+// bisa dibaca sekali lihat.
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"backend/internal/auth"
+	"backend/internal/config"
+	"backend/internal/export"
+	"backend/internal/httpx"
+	"backend/internal/model"
+	"backend/internal/review"
+	"backend/internal/vendor"
+)
+
+// ReviewFields diekspor supaya main() bisa menyambungkannya ke package vendor
+// tanpa membuat import cycle antara vendor dan review.
+func ReviewFields(v *model.Vendor) []model.FieldRef { return review.Fields(v) }
+
+// New menyusun engine gin lengkap dengan middleware dan seluruh rute.
+func New(cfg config.Config) *gin.Engine {
+	r := gin.Default()
+
+	// Hanya percaya header X-Forwarded-For dari proxy internal
+	// (rewrite Next.js / reverse proxy di jaringan lokal & docker).
+	if err := r.SetTrustedProxies([]string{
+		"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+	}); err != nil {
+		panic("gagal mengatur trusted proxies: " + err.Error())
+	}
+
+	r.Use(cors(cfg), securityHeaders())
+	r.MaxMultipartMemory = 12 << 20
+
+	registerPublicRoutes(r)
+	registerVendorRoutes(r)
+	registerStaffRoutes(r, cfg)
+
+	return r
+}
+
+// ---------- Publik ----------
+
+func registerPublicRoutes(r *gin.Engine) {
+	r.GET("/api/ping", func(c *gin.Context) {
+		httpx.OK(c, gin.H{"message": "Backend JNE Vendor Registration berjalan"})
+	})
+
+	// Referensi tarif PPh dibutuhkan form registrasi sebelum apa pun tersimpan.
+	r.GET("/api/reference/pph", vendor.GetPphReference)
+
+	// Login staf JNE
+	r.POST("/api/auth/login", auth.StaffLogin)
+
+	// Akun supplier — email + password
+	r.GET("/api/auth/vendor/options", auth.VendorAuthOptions)
+	r.POST("/api/auth/vendor/register", auth.VendorRegister)
+	r.POST("/api/auth/vendor/login", auth.VendorLogin)
+	r.GET("/api/auth/vendor/verify", auth.VendorVerifyEmail)
+	r.POST("/api/auth/vendor/resend", auth.VendorResendVerification)
+	r.POST("/api/auth/vendor/forgot", auth.VendorForgotPassword)
+	r.POST("/api/auth/vendor/reset", auth.VendorResetPassword)
+
+	// Akun supplier — Google
+	r.GET("/api/auth/google/status", auth.GoogleStatus)
+	r.GET("/api/auth/google/start", auth.GoogleStart)
+	r.GET("/api/auth/google/callback", auth.GoogleCallback)
+}
+
+// ---------- Supplier ----------
+
+func registerVendorRoutes(r *gin.Engine) {
+	g := r.Group("/api", auth.VendorOnly())
+
+	g.GET("/vendor/me", auth.VendorMe)
+
+	// Membuat registrasi & mengunggah dokumennya
+	g.POST("/vendors", vendor.Create)
+	g.POST("/vendors/:id/documents", vendor.UploadDocument)
+
+	// Portal supplier
+	g.GET("/vendor/registrations", vendor.ListMine)
+	g.GET("/vendor/registrations/:id", vendor.GetMine)
+	g.PUT("/vendor/registrations/:id", vendor.UpdateMine)
+	g.POST("/vendor/registrations/:id/submit", vendor.SubmitMine)
+	g.DELETE("/vendor/registrations/:id", vendor.DeleteMine)
+	g.GET("/vendor/files/:name", vendor.ServeOwnedFile)
+}
+
+// ---------- Staf JNE ----------
+
+func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
+	g := r.Group("/api", auth.StaffOnly())
+
+	g.GET("/auth/me", auth.StaffMe)
+
+	g.GET("/vendors", vendor.List)
+	g.PUT("/vendors/:id", vendor.Update)
+	g.DELETE("/vendors/:id", vendor.Delete)
+
+	g.GET("/vendors/:id/review", review.Get)
+	g.POST("/vendors/:id/review", review.Submit)
+
+	g.StaticFS("/files", http.Dir(cfg.Server.UploadDir))
+	g.GET("/export", export.Excel)
+}

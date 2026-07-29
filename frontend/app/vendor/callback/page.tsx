@@ -1,6 +1,8 @@
 "use client";
 
-// Halaman transit setelah Google mengembalikan user.
+// Halaman transit untuk alur yang kembali dari luar aplikasi:
+// login Google, dan klik tautan verifikasi email.
+//
 // Backend mengirim token lewat fragment URL (#token=...&email=...) supaya token
 // tidak ikut tercatat di access log server maupun header Referer.
 
@@ -37,7 +39,9 @@ export default function VendorCallbackPage() {
     });
     // Bersihkan fragment supaya token tidak tertinggal di history browser.
     window.history.replaceState(null, "", "/vendor/callback");
-    router.replace("/vendor");
+    // verified=1 datang dari tautan verifikasi email — portal menampilkan
+    // sambutan singkat, bukan sekadar masuk diam-diam.
+    router.replace(params.get("verified") === "1" ? "/vendor?verified=1" : "/vendor");
   }, [router]);
 
   return (
