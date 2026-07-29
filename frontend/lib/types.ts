@@ -1,0 +1,171 @@
+export interface PphReference {
+  id: number;
+  tax_category: string;
+  object_category: string;
+  object_type: string;
+  qualification: string;
+  rate: number | null;
+  rate_note: string;
+  pph_category: string;
+  required_doc: string;
+  requires_validity: boolean;
+}
+
+export interface TaxMapping {
+  id: number;
+  pph_reference_id: number;
+  tax_category: string;
+  object_category: string;
+  object_type: string;
+  qualification: string;
+  rate: number | null;
+  rate_note: string;
+  pph_category: string;
+  required_doc: string;
+  kode_boq: string;
+  is_default: boolean;
+}
+
+// Contact person (mapping): 1-3 kontak per vendor. Kontak pertama = kontak utama.
+export interface Contact {
+  id: number;
+  name: string;
+  contact_type: string;
+  email: string;
+  phone: string;
+  phone2: string;
+}
+
+// Validitas dokumen (Valid From/To) melekat pada dokumennya sendiri, bukan pada tax mapping.
+export interface VendorDocument {
+  id: number;
+  doc_type: string;
+  doc_number: string;
+  file_name: string;
+  stored_name: string;
+  valid_from: string | null;
+  valid_to: string | null;
+  uploaded_at: string;
+  // Terisi bila dokumen terikat ke satu objek pajak/BOQ (Surat PKS / Penawaran Harga)
+  mapping_id: number | null;
+  kode_boq: string;
+}
+
+export interface Vendor {
+  id: number;
+  registration_no: string;
+  vendor_name: string;
+  record_type: string;
+  vendor_tax_category: string;
+  address_type: string;
+  address: string;
+  province: string;
+  city: string;
+  postal_code: string;
+  contact_name: string;
+  contact_type: string;
+  email: string;
+  phone: string;
+  mobile: string;
+  fax: string;
+  primary_contact: string;
+  npwp_name: string;
+  npwp_address: string;
+  npwp_nitku: string;
+  pkp_status: string;
+  payment_method: string;
+  bank_name: string;
+  bank_account_name: string;
+  bank_account_number: string;
+  bank_currency: string;
+  // Master-only: tidak ada di form registrasi, diisi manual di master data.
+  vendor_code: string;
+  vendor_group: string;
+  business_relationship: string;
+  business_unit: string;
+  sales_tax_group: string;
+  payment_terms: string;
+  pay_group: string;
+  bank_group: string;
+  bank_description: string;
+  bank_code: string;
+  // Alur persetujuan
+  status: RegistrationStatus;
+  review_stage: number;
+  owner_user_id: number | null;
+  owner_email: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  contacts: Contact[];
+  mappings: TaxMapping[];
+  documents: VendorDocument[];
+  // Hanya ada di endpoint dashboard supplier
+  rejected_count?: number;
+}
+
+export function formatRate(rate: number | null, note: string): string {
+  if (rate !== null && rate !== undefined) {
+    return `${parseFloat((rate * 100).toFixed(4))}%`;
+  }
+  return note || "-";
+}
+
+// ================= Alur persetujuan =================
+
+export type RegistrationStatus = "draft" | "submitted" | "approved" | "rejected";
+export type ReviewStatus = "approved" | "rejected";
+
+// Satu unit yang bisa di-approve/reject. Key-nya: "vendor.<kolom>", "contact.<id>",
+// "mapping.<id>", atau "document.<id>".
+export interface FieldRef {
+  key: string;
+  group: string;
+  label: string;
+  value: string;
+  file_name?: string;
+}
+
+export interface FieldReview {
+  stage: number;
+  role: string;
+  field_key: string;
+  status: ReviewStatus;
+  note: string;
+  reviewer: string;
+  updated_at: string;
+}
+
+export interface VendorUser {
+  id: number;
+  email: string;
+  name: string;
+  picture: string;
+  created_at: string;
+}
+
+export const STATUS_LABEL: Record<RegistrationStatus, string> = {
+  draft: "Draft",
+  submitted: "Menunggu Verifikasi",
+  approved: "Disetujui",
+  rejected: "Perlu Perbaikan",
+};
+
+export const STATUS_CLASS: Record<RegistrationStatus, string> = {
+  draft: "bg-zinc-100 text-zinc-600",
+  submitted: "bg-amber-100 text-amber-800",
+  approved: "bg-emerald-100 text-emerald-800",
+  rejected: "bg-red-100 text-jne-red",
+};
+
+// Field mana dari FieldRef.key yang bisa diperbaiki sendiri oleh supplier lewat form teks.
+// Dokumen ditangani terpisah (harus upload ulang file).
+export function fixKeyFor(fieldKey: string): string | null {
+  if (fieldKey.startsWith("vendor.")) {
+    const col = fieldKey.slice("vendor.".length);
+    // vendor_tax_category dihitung otomatis dari objek pajak, tidak diketik manual.
+    return col === "vendor_tax_category" ? null : fieldKey;
+  }
+  if (fieldKey.startsWith("mapping.")) return `${fieldKey}.kode_boq`;
+  return null; // contact.* & document.* punya penanganan sendiri
+}

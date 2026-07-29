@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: my_postgres_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: mydatabase
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d mydatabase"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: gin_backend
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgres://admin:secretpassword@db:5432/mydatabase?sslmode=disable
+      UPLOAD_DIR: /root/uploads
+      AUTH_SECRET: change-me-to-a-long-random-secret
+      ADMIN_USERNAME: jne_admin
+      ADMIN_PASSWORD: "Jn3@2026!"
+
+      # URL frontend: dipakai untuk redirect setelah login Google & link di email.
+      FRONTEND_URL: http://localhost:3000
+
+      # --- Login supplier via Google OAuth ---
+      # Buat OAuth Client (tipe "Web application") di https://console.cloud.google.com/apis/credentials
+      # lalu daftarkan Authorized redirect URI: http://localhost:3000/api/auth/google/callback
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      GOOGLE_REDIRECT_URL: http://localhost:3000/api/auth/google/callback
+      # Opsional: batasi domain email supplier, mis. "mitra.co.id,vendor.com". Kosong = bebas.
+      ALLOWED_EMAIL_DOMAINS: ""
+
+      # --- Alur persetujuan ---
+      # Urutan role yang harus menyetujui, dipisah koma (maksimal 3).
+      # Sekarang 1 role. Untuk 3 role beriringan, ubah jadi: procurement,tax,finance
+      # Akun reviewer otomatis dibuat dengan username jne_<role> dan password REVIEWER_PASSWORD.
+      REVIEW_STAGES: admin
+      REVIEWER_PASSWORD: "Jn3@2026!"
+
+      # --- Email notifikasi hasil verifikasi ---
+      # Kosongkan SMTP_HOST untuk mode uji: email tidak dikirim, hanya dicetak ke log backend.
+      SMTP_HOST: ""
+      SMTP_PORT: "587"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
+      SMTP_FROM_NAME: JNE Vendor Registration
+    volumes:
+      - upload_data:/root/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  upload_data:

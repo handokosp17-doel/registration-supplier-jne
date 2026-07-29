@@ -1,0 +1,98 @@
+// Daftar bank di Indonesia untuk dropdown "Bank Grup".
+// Dikurasi dari daftar bank umum (BUKU IV), bank syariah, bank digital, dan BPD
+// yang masih aktif. `abbr` dipakai untuk auto-generate "Nama Bank"
+// (3 huruf pertama abbr + "_" + 5 digit terakhir nomor rekening, mis. BCA_54321).
+
+export interface Bank {
+  abbr: string;
+  name: string;
+}
+
+export const BANKS: Bank[] = [
+  // Bank umum besar
+  { abbr: "BCA", name: "Bank Central Asia (BCA)" },
+  { abbr: "BRI", name: "Bank Rakyat Indonesia (BRI)" },
+  { abbr: "BNI", name: "Bank Negara Indonesia (BNI)" },
+  { abbr: "Mandiri", name: "Bank Mandiri" },
+  { abbr: "BSI", name: "Bank Syariah Indonesia (BSI)" },
+  { abbr: "BTN", name: "Bank Tabungan Negara (BTN)" },
+  { abbr: "CIMB", name: "Bank CIMB Niaga" },
+  { abbr: "Permata", name: "Bank Permata" },
+  { abbr: "Danamon", name: "Bank Danamon" },
+  { abbr: "Panin", name: "Bank Panin" },
+  { abbr: "Maybank", name: "Maybank Indonesia" },
+  { abbr: "OCBC", name: "Bank OCBC NISP" },
+  { abbr: "BTPN", name: "Bank BTPN" },
+  { abbr: "Mega", name: "Bank Mega" },
+  { abbr: "UOB", name: "Bank UOB Indonesia" },
+  { abbr: "DBS", name: "Bank DBS Indonesia" },
+  { abbr: "HSBC", name: "Bank HSBC Indonesia" },
+  { abbr: "SCB", name: "Standard Chartered Bank" },
+  { abbr: "Citibank", name: "Citibank Indonesia" },
+  { abbr: "Commonwealth", name: "Bank Commonwealth" },
+  { abbr: "Muamalat", name: "Bank Muamalat Indonesia" },
+  { abbr: "Bukopin", name: "KB Bukopin" },
+  { abbr: "Sinarmas", name: "Bank Sinarmas" },
+  { abbr: "Mestika", name: "Bank Mestika Dharma" },
+  { abbr: "Ganesha", name: "Bank Ganesha" },
+  { abbr: "Mayapada", name: "Bank Mayapada" },
+  { abbr: "Nobu", name: "Nobu Bank" },
+  { abbr: "QNB", name: "Bank QNB Indonesia" },
+  { abbr: "Woori", name: "Bank Woori Saudara (BWS)" },
+  { abbr: "Victoria", name: "Bank Victoria" },
+  { abbr: "Index", name: "Bank Index Selindo" },
+  { abbr: "ArthaGraha", name: "Bank Artha Graha Internasional" },
+  { abbr: "Capital", name: "Bank Capital Indonesia" },
+  { abbr: "MegaSyariah", name: "Bank Mega Syariah" },
+
+  // Bank digital
+  { abbr: "Jago", name: "Bank Jago" },
+  { abbr: "SeaBank", name: "SeaBank Indonesia" },
+  { abbr: "Neo", name: "Bank Neo Commerce" },
+  { abbr: "Allo", name: "Allo Bank Indonesia" },
+  { abbr: "Blu", name: "blu by BCA Digital" },
+  { abbr: "Jenius", name: "Jenius (Bank BTPN)" },
+  { abbr: "Superbank", name: "Superbank" },
+
+  // Bank Pembangunan Daerah (BPD)
+  { abbr: "BJB", name: "Bank BJB (Jabar Banten)" },
+  { abbr: "BJBS", name: "Bank BJB Syariah" },
+  { abbr: "DKI", name: "Bank DKI" },
+  { abbr: "Jateng", name: "Bank Jateng" },
+  { abbr: "Jatim", name: "Bank Jatim" },
+  { abbr: "DIY", name: "BPD DIY" },
+  { abbr: "Sumut", name: "Bank Sumut" },
+  { abbr: "Nagari", name: "Bank Nagari (Sumbar)" },
+  { abbr: "RiauKepri", name: "Bank Riau Kepri Syariah" },
+  { abbr: "SumselBabel", name: "Bank Sumsel Babel" },
+  { abbr: "Lampung", name: "Bank Lampung" },
+  { abbr: "Jambi", name: "Bank Jambi" },
+  { abbr: "Bengkulu", name: "Bank Bengkulu" },
+  { abbr: "Aceh", name: "Bank Aceh Syariah" },
+  { abbr: "Kalbar", name: "Bank Kalbar" },
+  { abbr: "Kalsel", name: "Bank Kalsel" },
+  { abbr: "Kalteng", name: "Bank Kalteng" },
+  { abbr: "Kaltimtara", name: "Bank Kaltimtara" },
+  { abbr: "Bali", name: "BPD Bali" },
+  { abbr: "NTB", name: "Bank NTB Syariah" },
+  { abbr: "NTT", name: "Bank NTT" },
+  { abbr: "Sulselbar", name: "Bank Sulselbar" },
+  { abbr: "SulutGo", name: "Bank SulutGo" },
+  { abbr: "Sultra", name: "Bank Sultra" },
+  { abbr: "Sulteng", name: "Bank Sulteng" },
+  { abbr: "Maluku", name: "Bank Maluku Malut" },
+  { abbr: "Papua", name: "Bank Papua" },
+];
+
+// Kode 3 huruf dari abbr bank (untuk auto Nama Bank).
+export function bankCode3(abbr: string): string {
+  return abbr.replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
+}
+
+// "Nama Bank" otomatis: 3 huruf pertama bank + "_" + 5 digit terakhir nomor rekening.
+export function makeNamaBank(bankName: string, accountNumber: string): string {
+  const bank = BANKS.find((b) => b.name === bankName);
+  const digits = accountNumber.replace(/[^0-9]/g, "");
+  if (!bank || digits.length === 0) return "";
+  return `${bankCode3(bank.abbr)}_${digits.slice(-5)}`;
+}

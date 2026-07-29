@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Build
+frontend/tsconfig.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Environment
+.env
+.env.local
+.env.*.local
+backend/.env
+
+# Office temp files
+~$*
+.~lock.*
+
+# Documents (Excel, Word, Markdown docs, etc.)
+*.xlsx
+*.docx
+*.doc
+*.pptx
+*.pdf
+*.md
+
+# Misc
+*.log

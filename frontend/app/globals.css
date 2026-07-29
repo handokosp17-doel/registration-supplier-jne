@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root {
+  --background: #F2F4F7;
+  --foreground: #1B1464;
+}
+
+@theme inline {
+  --color-background: #F2F4F7;
+  --color-foreground: #1B1464;
+  --color-jne-navy: #1B1464;
+  --color-jne-navy-light: #2D2494;
+  --color-jne-navy-dark: #110D3F;
+  --color-jne-red: #D71921;
+  --color-jne-red-light: #F03A3A;
+  --color-jne-red-dark: #B51218;
+  --color-jne-bg: #F2F4F7;
+  --color-jne-bg-warm: #FAFBFC;
+  --color-jne-border: #E2E6ED;
+  --font-sans: "Poppins", system-ui, sans-serif;
+}
+
+/* Force light mode — JNE doesn't use dark mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #F2F4F7;
+    --foreground: #1B1464;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Poppins", system-ui, sans-serif;
+}
+
+/* Custom scrollbar for a polished look */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c5c9d2;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9da3ae;
+}
+
+/* Smooth selection highlight matching JNE red */
+::selection {
+  background: rgba(215, 25, 33, 0.15);
+  color: #1B1464;
+}
+
+/* Animated gradient for the header accent line */
+@keyframes jne-accent-slide {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.jne-accent-line {
+  height: 3px;
+  background: linear-gradient(90deg, #D71921, #1B1464, #D71921, #1B1464);
+  background-size: 200% 100%;
+  animation: jne-accent-slide 4s linear infinite;
+}
+
+/* Fade-in animation for page sections */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-fade-in {
+  animation: fadeInUp 0.4s ease-out both;
+}
