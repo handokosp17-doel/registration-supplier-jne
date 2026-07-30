@@ -22,7 +22,7 @@ SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_categ
        v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency,
        v.vendor_code, v.vendor_group, v.business_relationship, v.business_unit, v.sales_tax_group,
        v.payment_terms, v.pay_group, v.bank_group, v.bank_description, v.bank_code,
-       v.status, v.review_stage, v.owner_user_id, COALESCE(u.email, ''),
+       v.status, v.review_stage, v.revision, v.owner_user_id, COALESCE(u.email, ''),
        to_char(v.submitted_at, 'YYYY-MM-DD HH24:MI'),
        to_char(v.reviewed_at,  'YYYY-MM-DD HH24:MI'),
        to_char(v.created_at,   'YYYY-MM-DD HH24:MI')
@@ -154,7 +154,7 @@ func scanVendor(scan scanner) (model.Vendor, error) {
 		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency,
 		&v.VendorCode, &v.VendorGroup, &v.BusinessRelationship, &v.BusinessUnit, &v.SalesTaxGroup,
 		&v.PaymentTerms, &v.PayGroup, &v.BankGroup, &v.BankDescription, &v.BankCode,
-		&v.Status, &v.ReviewStage, &v.OwnerUserID, &v.OwnerEmail,
+		&v.Status, &v.ReviewStage, &v.Revision, &v.OwnerUserID, &v.OwnerEmail,
 		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.

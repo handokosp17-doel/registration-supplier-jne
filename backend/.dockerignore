@@ -1,0 +1,12 @@
+# Kredensial asli tidak boleh masuk ke build context, apalagi ke dalam image.
+# Nilainya diberikan lewat environment oleh docker compose (env_file).
+.env
+.env.local
+.env.production
+.env.*.local
+
+# Berkas yang tidak dibutuhkan saat build
+uploads/
+server
+main
+*.md

@@ -1,15 +1,19 @@
 package review
 
-// Query tabel vendor_field_reviews.
+// Query tabel vendor_field_reviews (keputusan per field) dan
+// vendor_review_signoffs (penanda satu role sudah menyelesaikan bagiannya).
 
 import (
 	"database/sql"
 
 	"backend/internal/database"
 	"backend/internal/model"
+	"backend/internal/workflow"
 )
 
-// LoadAll mengambil seluruh keputusan untuk satu registrasi, dari semua stage.
+// ================= Keputusan per field =================
+
+// LoadAll mengambil seluruh keputusan untuk satu registrasi, dari semua role.
 func LoadAll(vendorID int) ([]model.FieldReview, error) {
 	rows, err := database.DB.Query(`
 		SELECT stage, role, field_key, status, note, reviewer,
@@ -34,16 +38,18 @@ func LoadAll(vendorID int) ([]model.FieldReview, error) {
 	return out, rows.Err()
 }
 
-// decision adalah keputusan satu field di satu stage.
+// decision adalah keputusan satu field.
 type decision struct {
 	Status string
 	Note   string
+	Role   string
 }
 
-// loadStageDecisions mengambil keputusan yang sudah tersimpan di satu stage.
-func loadStageDecisions(tx *sql.Tx, vendorID, stage int) (map[string]decision, error) {
-	rows, err := tx.Query(`SELECT field_key, status, note FROM vendor_field_reviews
-		WHERE vendor_id = $1 AND stage = $2`, vendorID, stage)
+// decisionsByField mengambil seluruh keputusan sebagai map, kunci field_key.
+// Karena setiap field hanya dipegang satu role, tidak ada tabrakan kunci.
+func decisionsByField(tx *sql.Tx, vendorID int) (map[string]decision, error) {
+	rows, err := tx.Query(`SELECT field_key, status, note, role
+		FROM vendor_field_reviews WHERE vendor_id = $1`, vendorID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +59,7 @@ func loadStageDecisions(tx *sql.Tx, vendorID, stage int) (map[string]decision, e
 	for rows.Next() {
 		var key string
 		var d decision
-		if err := rows.Scan(&key, &d.Status, &d.Note); err != nil {
+		if err := rows.Scan(&key, &d.Status, &d.Note, &d.Role); err != nil {
 			return nil, err
 		}
 		out[key] = d
@@ -62,7 +68,7 @@ func loadStageDecisions(tx *sql.Tx, vendorID, stage int) (map[string]decision, e
 }
 
 // saveDecision menyimpan (atau memperbarui) satu keputusan.
-func saveDecision(tx *sql.Tx, vendorID, stage int, role, fieldKey, status, note, reviewer string) error {
+func saveDecision(tx *sql.Tx, vendorID, roleIndex int, role, fieldKey, status, note, reviewer string) error {
 	_, err := tx.Exec(`INSERT INTO vendor_field_reviews
 		(vendor_id, stage, role, field_key, status, note, reviewer, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7, now())
@@ -72,13 +78,78 @@ func saveDecision(tx *sql.Tx, vendorID, stage int, role, fieldKey, status, note,
 			    role = EXCLUDED.role,
 			    reviewer = EXCLUDED.reviewer,
 			    updated_at = now()`,
-		vendorID, stage, role, fieldKey, status, note, reviewer)
+		vendorID, roleIndex, role, fieldKey, status, note, reviewer)
 	return err
 }
 
-// updateRegistrationStatus menyimpan hasil akhir satu stage.
-func updateRegistrationStatus(tx *sql.Tx, vendorID int, status string, stage int) error {
+// ================= Sign-off per role =================
+
+// LoadSignoffs mengambil daftar role yang sudah menyelesaikan bagiannya.
+func LoadSignoffs(vendorID int) ([]model.ReviewSignoff, error) {
+	rows, err := database.DB.Query(`
+		SELECT role, reviewer, has_rejection, to_char(signed_at, 'YYYY-MM-DD HH24:MI')
+		FROM vendor_review_signoffs WHERE vendor_id = $1 ORDER BY signed_at`, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.ReviewSignoff{}
+	for rows.Next() {
+		var s model.ReviewSignoff
+		if err := rows.Scan(&s.Role, &s.Reviewer, &s.HasRejection, &s.SignedAt); err != nil {
+			return nil, err
+		}
+		s.RoleLabel = workflow.RoleLabel(s.Role)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// saveSignoff menandai satu role selesai. Dijalankan ulang bila role yang sama
+// mengirim keputusan lagi (mis. setelah perbaikan alasan).
+func saveSignoff(tx *sql.Tx, vendorID int, role, reviewer string, hasRejection bool) error {
+	_, err := tx.Exec(`INSERT INTO vendor_review_signoffs
+		(vendor_id, role, reviewer, has_rejection, signed_at)
+		VALUES ($1,$2,$3,$4, now())
+		ON CONFLICT (vendor_id, role) DO UPDATE
+			SET reviewer = EXCLUDED.reviewer,
+			    has_rejection = EXCLUDED.has_rejection,
+			    signed_at = now()`,
+		vendorID, role, reviewer, hasRejection)
+	return err
+}
+
+// signedRoles mengembalikan role yang sudah menyelesaikan bagiannya, di dalam transaksi.
+func signedRoles(tx *sql.Tx, vendorID int) (map[string]bool, error) {
+	rows, err := tx.Query(`SELECT role FROM vendor_review_signoffs WHERE vendor_id = $1`, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string]bool{}
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		out[role] = true
+	}
+	return out, rows.Err()
+}
+
+// ================= Status registrasi =================
+
+// updateProgress menyimpan jumlah role yang sudah selesai, dipakai untuk tampilan.
+func updateProgress(tx *sql.Tx, vendorID, completedRoles int) error {
+	_, err := tx.Exec(`UPDATE vendors SET review_stage = $1 WHERE id = $2`, completedRoles, vendorID)
+	return err
+}
+
+// finalize menyimpan keputusan akhir setelah semua role selesai.
+func finalize(tx *sql.Tx, vendorID int, status string, completedRoles int) error {
 	_, err := tx.Exec(`UPDATE vendors SET status = $1, review_stage = $2, reviewed_at = now()
-		WHERE id = $3`, status, stage, vendorID)
+		WHERE id = $3`, status, completedRoles, vendorID)
 	return err
 }

@@ -16,14 +16,19 @@ import {
   Vendor,
   fixKeyFor,
 } from "../../../lib/types";
-import { clearVendorSession, vendorFetch, vendorJson } from "../../../lib/vendorAuth";
+import { clearVendorSession, getVendorToken, vendorFetch, vendorJson } from "../../../lib/vendorAuth";
+import { vendorFileUrl } from "../../../lib/documents";
+import DocumentPreview from "../../../components/DocumentPreview";
+import { FieldValue, FieldWarning } from "../../../components/FieldValue";
 
 interface DetailResponse {
   vendor: Vendor;
   fields: FieldRef[];
   reviews: FieldReview[];
   editable: boolean;
-  total_stages: number;
+  /** Verifikasi dikerjakan beberapa bagian secara paralel. */
+  total_parts: number;
+  completed_parts: number;
 }
 
 export default function VendorRegistrationDetailPage() {
@@ -38,6 +43,12 @@ export default function VendorRegistrationDetailPage() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [token, setToken] = useState("");
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setToken(getVendorToken() ?? "");
+  }, []);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -115,8 +126,16 @@ export default function VendorRegistrationDetailPage() {
           body: JSON.stringify({ fields: edits }),
         });
       }
-      await vendorJson(`/api/vendor/registrations/${id}/submit`, { method: "POST" });
-      setNotice("Registrasi berhasil dikirim ulang. Anda akan menerima email setelah verifikasi selesai.");
+      // Backend menjelaskan bagian mana saja yang akan diperiksa ulang —
+      // data yang sudah disetujui sebelumnya tidak diulang.
+      const result = await vendorJson<{ message?: string }>(
+        `/api/vendor/registrations/${id}/submit`,
+        { method: "POST" }
+      );
+      setNotice(
+        result.message ??
+          "Registrasi berhasil dikirim ulang. Anda akan menerima email setelah verifikasi selesai."
+      );
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mengirim registrasi");
@@ -162,9 +181,9 @@ export default function VendorRegistrationDetailPage() {
         <div className="mb-5 rounded-2xl border border-jne-border bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
             <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>
-            {status === "submitted" && data.total_stages > 1 && (
+            {status === "submitted" && data.total_parts > 1 && (
               <span className="text-xs text-zinc-500">
-                Tahap verifikasi {Math.min(v.review_stage + 1, data.total_stages)} dari {data.total_stages}
+                {data.completed_parts} dari {data.total_parts} bagian sudah diperiksa
               </span>
             )}
             {v.submitted_at && <span className="text-xs text-zinc-400">Dikirim {v.submitted_at}</span>}
@@ -201,6 +220,7 @@ export default function VendorRegistrationDetailPage() {
                   review={reviewByKey[f.key]}
                   editable={data.editable}
                   vendorId={v.id}
+                  token={token}
                   draft={edits[fixKeyFor(f.key) ?? ""]}
                   onChange={(fixKey, value) => setEdits((s) => ({ ...s, [fixKey]: value }))}
                   onDocumentReplaced={load}
@@ -258,6 +278,7 @@ function FieldRow({
   review,
   editable,
   vendorId,
+  token,
   draft,
   onChange,
   onDocumentReplaced,
@@ -266,6 +287,7 @@ function FieldRow({
   review?: FieldReview;
   editable: boolean;
   vendorId: number;
+  token: string;
   draft?: string;
   onChange: (fixKey: string, value: string) => void;
   onDocumentReplaced: () => void;
@@ -280,8 +302,19 @@ function FieldRow({
     <li className={`px-5 py-3.5 ${rejected ? "bg-red-50/40" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-zinc-500">{field.label}</p>
-          <p className="mt-0.5 break-words text-sm text-jne-navy">{field.value || "-"}</p>
+          <p className="text-xs font-bold text-zinc-500">{field.label}</p>
+          <FieldValue field={field} />
+          <FieldWarning field={field} />
+
+          {/* Dokumen yang sudah diunggah bisa langsung dilihat tanpa membuka tab baru. */}
+          {field.file_name && token && (
+            <DocumentPreview
+              fileName={field.file_name}
+              url={vendorFileUrl(field.file_name, token)}
+              label={field.label}
+              compact
+            />
+          )}
         </div>
         <span
           className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${

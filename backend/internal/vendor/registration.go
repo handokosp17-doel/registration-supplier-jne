@@ -109,11 +109,14 @@ func GetMine(c *gin.Context) {
 	}
 
 	httpx.OK(c, gin.H{
-		"vendor":       v,
-		"fields":       listFields(v),
-		"reviews":      reviews,
-		"editable":     workflow.EditableByVendor(v.Status),
-		"total_stages": workflow.StageCount(),
+		"vendor":   v,
+		"fields":   listFields(v),
+		"reviews":  reviews,
+		"editable": workflow.EditableByVendor(v.Status),
+		// Verifikasi berjalan paralel oleh beberapa bagian; angka ini dipakai
+		// portal supplier untuk menampilkan "n dari m bagian selesai".
+		"total_parts":     workflow.RoleCount(),
+		"completed_parts": v.ReviewStage,
 	})
 }
 
@@ -166,19 +169,29 @@ func SubmitMine(c *gin.Context) {
 		return
 	}
 
-	// Kirim ulang setelah perbaikan: keputusan lama dihapus supaya seluruh stage
-	// memeriksa ulang dari awal dengan data terbaru.
-	if v.Status == workflow.StatusRejected {
-		if _, err := database.DB.Exec(
-			`DELETE FROM vendor_field_reviews WHERE vendor_id = $1`, id); err != nil {
-			httpx.Internal(c, "vendor.SubmitMine/clear", err)
+	// Kirim ulang setelah perbaikan: hanya keputusan yang sudah tidak berlaku
+	// yang dibuang. Bagian yang sudah disetujui dan tidak disentuh tetap sah,
+	// jadi reviewer tidak memeriksa ulang data yang sama (lihat resubmit.go).
+	isResubmission := v.Status == workflow.StatusRejected
+	signoffsKept, rolesToRedo := 0, []string{}
+	if isResubmission {
+		var err error
+		signoffsKept, rolesToRedo, err = resetReviewForResubmission(v)
+		if err != nil {
+			httpx.Internal(c, "vendor.SubmitMine/reset", err)
 			return
 		}
 	}
 
+	revisionStep := 0
+	if isResubmission {
+		revisionStep = 1
+	}
 	if _, err := database.DB.Exec(`UPDATE vendors
-		SET status = $1, review_stage = 0, submitted_at = now(), reviewed_at = NULL
-		WHERE id = $2`, workflow.StatusSubmitted, id); err != nil {
+		SET status = $1, review_stage = $2, revision = revision + $3,
+		    submitted_at = now(), reviewed_at = NULL
+		WHERE id = $4`,
+		workflow.StatusSubmitted, signoffsKept, revisionStep, id); err != nil {
 		httpx.Internal(c, "vendor.SubmitMine/update", err)
 		return
 	}
@@ -186,7 +199,27 @@ func SubmitMine(c *gin.Context) {
 	v.Status = workflow.StatusSubmitted
 	mailer.RegistrationSubmitted(NotifyEmail(v), v)
 
-	httpx.OK(c, gin.H{"ok": true, "status": workflow.StatusSubmitted})
+	response := gin.H{"ok": true, "status": workflow.StatusSubmitted}
+	if isResubmission {
+		response["revision"] = v.Revision + 1
+		response["roles_to_recheck"] = rolesToRedo
+		response["message"] = resubmitMessage(rolesToRedo)
+	}
+	httpx.OK(c, response)
+}
+
+// resubmitMessage menjelaskan ke supplier bagian mana saja yang akan diperiksa
+// lagi — sisanya sudah lolos dan tidak diulang.
+func resubmitMessage(rolesToRedo []string) string {
+	if len(rolesToRedo) == 0 {
+		return "Registrasi terkirim. Seluruh data sudah pernah disetujui sebelumnya."
+	}
+	labels := make([]string, 0, len(rolesToRedo))
+	for _, r := range rolesToRedo {
+		labels = append(labels, workflow.RoleLabel(r))
+	}
+	return "Registrasi terkirim. Yang akan diperiksa ulang hanya bagian " +
+		strings.Join(labels, " dan ") + " — data yang sudah disetujui tidak diulang."
 }
 
 // PUT /api/vendor/registrations/:id — perbaiki field yang ditolak.

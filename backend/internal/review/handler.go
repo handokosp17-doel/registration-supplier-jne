@@ -2,16 +2,20 @@ package review
 
 // Endpoint verifikasi untuk staf JNE.
 //
-// Reviewer memberi keputusan approve/reject PER FIELD. Setelah semua field
-// diputuskan, stage bisa dikunci:
+// Verifikasi berjalan PARALEL. Setiap role hanya boleh memutuskan field yang
+// masuk bagiannya (lihat workflow.ScopesOf), dan tidak perlu menunggu role lain.
 //
-//	ada yang ditolak       → status "rejected", supplier dapat email berisi
-//	                         daftar perbaikan
-//	semua disetujui        → lanjut ke stage berikutnya
-//	semua disetujui &
-//	stage terakhir         → status "approved", supplier dapat email
+// Saat sebuah role mengunci keputusannya:
+//   - semua field bagiannya wajib sudah diputuskan
+//   - dicatat sebagai sign-off; kalau ada penolakan, ditandai
 //
-// Email hanya dikirim pada keputusan final, bukan saat pindah antar-stage.
+// Registrasi baru diputuskan setelah SEMUA role mengunci:
+//   - ada penolakan dari role mana pun → status "rejected", satu email berisi
+//     seluruh daftar perbaikan dari ketiga role
+//   - semuanya setuju                  → status "approved", email pemberitahuan
+//
+// Selama masih ada role yang belum mengunci, status tetap "submitted" dan tidak
+// ada email yang dikirim — supplier cukup memperbaiki satu kali.
 
 import (
 	"fmt"
@@ -31,8 +35,11 @@ import (
 	"backend/internal/workflow"
 )
 
-// GET /api/vendors/:id/review — daftar field yang harus dicek beserta keputusan
-// yang sudah tersimpan.
+// GET /api/vendors/:id/review
+//
+// Mengembalikan seluruh field beserta keputusan yang sudah ada. Frontend
+// menampilkan semuanya sebagai konteks, tetapi hanya mengaktifkan checkbox pada
+// field yang masuk bagian role pemanggil.
 func Get(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -54,27 +61,90 @@ func Get(c *gin.Context) {
 		httpx.Internal(c, "review.Get/reviews", err)
 		return
 	}
+	signoffs, err := LoadSignoffs(id)
+	if err != nil {
+		httpx.Internal(c, "review.Get/signoffs", err)
+		return
+	}
 
 	role := auth.Role(c)
+	fields := Fields(v)
+	rc := contextFor(role)
+	alreadySigned := rc.allSignedIn(signoffs)
+
 	httpx.OK(c, gin.H{
-		"vendor":      v,
-		"fields":      Fields(v),
-		"reviews":     reviews,
-		"stages":      workflow.Stages(),
-		"stage":       v.ReviewStage,
-		"stage_label": workflow.StageLabel(v.ReviewStage),
-		"my_role":     role,
-		"status":      v.Status,
-		"can_review":  v.Status == workflow.StatusSubmitted && workflow.CanReviewStage(role, v.ReviewStage),
+		"vendor":   v,
+		"fields":   fields,
+		"reviews":  reviews,
+		"signoffs": signoffs,
+		"progress": buildProgress(fields, reviews, signoffs),
+
+		"roles":          workflow.Roles(),
+		"role_count":     workflow.RoleCount(),
+		"my_role":        role,
+		"my_role_label":  workflow.RoleLabel(role),
+		"my_scopes":      rc.Scopes,
+		"my_scope_label": scopeLabels(rc.Scopes),
+		"acting_roles":   rc.ActingRoles,
+		"scope_labels":   workflow.ScopeLabel,
+
+		"status":        v.Status,
+		"signed_off":    alreadySigned,
+		"completed":     len(signoffs),
+		"can_review":    v.Status == workflow.StatusSubmitted && !alreadySigned && len(rc.Scopes) > 0,
+		"my_field_keys": keysInScope(fields, rc.Scopes),
 	})
+}
+
+// reviewerContext merangkum hak sebuah akun staf atas proses verifikasi.
+//
+// ActingRoles = role yang diwakilinya. Verifikator biasa hanya mewakili dirinya;
+// akun admin penyelia mewakili semua role sekaligus (lihat workflow.ActingRolesOf).
+type reviewerContext struct {
+	Role        string
+	ActingRoles []string
+	Scopes      []string
+}
+
+func contextFor(role string) reviewerContext {
+	acting := workflow.ActingRolesOf(role)
+
+	seen := map[string]bool{}
+	scopes := []string{}
+	for _, r := range acting {
+		for _, s := range workflow.ScopesOf(r) {
+			if !seen[s] {
+				seen[s] = true
+				scopes = append(scopes, s)
+			}
+		}
+	}
+	return reviewerContext{Role: role, ActingRoles: acting, Scopes: scopes}
+}
+
+// allSignedIn menjawab apakah seluruh role yang diwakili sudah mengunci bagiannya.
+func (rc reviewerContext) allSignedIn(signoffs []model.ReviewSignoff) bool {
+	if len(rc.ActingRoles) == 0 {
+		return false
+	}
+	done := map[string]bool{}
+	for _, s := range signoffs {
+		done[s.Role] = true
+	}
+	for _, r := range rc.ActingRoles {
+		if !done[r] {
+			return false
+		}
+	}
+	return true
 }
 
 // POST /api/vendors/:id/review
 //
 // Body: { "action": "save" | "submit", "decisions": [{field_key, status, note}] }
 //
-//	save   — simpan keputusan sementara (boleh sebagian), status tidak berubah
-//	submit — kunci stage ini; semua field wajib sudah diputuskan
+//	save   — simpan keputusan sementara (boleh sebagian)
+//	submit — kunci bagian role ini; seluruh field bagiannya wajib sudah diputuskan
 func Submit(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -103,16 +173,31 @@ func Submit(c *gin.Context) {
 
 	role := auth.Role(c)
 	reviewer := auth.Username(c)
-	stage := v.ReviewStage
-
-	if !workflow.CanReviewStage(role, stage) {
+	rc := contextFor(role)
+	if len(rc.ActingRoles) == 0 {
 		httpx.Forbidden(c, fmt.Sprintf(
-			"Giliran verifikasi saat ini ada di role %q, bukan %q", workflow.StageLabel(stage), role))
+			"Role %q bukan verifikator pada konfigurasi saat ini", workflow.RoleLabel(role)))
 		return
 	}
 
-	fields := Fields(v)
-	if err := validateDecisions(in.Decisions, fields); err != nil {
+	signoffs, err := LoadSignoffs(id)
+	if err != nil {
+		httpx.Internal(c, "review.Submit/signoffs", err)
+		return
+	}
+	if rc.allSignedIn(signoffs) {
+		httpx.Conflict(c, "Anda sudah mengunci keputusan untuk registrasi ini.")
+		return
+	}
+
+	// Field yang jadi tanggung jawab akun ini.
+	allFields := Fields(v)
+	myFields := fieldsInScope(allFields, rc.Scopes)
+	if len(myFields) == 0 {
+		httpx.Conflict(c, "Tidak ada data pada registrasi ini yang menjadi bagian Anda.")
+		return
+	}
+	if err := validateDecisions(in.Decisions, myFields, role); err != nil {
 		httpx.BadRequest(c, err.Error())
 		return
 	}
@@ -124,15 +209,23 @@ func Submit(c *gin.Context) {
 	}
 	defer tx.Rollback()
 
+	// Keputusan dicatat atas nama role pemegang scope field tersebut, bukan atas
+	// nama akun yang mengetik. Jadi ketika admin penyelia mengerjakan bagian Tax,
+	// barisnya tetap tercatat sebagai keputusan Tax — dengan nama pengerjanya.
+	scopeByField := make(map[string]string, len(myFields))
+	for _, f := range myFields {
+		scopeByField[f.Key] = f.Scope
+	}
 	for _, d := range in.Decisions {
-		if err := saveDecision(tx, id, stage, workflow.StageLabel(stage),
+		ownerRole := workflow.OwnerOfScope(scopeByField[d.FieldKey])
+		if err := saveDecision(tx, id, workflow.RoleIndex(ownerRole), ownerRole,
 			d.FieldKey, d.Status, strings.TrimSpace(d.Note), reviewer); err != nil {
 			httpx.Internal(c, "review.Submit/save", err)
 			return
 		}
 	}
 
-	// Aksi "save": cukup simpan, status registrasi tidak berubah.
+	// Aksi "save": cukup simpan, tidak ada yang dikunci.
 	if in.Action != "submit" {
 		if err := tx.Commit(); err != nil {
 			httpx.Internal(c, "review.Submit/commit", err)
@@ -142,26 +235,74 @@ func Submit(c *gin.Context) {
 		return
 	}
 
-	decisions, err := loadStageDecisions(tx, id, stage)
+	// ===== Kunci bagian role ini =====
+	decisions, err := decisionsByField(tx, id)
 	if err != nil {
 		httpx.Internal(c, "review.Submit/decisions", err)
 		return
 	}
 
-	missing, rejected := summarize(fields, decisions)
+	missing, myRejections := summarize(myFields, decisions)
 	if len(missing) > 0 {
-		// Daftar field yang tertinggal ikut dikirim supaya panel review bisa
-		// menyorotnya, jadi tidak memakai httpx.BadRequest yang hanya berisi pesan.
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   fmt.Sprintf("Masih ada %d field yang belum diputuskan", len(missing)),
+			"error":   fmt.Sprintf("Masih ada %d data bagian Anda yang belum diputuskan", len(missing)),
 			"missing": missing,
 		})
 		return
 	}
 
-	nextStatus, nextStage := advance(stage, len(rejected) > 0)
-	if err := updateRegistrationStatus(tx, id, nextStatus, nextStage); err != nil {
-		httpx.Internal(c, "review.Submit/status", err)
+	// Satu sign-off per role yang diwakili, dengan penanda penolakan dihitung
+	// dari field milik role itu sendiri.
+	for _, actingRole := range rc.ActingRoles {
+		roleFields := fieldsInScope(allFields, workflow.ScopesOf(actingRole))
+		_, roleRejections := summarize(roleFields, decisions)
+		if err := saveSignoff(tx, id, actingRole, reviewer, len(roleRejections) > 0); err != nil {
+			httpx.Internal(c, "review.Submit/signoff", err)
+			return
+		}
+	}
+
+	done, err := signedRoles(tx, id)
+	if err != nil {
+		httpx.Internal(c, "review.Submit/signed-roles", err)
+		return
+	}
+	waiting := rolesStillWorking(done)
+
+	// Masih ada role yang belum selesai: simpan progres, jangan kirim email.
+	if len(waiting) > 0 {
+		if err := updateProgress(tx, id, len(done)); err != nil {
+			httpx.Internal(c, "review.Submit/progress", err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			httpx.Internal(c, "review.Submit/commit", err)
+			return
+		}
+		log.Printf("verifikasi: vendor=%d bagian %v dikunci oleh %s, menunggu %v",
+			id, rc.ActingRoles, reviewer, waiting)
+
+		httpx.OK(c, gin.H{
+			"ok":       true,
+			"status":   workflow.StatusSubmitted,
+			"final":    false,
+			"waiting":  waiting,
+			"rejected": myRejections,
+			"message": fmt.Sprintf("Bagian Anda tersimpan. Menunggu %s menyelesaikan bagiannya.",
+				strings.Join(roleLabels(waiting), " dan ")),
+		})
+		return
+	}
+
+	// ===== Semua role selesai: tentukan hasil akhir =====
+	_, allRejections := summarize(allFields, decisions)
+
+	finalStatus := workflow.StatusApproved
+	if len(allRejections) > 0 {
+		finalStatus = workflow.StatusRejected
+	}
+	if err := finalize(tx, id, finalStatus, len(done)); err != nil {
+		httpx.Internal(c, "review.Submit/finalize", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -169,31 +310,66 @@ func Submit(c *gin.Context) {
 		return
 	}
 
-	log.Printf("verifikasi dikunci: vendor=%d stage=%d oleh=%s → status=%s stage=%d",
-		id, stage, reviewer, nextStatus, nextStage)
+	log.Printf("verifikasi selesai: vendor=%d oleh=%s → status=%s (%d penolakan)",
+		id, reviewer, finalStatus, len(allRejections))
 
-	notify(v, nextStatus, rejected)
+	notify(v, finalStatus, allRejections)
 
 	httpx.OK(c, gin.H{
 		"ok":       true,
-		"status":   nextStatus,
-		"stage":    nextStage,
-		"rejected": rejected,
-		"final":    isFinal(nextStatus),
+		"status":   finalStatus,
+		"final":    true,
+		"rejected": allRejections,
+		"message":  finalMessage(finalStatus, len(allRejections)),
 	})
 }
 
-// validateDecisions memastikan setiap keputusan menunjuk field yang memang ada,
-// memakai status yang dikenal, dan menyertakan alasan bila menolak.
-func validateDecisions(decisions []model.ReviewDecisionInput, fields []model.FieldRef) error {
-	known := make(map[string]bool, len(fields))
+func finalMessage(status string, rejections int) string {
+	if status == workflow.StatusApproved {
+		return "Seluruh bagian sudah diverifikasi. Registrasi disetujui dan email pemberitahuan dikirim."
+	}
+	return fmt.Sprintf(
+		"Seluruh bagian sudah diverifikasi. Registrasi dikembalikan ke supplier dengan %d perbaikan.",
+		rejections)
+}
+
+// ================= Helper =================
+
+// fieldsInScope menyaring field menurut scope yang dipegang sebuah role.
+func fieldsInScope(fields []model.FieldRef, scopes []string) []model.FieldRef {
+	allowed := make(map[string]bool, len(scopes))
+	for _, s := range scopes {
+		allowed[s] = true
+	}
+	out := make([]model.FieldRef, 0, len(fields))
 	for _, f := range fields {
-		known[f.Key] = true
+		if allowed[f.Scope] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func keysInScope(fields []model.FieldRef, scopes []string) []string {
+	mine := fieldsInScope(fields, scopes)
+	keys := make([]string, 0, len(mine))
+	for _, f := range mine {
+		keys = append(keys, f.Key)
+	}
+	return keys
+}
+
+// validateDecisions memastikan setiap keputusan menunjuk field yang memang
+// bagian role ini, memakai status yang dikenal, dan menyertakan alasan bila menolak.
+func validateDecisions(decisions []model.ReviewDecisionInput, myFields []model.FieldRef, role string) error {
+	mine := make(map[string]bool, len(myFields))
+	for _, f := range myFields {
+		mine[f.Key] = true
 	}
 
 	for _, d := range decisions {
-		if !known[d.FieldKey] {
-			return fmt.Errorf("Field tidak dikenal: %s", d.FieldKey)
+		if !mine[d.FieldKey] {
+			return fmt.Errorf("Field %s bukan bagian role %s", d.FieldKey, workflow.RoleLabel(role))
 		}
 		if d.Status != workflow.DecisionApproved && d.Status != workflow.DecisionRejected {
 			return fmt.Errorf("Status keputusan harus 'approved' atau 'rejected'")
@@ -224,23 +400,78 @@ func summarize(fields []model.FieldRef, decisions map[string]decision) (missing 
 	return missing, rejected
 }
 
-// advance menentukan status & stage berikutnya setelah satu stage dikunci.
-func advance(stage int, hasRejection bool) (status string, nextStage int) {
-	switch {
-	case hasRejection:
-		return workflow.StatusRejected, stage
-	case workflow.IsLastStage(stage):
-		return workflow.StatusApproved, workflow.StageCount()
-	default:
-		return workflow.StatusSubmitted, stage + 1
+// rolesStillWorking mengembalikan role yang belum mengunci bagiannya.
+func rolesStillWorking(done map[string]bool) []string {
+	waiting := []string{}
+	for _, role := range workflow.Roles() {
+		if !done[role] {
+			waiting = append(waiting, role)
+		}
 	}
+	return waiting
 }
 
-func isFinal(status string) bool {
-	return status == workflow.StatusApproved || status == workflow.StatusRejected
+func roleLabels(roles []string) []string {
+	out := make([]string, 0, len(roles))
+	for _, r := range roles {
+		out = append(out, workflow.RoleLabel(r))
+	}
+	return out
 }
 
-// notify mengirim email hanya untuk keputusan final.
+func scopeLabels(scopes []string) string {
+	out := make([]string, 0, len(scopes))
+	for _, s := range scopes {
+		if label, ok := workflow.ScopeLabel[s]; ok {
+			out = append(out, label)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// buildProgress merangkum kemajuan tiap role untuk ditampilkan di panel review.
+func buildProgress(fields []model.FieldRef, reviews []model.FieldReview, signoffs []model.ReviewSignoff) []model.RoleProgress {
+	decided := map[string]string{}
+	for _, r := range reviews {
+		decided[r.FieldKey] = r.Status
+	}
+	signedBy := map[string]model.ReviewSignoff{}
+	for _, s := range signoffs {
+		signedBy[s.Role] = s
+	}
+
+	out := make([]model.RoleProgress, 0, workflow.RoleCount())
+	for _, role := range workflow.Roles() {
+		scopes := workflow.ScopesOf(role)
+		mine := fieldsInScope(fields, scopes)
+
+		p := model.RoleProgress{
+			Role:       role,
+			RoleLabel:  workflow.RoleLabel(role),
+			Scopes:     scopes,
+			ScopeLabel: scopeLabels(scopes),
+			Total:      len(mine),
+		}
+		for _, f := range mine {
+			switch decided[f.Key] {
+			case workflow.DecisionApproved:
+				p.Decided++
+			case workflow.DecisionRejected:
+				p.Decided++
+				p.Rejected++
+			}
+		}
+		if s, ok := signedBy[role]; ok {
+			p.Done = true
+			p.Reviewer = s.Reviewer
+			p.SignedAt = s.SignedAt
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// notify mengirim email hasil akhir. Hanya dipanggil saat seluruh role selesai.
 func notify(v *model.Vendor, status string, rejected []model.RejectedField) {
 	to := vendor.NotifyEmail(v)
 	if to == "" {

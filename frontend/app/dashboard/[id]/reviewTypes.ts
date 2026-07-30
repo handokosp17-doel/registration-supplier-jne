@@ -2,19 +2,41 @@
 // Diletakkan terpisah dari page.tsx karena berkas page hanya boleh
 // mengekspor komponen halaman itu sendiri.
 
-import { FieldRef, FieldReview, RegistrationStatus, ReviewStatus, Vendor } from "../../../lib/types";
+import {
+  FieldRef,
+  FieldReview,
+  RegistrationStatus,
+  ReviewSignoff,
+  ReviewStatus,
+  RoleProgress,
+  Scope,
+  Vendor,
+} from "../../../lib/types";
 
 /** Bentuk respons GET /api/vendors/:id/review */
 export interface ReviewResponse {
   vendor: Vendor;
+  /** Seluruh field registrasi — termasuk yang bukan bagian role ini, sebagai konteks. */
   fields: FieldRef[];
   reviews: FieldReview[];
-  stages: string[];
-  stage: number;
-  stage_label: string;
+  signoffs: ReviewSignoff[];
+  progress: RoleProgress[];
+
+  roles: string[];
+  role_count: number;
   my_role: string;
-  can_review: boolean;
+  my_role_label: string;
+  my_scopes: Scope[];
+  my_scope_label: string;
+
   status: RegistrationStatus;
+  /** true bila role ini sudah mengunci bagiannya untuk registrasi ini. */
+  signed_off: boolean;
+  /** Jumlah role yang sudah mengunci. */
+  completed: number;
+  can_review: boolean;
+  /** Key field yang menjadi tanggung jawab role ini. */
+  my_field_keys: string[];
 }
 
 /** Keputusan reviewer terhadap satu field, sebelum dikirim ke backend. */

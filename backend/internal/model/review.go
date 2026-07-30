@@ -95,14 +95,60 @@ type VendorFixInput struct {
 
 // ================= Review per field =================
 
+// FieldDetail = satu pasangan label–nilai untuk field yang isinya majemuk,
+// mis. contact person atau objek pajak. Dipakai agar tampilannya bisa dibaca
+// baris per baris, bukan sebagai satu kalimat panjang.
+type FieldDetail struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// Tingkat peringatan otomatis pada sebuah field.
+const (
+	WarningDanger = "danger"  // sudah bermasalah, mis. dokumen kedaluwarsa
+	WarningSoon   = "warning" // perlu diperhatikan, mis. hampir kedaluwarsa
+)
+
 // FieldRef = satu unit yang bisa di-approve/reject reviewer.
-// FileName hanya terisi untuk dokumen, dipakai frontend untuk link preview.
+//
+//	Scope        menentukan role mana yang berhak memutuskannya (identity/tax/bank)
+//	Value        ringkasan satu baris — dipakai di email dan daftar ringkas
+//	Details      rincian label–nilai untuk ditampilkan di halaman verifikasi
+//	FileName     stored_name dokumen, dipakai frontend untuk pratinjau berkas
+//	Warning      peringatan otomatis yang dihitung server (mis. masa berlaku habis)
 type FieldRef struct {
-	Key      string `json:"key"`
-	Group    string `json:"group"`
-	Label    string `json:"label"`
-	Value    string `json:"value"`
-	FileName string `json:"file_name,omitempty"`
+	Key          string        `json:"key"`
+	Group        string        `json:"group"`
+	Scope        string        `json:"scope"`
+	Label        string        `json:"label"`
+	Value        string        `json:"value"`
+	Details      []FieldDetail `json:"details,omitempty"`
+	FileName     string        `json:"file_name,omitempty"`
+	WarningLevel string        `json:"warning_level,omitempty"`
+	Warning      string        `json:"warning,omitempty"`
+}
+
+// ReviewSignoff = penanda satu role sudah menyelesaikan bagiannya.
+type ReviewSignoff struct {
+	Role         string `json:"role"`
+	RoleLabel    string `json:"role_label"`
+	Reviewer     string `json:"reviewer"`
+	HasRejection bool   `json:"has_rejection"`
+	SignedAt     string `json:"signed_at"`
+}
+
+// RoleProgress merangkum status satu role untuk ditampilkan di panel review.
+type RoleProgress struct {
+	Role       string   `json:"role"`
+	RoleLabel  string   `json:"role_label"`
+	Scopes     []string `json:"scopes"`
+	ScopeLabel string   `json:"scope_label"`
+	Total      int      `json:"total"`    // jumlah field yang jadi tanggung jawabnya
+	Decided    int      `json:"decided"`  // yang sudah diputuskan
+	Rejected   int      `json:"rejected"` // yang ditolak
+	Done       bool     `json:"done"`     // sudah mengunci keputusan
+	Reviewer   string   `json:"reviewer"`
+	SignedAt   string   `json:"signed_at"`
 }
 
 // FieldReview = keputusan satu stage terhadap satu field.

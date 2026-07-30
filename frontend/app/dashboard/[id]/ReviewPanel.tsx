@@ -1,13 +1,31 @@
 "use client";
 
-// Panel verifikasi: setiap field yang diisi supplier punya checkbox
-// Setuju / Tolak sendiri. Field yang ditolak wajib diberi alasan — alasan itulah
-// yang dikirim ke email supplier dan ditampilkan di halaman perbaikannya.
+// Panel verifikasi — satu-satunya tempat data registrasi ditampilkan.
+//
+// Verifikasi berjalan paralel: tiap role hanya memutuskan bagiannya sendiri
+// (Procurement → identitas & dokumen, Tax → perpajakan, Finance → bank).
+// Bagian role lain tetap terlihat sebagai konteks, tapi checkbox-nya mati dan
+// keputusan mereka tampil apa adanya.
+//
+// Tata letaknya dua kolom di layar lebar: navigasi bagian yang menempel di kiri,
+// isi di kanan — halaman ini bisa panjang dan reviewer perlu tahu di mana dia
+// berada serta apa yang masih tersisa.
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldRef, ReviewStatus, STATUS_LABEL } from "../../../lib/types";
+import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope } from "../../../lib/types";
 import { adminFetch, getAdminToken, isSessionExpired } from "../../../lib/adminAuth";
+import { staffFileUrl } from "../../../lib/documents";
+import DocumentPreview from "../../../components/DocumentPreview";
+import { FieldValue, FieldWarning } from "../../../components/FieldValue";
 import { Decision, ReviewResponse } from "./reviewTypes";
+
+/** Satu bagian pada halaman: sekelompok field dengan judul dan jangkar navigasi. */
+interface Section {
+  id: string;
+  name: string;
+  scope: Scope;
+  fields: FieldRef[];
+}
 
 export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse; onDecided: () => void }) {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
@@ -21,24 +39,44 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
     setToken(getAdminToken() ?? "");
   }, []);
 
-  // Isi awal dari keputusan yang sudah tersimpan di stage yang sedang berjalan.
+  // Isi awal dari keputusan role ini yang sudah tersimpan.
   useEffect(() => {
+    const mine = new Set(data.my_field_keys);
     const saved: Record<string, Decision> = {};
-    data.reviews
-      .filter((r) => r.stage === data.stage)
-      .forEach((r) => {
-        saved[r.field_key] = { status: r.status, note: r.note };
-      });
+    data.reviews.forEach((r) => {
+      if (mine.has(r.field_key)) saved[r.field_key] = { status: r.status, note: r.note };
+    });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDecisions(saved);
   }, [data]);
 
-  const groups = useMemo(() => groupFields(data.fields), [data.fields]);
+  const myKeys = useMemo(() => new Set(data.my_field_keys), [data.my_field_keys]);
+  const sections = useMemo(() => buildSections(data.fields), [data.fields]);
 
-  const total = data.fields.length;
+  // Keputusan role lain, untuk ditampilkan read-only.
+  const othersDecisions = useMemo(() => {
+    const map: Record<string, FieldReview> = {};
+    data.reviews.forEach((r) => {
+      if (!myKeys.has(r.field_key)) map[r.field_key] = r;
+    });
+    return map;
+  }, [data.reviews, myKeys]);
+
+  const total = myKeys.size;
   const decidedCount = Object.keys(decisions).length;
   const rejectedCount = Object.values(decisions).filter((d) => d.status === "rejected").length;
   const missingNote = Object.values(decisions).some((d) => d.status === "rejected" && !d.note.trim());
+  const warningCount = data.fields.filter((f) => f.warning_level === "danger").length;
+
+  const editable = data.can_review;
+
+  // Pada putaran perbaikan, data yang sudah disetujui sebelumnya tetap sah dan
+  // keputusannya sudah terisi. Jadi field bagian saya yang BELUM berkeputusan
+  // adalah tepat yang perlu dicek ulang — entah karena dulu ditolak, atau karena
+  // isinya baru diubah supplier.
+  const isRevision = data.vendor.revision > 0;
+  const recheckCount = isRevision ? total - decidedCount : 0;
+  const needsRecheck = (key: string) => isRevision && myKeys.has(key) && !decisions[key];
 
   const toggle = (key: string, status: ReviewStatus) =>
     setDecisions((prev) => {
@@ -57,8 +95,8 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
   const approveRemaining = () =>
     setDecisions((prev) => {
       const next = { ...prev };
-      data.fields.forEach((f) => {
-        if (!next[f.key]) next[f.key] = { status: "approved", note: "" };
+      data.my_field_keys.forEach((key) => {
+        if (!next[key]) next[key] = { status: "approved", note: "" };
       });
       return next;
     });
@@ -94,6 +132,7 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
         setInfo("Keputusan sementara tersimpan.");
         return;
       }
+      // Setelah dikunci, muat ulang supaya progres seluruh role ikut ter-update.
       onDecided();
     } catch (e) {
       if (isSessionExpired(e)) return;
@@ -104,182 +143,458 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
   };
 
   return (
-    <section className="mb-5">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-bold text-jne-navy">Verifikasi Data</h2>
-        <p className="text-xs text-zinc-400">{total} field diisi supplier</p>
-      </div>
+    <div className="lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
+      <SectionNav
+        sections={sections}
+        myKeys={myKeys}
+        decisions={decisions}
+        othersDecisions={othersDecisions}
+      />
 
-      {!data.can_review && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-relaxed text-amber-800">
-          {data.status === "submitted"
-            ? `Giliran verifikasi ada di role "${data.stage_label}", bukan role Anda (${data.my_role}). Panel ini hanya bisa dibaca.`
-            : `Registrasi berstatus "${STATUS_LABEL[data.status]}" — tidak sedang menunggu verifikasi. Keputusan di bawah adalah riwayat terakhir.`}
-        </div>
-      )}
+      <section>
+        {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_role} />}
 
-      {err && (
-        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-jne-red">
-          {err}
-        </div>
-      )}
-      {info && (
-        <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
-          {info}
-        </div>
-      )}
+        <StatusBanner data={data} />
 
-      {data.can_review && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-jne-border bg-white px-4 py-3 shadow-sm">
-          <p className="mr-auto text-xs text-zinc-600">
-            <span className="font-bold text-jne-navy">{decidedCount}</span> dari {total} field sudah diputuskan
-            {rejectedCount > 0 && <span className="ml-2 font-semibold text-jne-red">· {rejectedCount} ditolak</span>}
-          </p>
-          <button
-            onClick={approveRemaining}
-            className="rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg"
-          >
-            ✓ Setujui semua yang belum diputuskan
-          </button>
-          <button
-            onClick={() => setDecisions({})}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-500 hover:text-jne-navy"
-          >
-            Reset
-          </button>
-        </div>
-      )}
+        {editable && isRevision && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+            <span className="font-bold">Perbaikan ke-{data.vendor.revision}.</span>{" "}
+            {recheckCount > 0 ? (
+              <>
+                Cukup periksa <span className="font-bold">{recheckCount} data</span> bertanda{" "}
+                <span className="rounded bg-amber-200/70 px-1 py-0.5 font-bold">Perlu dicek ulang</span> — sisanya
+                sudah Anda setujui pada putaran sebelumnya dan tidak berubah.
+              </>
+            ) : (
+              <>Tidak ada data bagian Anda yang perlu dicek ulang. Langsung kunci saja.</>
+            )}
+          </div>
+        )}
 
-      {groups.map((g) => (
-        <div key={g.name} className="mb-4 overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
-          <h3 className="border-b border-jne-border bg-jne-bg/60 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wide text-jne-navy/70">
-            {g.name}
-          </h3>
-          <ul className="divide-y divide-jne-border/50">
-            {g.fields.map((f) => (
-              <FieldRow
-                key={f.key}
-                field={f}
-                token={token}
-                decision={decisions[f.key]}
-                readOnly={!data.can_review}
-                onToggle={(status) => toggle(f.key, status)}
-                onNote={(note) => setNote(f.key, note)}
-              />
-            ))}
-          </ul>
-        </div>
-      ))}
+        {warningCount > 0 && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-jne-red">
+            ⚠ {warningCount} dokumen masa berlakunya sudah habis — cari tanda merah di bawah.
+          </div>
+        )}
 
-      {data.can_review && (
-        <div className="sticky bottom-4 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
-          {missingNote ? (
-            <p className="mr-auto text-xs font-medium text-jne-red">Field yang ditolak wajib diberi alasan.</p>
-          ) : decidedCount < total ? (
-            <p className="mr-auto text-xs text-zinc-500">Sisa {total - decidedCount} field belum diputuskan.</p>
-          ) : (
-            <p className="mr-auto text-xs text-zinc-500">Semua field sudah diputuskan.</p>
-          )}
+        {err && (
+          <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-jne-red">
+            {err}
+          </div>
+        )}
+        {info && (
+          <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+            {info}
+          </div>
+        )}
 
-          <button
-            onClick={() => send("save")}
-            disabled={busy || decidedCount === 0 || missingNote}
-            className="rounded-lg border border-jne-navy/20 bg-jne-navy/5 px-4 py-2.5 text-sm font-semibold text-jne-navy transition-all hover:bg-jne-navy/10 disabled:opacity-50"
-          >
-            Simpan Sementara
-          </button>
-          <button
-            onClick={() => send("submit")}
-            disabled={busy || decidedCount < total || missingNote}
-            className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-jne-red-dark disabled:opacity-50"
-          >
-            {busy
-              ? "Mengirim…"
-              : rejectedCount > 0
-                ? `Kirim Keputusan (${rejectedCount} ditolak)`
-                : "Setujui & Lanjutkan"}
-          </button>
-        </div>
-      )}
-    </section>
+        {editable && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-jne-border bg-white px-4 py-3 shadow-sm">
+            <p className="mr-auto text-xs text-zinc-600">
+              Bagian Anda: <span className="font-bold text-jne-navy">{decidedCount}</span> dari {total} data
+              {rejectedCount > 0 && <span className="ml-2 font-semibold text-jne-red">· {rejectedCount} ditolak</span>}
+            </p>
+            <button
+              onClick={approveRemaining}
+              className="rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg"
+            >
+              ✓ Setujui sisanya
+            </button>
+            <button
+              onClick={() => setDecisions({})}
+              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-500 hover:text-jne-navy"
+            >
+              Reset
+            </button>
+          </div>
+        )}
+
+        {sections.map((s) => {
+          const mine = myKeys.has(s.fields[0].key);
+          return (
+            <div
+              key={s.id}
+              id={s.id}
+              className="mb-4 scroll-mt-24 overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm"
+            >
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 border-b border-jne-border px-5 py-2.5 ${
+                  mine ? "bg-jne-bg/60" : "bg-zinc-50"
+                }`}
+              >
+                <h3 className="text-[11px] font-bold uppercase tracking-wide text-jne-navy/70">
+                  {s.name}
+                  <span className="ml-2 font-normal normal-case text-zinc-400">{s.fields.length} data</span>
+                </h3>
+                <OwnerBadge mine={mine} owner={ownerLabel(data.progress, s.scope)} />
+              </div>
+              <ul className="divide-y divide-jne-border/50">
+                {s.fields.map((f) => (
+                  <FieldRow
+                    key={f.key}
+                    field={f}
+                    token={token}
+                    mine={myKeys.has(f.key)}
+                    editable={editable}
+                    recheck={needsRecheck(f.key)}
+                    decision={decisions[f.key]}
+                    otherDecision={othersDecisions[f.key]}
+                    onToggle={(status) => toggle(f.key, status)}
+                    onNote={(note) => setNote(f.key, note)}
+                  />
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+
+        {editable && (
+          <div className="sticky bottom-4 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
+            {missingNote ? (
+              <p className="mr-auto text-xs font-medium text-jne-red">Data yang ditolak wajib diberi alasan.</p>
+            ) : decidedCount < total ? (
+              <p className="mr-auto text-xs text-zinc-500">
+                Sisa {total - decidedCount} data bagian Anda belum diputuskan.
+              </p>
+            ) : (
+              <p className="mr-auto text-xs text-zinc-500">Bagian Anda sudah lengkap.</p>
+            )}
+
+            <button
+              onClick={() => send("save")}
+              disabled={busy || decidedCount === 0 || missingNote}
+              className="rounded-lg border border-jne-navy/20 bg-jne-navy/5 px-4 py-2.5 text-sm font-semibold text-jne-navy transition-all hover:bg-jne-navy/10 disabled:opacity-50"
+            >
+              Simpan Sementara
+            </button>
+            <button
+              onClick={() => send("submit")}
+              disabled={busy || decidedCount < total || missingNote}
+              className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-jne-red-dark disabled:opacity-50"
+            >
+              {busy
+                ? "Mengirim…"
+                : rejectedCount > 0
+                  ? `Kunci Bagian Saya (${rejectedCount} ditolak)`
+                  : "Kunci Bagian Saya"}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 
-/** groupFields mempertahankan urutan dari backend, hanya menyatukan yang berdampingan. */
-function groupFields(fields: FieldRef[]): { name: string; fields: FieldRef[] }[] {
-  const groups: { name: string; fields: FieldRef[] }[] = [];
-  fields.forEach((f) => {
-    const last = groups[groups.length - 1];
-    if (last && last.name === f.group) last.fields.push(f);
-    else groups.push({ name: f.group, fields: [f] });
-  });
-  return groups;
+// ================= Navigasi bagian =================
+
+function SectionNav({
+  sections,
+  myKeys,
+  decisions,
+  othersDecisions,
+}: {
+  sections: Section[];
+  myKeys: Set<string>;
+  decisions: Record<string, Decision>;
+  othersDecisions: Record<string, FieldReview>;
+}) {
+  return (
+    <nav className="mb-5 lg:sticky lg:top-24 lg:mb-0 lg:self-start">
+      <p className="mb-2 hidden text-[10px] font-bold uppercase tracking-wide text-zinc-400 lg:block">
+        Bagian
+      </p>
+      <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+        {sections.map((s) => {
+          const mine = myKeys.has(s.fields[0].key);
+          const pending = mine
+            ? s.fields.filter((f) => !decisions[f.key]).length
+            : s.fields.filter((f) => !othersDecisions[f.key]).length;
+          const hasDanger = s.fields.some((f) => f.warning_level === "danger");
+
+          return (
+            <li key={s.id} className="shrink-0 lg:shrink">
+              <a
+                href={`#${s.id}`}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all ${
+                  mine
+                    ? "border-jne-border bg-white text-jne-navy hover:border-jne-red/40 hover:bg-jne-bg"
+                    : "border-transparent bg-zinc-100/70 text-zinc-500 hover:bg-zinc-200/70"
+                }`}
+              >
+                <span className="flex-1 whitespace-nowrap lg:whitespace-normal">{s.name}</span>
+                {hasDanger && <span title="Ada dokumen kedaluwarsa">⚠</span>}
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    pending === 0
+                      ? "bg-emerald-100 text-emerald-700"
+                      : mine
+                        ? "bg-jne-red/10 text-jne-red"
+                        : "bg-zinc-200 text-zinc-500"
+                  }`}
+                >
+                  {pending === 0 ? "✓" : pending}
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 hidden text-[10px] leading-relaxed text-zinc-400 lg:block">
+        Angka = data yang belum diputuskan. Bagian abu-abu adalah tanggung jawab role lain.
+      </p>
+    </nav>
+  );
 }
+
+// ================= Papan progres =================
+
+function ProgressBoard({ progress, myRole }: { progress: RoleProgress[]; myRole: string }) {
+  return (
+    <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {progress.map((p) => {
+        const isMine = p.role === myRole;
+        return (
+          <div
+            key={p.role}
+            className={`rounded-xl border p-3 ${
+              p.done
+                ? p.rejected > 0
+                  ? "border-red-200 bg-red-50/60"
+                  : "border-emerald-200 bg-emerald-50/60"
+                : isMine
+                  ? "border-jne-red/40 bg-white shadow-sm"
+                  : "border-jne-border bg-white"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-jne-navy">
+                {p.role_label}
+                {isMine && <span className="ml-1 text-[10px] font-semibold text-jne-red">(Anda)</span>}
+              </p>
+              <span className="text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+                {p.done ? (p.rejected > 0 ? "Ditolak" : "Selesai") : "Berjalan"}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-zinc-500">{p.scope_label}</p>
+            <p className="mt-1.5 text-[11px] text-zinc-600">
+              {p.decided}/{p.total} data diputuskan
+              {p.rejected > 0 && <span className="font-semibold text-jne-red"> · {p.rejected} ditolak</span>}
+            </p>
+            {p.done && p.signed_at && (
+              <p className="mt-0.5 text-[10px] text-zinc-400">
+                {p.reviewer} · {p.signed_at}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StatusBanner({ data }: { data: ReviewResponse }) {
+  if (data.can_review) {
+    if (data.role_count > 1) {
+      const waiting = data.progress.filter((p) => !p.done && p.role !== data.my_role);
+      return (
+        <div className="mb-4 rounded-xl border border-jne-border bg-white px-4 py-3 text-xs leading-relaxed text-zinc-600">
+          Anda bertugas memverifikasi <span className="font-semibold text-jne-navy">{data.my_scope_label}</span>.
+          Bagian role lain hanya bisa dibaca.
+          {waiting.length > 0 && (
+            <>
+              {" "}
+              Setelah Anda mengunci, registrasi masih menunggu{" "}
+              <span className="font-semibold text-jne-navy">
+                {waiting.map((p) => p.role_label).join(" dan ")}
+              </span>{" "}
+              sebelum hasilnya dikirim ke supplier.
+            </>
+          )}
+        </div>
+      );
+    }
+    return null;
+  }
+
+  if (data.signed_off) {
+    const waiting = data.progress.filter((p) => !p.done);
+    return (
+      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium leading-relaxed text-emerald-800">
+        Bagian Anda sudah dikunci.
+        {waiting.length > 0
+          ? ` Menunggu ${waiting.map((p) => p.role_label).join(" dan ")} menyelesaikan bagiannya — email baru dikirim ke supplier setelah semua bagian selesai.`
+          : " Seluruh bagian sudah selesai diverifikasi."}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-relaxed text-amber-800">
+      {data.status === "submitted"
+        ? `Registrasi ini menunggu verifikasi, tetapi tidak ada bagian yang menjadi tanggung jawab role Anda (${data.my_role_label}).`
+        : `Registrasi berstatus "${STATUS_LABEL[data.status]}" — tidak sedang menunggu verifikasi. Keputusan di bawah adalah riwayat terakhir.`}
+    </div>
+  );
+}
+
+function OwnerBadge({ mine, owner }: { mine: boolean; owner: string }) {
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+        mine ? "bg-jne-red/10 text-jne-red" : "bg-zinc-200/70 text-zinc-500"
+      }`}
+    >
+      {mine ? "Bagian Anda" : owner ? `Bagian ${owner}` : "Bagian role lain"}
+    </span>
+  );
+}
+
+/** ownerLabel mencari role yang bertanggung jawab atas sebuah bagian. */
+function ownerLabel(progress: RoleProgress[], scope: Scope): string {
+  return progress.find((p) => p.scopes.includes(scope))?.role_label ?? "";
+}
+
+/** buildSections mempertahankan urutan dari backend, hanya menyatukan yang berdampingan. */
+function buildSections(fields: FieldRef[]): Section[] {
+  const sections: Section[] = [];
+  fields.forEach((f) => {
+    const last = sections[sections.length - 1];
+    if (last && last.name === f.group) {
+      last.fields.push(f);
+      return;
+    }
+    sections.push({ id: slugify(f.group), name: f.group, scope: f.scope, fields: [f] });
+  });
+  return sections;
+}
+
+function slugify(text: string): string {
+  return (
+    "bagian-" +
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+  );
+}
+
+// ================= Baris field =================
 
 function FieldRow({
   field,
   token,
+  mine,
+  editable,
+  recheck,
   decision,
-  readOnly,
+  otherDecision,
   onToggle,
   onNote,
 }: {
   field: FieldRef;
   token: string;
+  mine: boolean;
+  editable: boolean;
+  /** true bila data ini perlu dicek ulang pada putaran perbaikan. */
+  recheck: boolean;
   decision?: Decision;
-  readOnly: boolean;
+  otherDecision?: FieldReview;
   onToggle: (status: ReviewStatus) => void;
   onNote: (note: string) => void;
 }) {
-  const rejected = decision?.status === "rejected";
-  const approved = decision?.status === "approved";
+  // Untuk field bagian role lain, tampilkan keputusan mereka apa adanya.
+  const shown = mine
+    ? decision
+    : otherDecision
+      ? { status: otherDecision.status, note: otherDecision.note }
+      : undefined;
+  const rejected = shown?.status === "rejected";
+  const approved = shown?.status === "approved";
+  const canEdit = mine && editable;
 
   return (
-    <li className={`px-5 py-3 ${rejected ? "bg-red-50/50" : approved ? "bg-emerald-50/40" : ""}`}>
+    <li
+      className={`px-5 py-3.5 ${
+        rejected
+          ? "bg-red-50/50"
+          : approved
+            ? "bg-emerald-50/40"
+            : recheck
+              ? "border-l-4 border-amber-400 bg-amber-50/50 pl-4"
+              : ""
+      }`}
+    >
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-zinc-500">{field.label}</p>
-          <p className="mt-0.5 break-words text-sm text-jne-navy">{field.value || "-"}</p>
-          {field.file_name && (
-            <a
-              href={`/api/files/${field.file_name}?token=${encodeURIComponent(token)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 inline-block text-xs font-semibold text-jne-red hover:underline"
-            >
-              Buka dokumen →
-            </a>
+          <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-500">
+            {field.label}
+            {recheck && (
+              <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                Perlu dicek ulang
+              </span>
+            )}
+          </p>
+          <FieldValue field={field} />
+          <FieldWarning field={field} />
+
+          {/* fileName memakai stored_name karena ekstensinya terjamin utuh. */}
+          {field.file_name && token && (
+            <DocumentPreview
+              fileName={field.file_name}
+              url={staffFileUrl(field.file_name, token)}
+              label={field.label}
+              compact
+            />
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-3 text-xs">
-          <Choice
-            label="Setuju"
-            color="text-emerald-700"
-            accent="accent-emerald-600"
-            checked={approved}
-            disabled={readOnly}
-            onChange={() => onToggle("approved")}
-          />
-          <Choice
-            label="Tolak"
-            color="text-jne-red"
-            accent="accent-red-600"
-            checked={rejected}
-            disabled={readOnly}
-            onChange={() => onToggle("rejected")}
-          />
+          {canEdit ? (
+            <>
+              <Choice
+                label="Setuju"
+                color="text-emerald-700"
+                accent="accent-emerald-600"
+                checked={approved}
+                onChange={() => onToggle("approved")}
+              />
+              <Choice
+                label="Tolak"
+                color="text-jne-red"
+                accent="accent-red-600"
+                checked={rejected}
+                onChange={() => onToggle("rejected")}
+              />
+            </>
+          ) : (
+            <span
+              className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                rejected
+                  ? "bg-red-100 text-jne-red"
+                  : approved
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-zinc-100 text-zinc-500"
+              }`}
+            >
+              {rejected ? "Ditolak" : approved ? "Disetujui" : "Belum dicek"}
+            </span>
+          )}
         </div>
       </div>
 
-      {rejected && (
+      {rejected && canEdit && (
         <input
           className="mt-2 w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
           placeholder="Alasan penolakan (wajib) — dikirim ke email supplier"
           value={decision?.note ?? ""}
-          disabled={readOnly}
           onChange={(e) => onNote(e.target.value)}
         />
+      )}
+      {rejected && !canEdit && shown?.note && (
+        <p className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-jne-red">
+          <span className="font-semibold">Alasan: </span>
+          {shown.note}
+        </p>
       )}
     </li>
   );
@@ -290,19 +605,17 @@ function Choice({
   color,
   accent,
   checked,
-  disabled,
   onChange,
 }: {
   label: string;
   color: string;
   accent: string;
   checked: boolean;
-  disabled: boolean;
   onChange: () => void;
 }) {
   return (
-    <label className={`flex items-center gap-1.5 font-semibold ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
-      <input type="checkbox" disabled={disabled} checked={checked} onChange={onChange} className={`h-4 w-4 ${accent}`} />
+    <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
+      <input type="checkbox" checked={checked} onChange={onChange} className={`h-4 w-4 ${accent}`} />
       <span className={color}>{label}</span>
     </label>
   );

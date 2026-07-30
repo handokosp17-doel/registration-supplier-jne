@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -67,22 +68,42 @@ func StaffLogin(c *gin.Context) {
 	ClearFailures(ip, in.Username)
 	log.Printf("login staf berhasil: ip=%s user=%q role=%s", ip, in.Username, staff.Role)
 
-	httpx.OK(c, gin.H{
-		"token":    IssueStaffToken(in.Username, staff.Role),
-		"username": in.Username,
-		"role":     staff.Role,
-		"stage":    workflow.StageOfRole(staff.Role),
-		"stages":   workflow.Stages(),
-	})
+	httpx.OK(c, identity(in.Username, staff.Role, IssueStaffToken(in.Username, staff.Role)))
 }
 
 // GET /api/auth/me — identitas staf yang sedang login.
 func StaffMe(c *gin.Context) {
-	role := Role(c)
-	httpx.OK(c, gin.H{
-		"username": Username(c),
-		"role":     role,
-		"stage":    workflow.StageOfRole(role),
-		"stages":   workflow.Stages(),
-	})
+	httpx.OK(c, identity(Username(c), Role(c), ""))
+}
+
+// identity menyusun profil staf: role, label, dan bagian data yang jadi
+// tanggung jawabnya. Token hanya disertakan saat login.
+func identity(username, role, token string) gin.H {
+	scopes := workflow.ScopesOf(role)
+
+	body := gin.H{
+		"username":    username,
+		"role":        role,
+		"role_label":  workflow.RoleLabel(role),
+		"role_index":  workflow.RoleIndex(role),
+		"roles":       workflow.Roles(),
+		"scopes":      scopes,
+		"scope_label": scopeSummary(scopes),
+	}
+	if token != "" {
+		body["token"] = token
+	}
+	return body
+}
+
+// scopeSummary mengubah daftar scope menjadi kalimat pendek untuk ditampilkan,
+// mis. "Identitas & Dokumen" atau "Perpajakan, Pembayaran & Bank".
+func scopeSummary(scopes []string) string {
+	labels := make([]string, 0, len(scopes))
+	for _, s := range scopes {
+		if label, ok := workflow.ScopeLabel[s]; ok {
+			labels = append(labels, label)
+		}
+	}
+	return strings.Join(labels, ", ")
 }

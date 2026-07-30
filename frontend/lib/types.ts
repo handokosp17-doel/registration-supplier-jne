@@ -91,7 +91,10 @@ export interface Vendor {
   bank_code: string;
   // Alur persetujuan
   status: RegistrationStatus;
+  /** Jumlah bagian yang sudah dikunci reviewer. */
   review_stage: number;
+  /** 0 = kiriman pertama, 1 = perbaikan ke-1, dst. */
+  revision: number;
   owner_user_id: number | null;
   owner_email: string;
   submitted_at: string | null;
@@ -116,14 +119,63 @@ export function formatRate(rate: number | null, note: string): string {
 export type RegistrationStatus = "draft" | "submitted" | "approved" | "rejected";
 export type ReviewStatus = "approved" | "rejected";
 
+// Bagian data yang menjadi tanggung jawab satu role verifikator.
+export type Scope = "identity" | "tax" | "bank";
+
+export const SCOPE_LABEL: Record<Scope, string> = {
+  identity: "Identitas & Dokumen",
+  tax: "Perpajakan",
+  bank: "Pembayaran & Bank",
+};
+
+// Satu pasangan label–nilai untuk field yang isinya majemuk (kontak, objek pajak,
+// dokumen), supaya bisa ditampilkan baris per baris.
+export interface FieldDetail {
+  label: string;
+  value: string;
+}
+
+/** Tingkat peringatan otomatis dari server. */
+export type WarningLevel = "danger" | "warning";
+
 // Satu unit yang bisa di-approve/reject. Key-nya: "vendor.<kolom>", "contact.<id>",
 // "mapping.<id>", atau "document.<id>".
 export interface FieldRef {
   key: string;
   group: string;
+  scope: Scope;
   label: string;
+  /** Ringkasan satu baris — dipakai bila tidak ada details. */
   value: string;
+  /** Rincian label–nilai untuk ditampilkan di halaman verifikasi. */
+  details?: FieldDetail[];
+  /** stored_name dokumen, untuk pratinjau berkas. */
   file_name?: string;
+  warning_level?: WarningLevel;
+  warning?: string;
+}
+
+// Penanda satu role sudah mengunci bagiannya.
+export interface ReviewSignoff {
+  role: string;
+  role_label: string;
+  reviewer: string;
+  has_rejection: boolean;
+  signed_at: string;
+}
+
+// Kemajuan satu role, untuk ditampilkan di panel verifikasi.
+export interface RoleProgress {
+  role: string;
+  role_label: string;
+  scopes: Scope[];
+  scope_label: string;
+  total: number;
+  decided: number;
+  rejected: number;
+  done: boolean;
+  reviewer: string;
+  signed_at: string;
 }
 
 export interface FieldReview {

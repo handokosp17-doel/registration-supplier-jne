@@ -14,6 +14,7 @@ import (
 	"backend/internal/database"
 	"backend/internal/router"
 	"backend/internal/vendor"
+	"backend/internal/workflow"
 )
 
 func main() {
@@ -28,6 +29,10 @@ func main() {
 
 	database.Migrate()
 	database.SeedPphReference()
+
+	// Periksa pembagian tugas verifikator dan catat peringatan bila ada bagian
+	// tanpa pemeriksa atau role yang tidak dikenal.
+	workflow.ValidateRoles()
 	auth.SeedStaffAccounts()
 
 	// Package vendor perlu daftar field yang bisa direview, tetapi package review

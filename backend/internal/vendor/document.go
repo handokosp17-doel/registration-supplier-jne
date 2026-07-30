@@ -164,6 +164,13 @@ func removeReplacedDocument(c *gin.Context, vendorID int) bool {
 	if oldStoredName != "" {
 		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStoredName))
 	}
+
+	// Dokumen pengganti mendapat id baru, jadi keputusan atas dokumen lama
+	// dibuang agar tidak menggantung tanpa field pemilik.
+	if err := invalidateDocumentReview(vendorID, documentID); err != nil {
+		httpx.Internal(c, "vendor.UploadDocument/invalidate", err)
+		return false
+	}
 	return true
 }
 

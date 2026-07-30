@@ -36,22 +36,36 @@ var contactEditableColumns = map[string]bool{
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa
 // pesan yang layak ditampilkan ke pengguna.
+//
+// Setelah data berubah, keputusan reviewer atas field tersebut dibatalkan —
+// persetujuan lama tidak lagi mewakili isi yang baru. Field yang tidak disentuh
+// tetap memegang persetujuannya, sehingga reviewer hanya perlu memeriksa yang
+// benar-benar berubah.
 func applyFieldFix(tx *sql.Tx, vendorID int, key, value string) error {
 	parts := strings.Split(key, ".")
 
+	var err error
 	switch {
 	case len(parts) == 2 && parts[0] == "vendor":
-		return fixVendorColumn(tx, vendorID, parts[1], value)
+		err = fixVendorColumn(tx, vendorID, parts[1], value)
 
 	case len(parts) == 3 && parts[0] == "contact":
-		return fixContactColumn(tx, vendorID, parts[1], parts[2], value)
+		err = fixContactColumn(tx, vendorID, parts[1], parts[2], value)
 
 	case len(parts) == 3 && parts[0] == "mapping" && parts[2] == "kode_boq":
-		return fixMappingBoq(tx, vendorID, parts[1], value)
+		err = fixMappingBoq(tx, vendorID, parts[1], value)
 
 	default:
 		return fmt.Errorf("Field tidak dikenal: %s", key)
 	}
+	if err != nil {
+		return err
+	}
+
+	if err := invalidateFieldReview(tx, vendorID, reviewKeyOf(key)); err != nil {
+		return errors.New("Gagal memperbarui status verifikasi data ini")
+	}
+	return nil
 }
 
 func fixVendorColumn(tx *sql.Tx, vendorID int, column, value string) error {

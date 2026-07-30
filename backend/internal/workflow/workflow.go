@@ -1,12 +1,23 @@
 package workflow
 
-// Aturan alur persetujuan registrasi supplier — status, keputusan, dan urutan stage.
+// Aturan alur persetujuan registrasi supplier.
 //
-// Package ini sengaja tidak punya dependency selain config, supaya bisa dipakai
-// baik oleh package vendor maupun review tanpa membuat import cycle.
+// Model kerjanya PARALEL: setiap role memverifikasi bagiannya sendiri dan tidak
+// perlu menunggu role lain, karena bagian mereka tidak tumpang tindih.
+//
+//	procurement → identitas supplier, contact person, dokumen umum
+//	tax         → data pajak, objek pajak, dokumen perpajakan
+//	finance     → metode pembayaran & rekening bank, buku rekening
+//
+// Registrasi baru diputuskan setelah SEMUA role menyelesaikan bagiannya.
+// Bila ada penolakan dari role mana pun, supplier menerima satu email berisi
+// daftar lengkap perbaikan — cukup sekali memperbaiki, sekali kirim ulang.
+//
+// Package ini sengaja hanya bergantung pada config supaya bisa dipakai baik oleh
+// package vendor maupun review tanpa membuat import cycle.
 
 import (
-	"fmt"
+	"log"
 
 	"backend/internal/config"
 )
@@ -14,8 +25,8 @@ import (
 // Status registrasi.
 const (
 	StatusDraft     = "draft"     // dibuat vendor, dokumen masih bisa diubah, belum masuk antrean
-	StatusSubmitted = "submitted" // menunggu keputusan reviewer
-	StatusApproved  = "approved"  // seluruh stage menyetujui
+	StatusSubmitted = "submitted" // menunggu verifikasi; sebagian role mungkin sudah selesai
+	StatusApproved  = "approved"  // semua role menyetujui seluruh bagiannya
 	StatusRejected  = "rejected"  // ada field ditolak, vendor perlu memperbaiki
 )
 
@@ -25,19 +36,45 @@ const (
 	DecisionRejected = "rejected"
 )
 
-// RoleAdmin adalah superuser: boleh mengisi stage mana pun.
+// RoleAdmin adalah superuser: memegang semua scope sekaligus.
 const RoleAdmin = "admin"
 
-// Stages mengembalikan urutan role yang harus menyetujui, sesuai REVIEW_STAGES.
-func Stages() []string { return config.Get().Review.Stages }
+// Scope = kelompok data yang menjadi tanggung jawab satu role.
+const (
+	ScopeIdentity = "identity" // data supplier, contact person, dokumen umum
+	ScopeTax      = "tax"      // NPWP, status PKP, objek pajak, dokumen perpajakan
+	ScopeBank     = "bank"     // metode pembayaran, rekening, buku rekening
+)
 
-// StageCount = jumlah tahap persetujuan yang aktif.
-func StageCount() int { return len(Stages()) }
+// AllScopes dipakai saat satu role harus memegang seluruh tanggung jawab.
+var AllScopes = []string{ScopeIdentity, ScopeTax, ScopeBank}
 
-// StageOfRole mengembalikan indeks stage milik sebuah role, atau -1 bila role
-// tersebut bukan reviewer.
-func StageOfRole(role string) int {
-	for i, r := range Stages() {
+// ScopeLabel = nama bagian dalam bahasa Indonesia, untuk tampilan.
+var ScopeLabel = map[string]string{
+	ScopeIdentity: "Identitas & Dokumen",
+	ScopeTax:      "Perpajakan",
+	ScopeBank:     "Pembayaran & Bank",
+}
+
+// roleScopes memetakan role bawaan ke scope-nya.
+// Role di luar daftar ini akan memegang semua scope (lihat ScopesOf).
+var roleScopes = map[string][]string{
+	"procurement": {ScopeIdentity},
+	"tax":         {ScopeTax},
+	"finance":     {ScopeBank},
+	RoleAdmin:     AllScopes,
+}
+
+// Roles mengembalikan daftar role verifikator sesuai REVIEW_STAGES.
+func Roles() []string { return config.Get().Review.Stages }
+
+// RoleCount = jumlah role verifikator yang aktif.
+func RoleCount() int { return len(Roles()) }
+
+// RoleIndex mengembalikan posisi role dalam daftar, atau -1 bila bukan verifikator.
+// Dipakai sebagai kolom "stage" pada tabel keputusan agar nilainya stabil.
+func RoleIndex(role string) int {
+	for i, r := range Roles() {
 		if r == role {
 			return i
 		}
@@ -45,26 +82,120 @@ func StageOfRole(role string) int {
 	return -1
 }
 
-// StageLabel = nama role yang bertugas di stage tersebut.
-func StageLabel(stage int) string {
-	stages := Stages()
-	if stage >= 0 && stage < len(stages) {
-		return stages[stage]
+// RoleLabel = nama role untuk tampilan.
+func RoleLabel(role string) string {
+	switch role {
+	case "procurement":
+		return "Procurement"
+	case "tax":
+		return "Tax"
+	case "finance":
+		return "Finance"
+	case RoleAdmin:
+		return "Admin"
+	default:
+		return role
 	}
-	return fmt.Sprintf("stage-%d", stage)
 }
 
-// CanReviewStage menjawab: bolehkah role ini memberi keputusan di stage tersebut?
-// Role admin selalu boleh — berguna selama konfigurasi masih satu stage.
-func CanReviewStage(role string, stage int) bool {
+// ScopesOf mengembalikan scope yang menjadi tanggung jawab sebuah role.
+//
+// Kalau hanya ada satu role verifikator, role itu memegang semuanya — apa pun
+// namanya. Ini yang membuat konfigurasi `REVIEW_STAGES=admin` berperilaku persis
+// seperti sebelum pembagian role ada.
+func ScopesOf(role string) []string {
+	if RoleCount() <= 1 {
+		return AllScopes
+	}
+	if scopes, ok := roleScopes[role]; ok {
+		return scopes
+	}
+	// Role tak dikenal: beri semua scope supaya tidak ada data yang terlewat
+	// tanpa pemeriksa. Peringatannya sudah dicetak oleh ValidateRoles().
+	return AllScopes
+}
+
+// CanReviewScope menjawab: bolehkah role ini memutuskan field pada scope tersebut?
+func CanReviewScope(role, scope string) bool {
+	for _, s := range ScopesOf(role) {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// RolesForScope mengembalikan role yang bertanggung jawab atas sebuah scope.
+func RolesForScope(scope string) []string {
+	out := []string{}
+	for _, role := range Roles() {
+		if CanReviewScope(role, scope) {
+			out = append(out, role)
+		}
+	}
+	return out
+}
+
+// OwnerOfScope mengembalikan role utama pemegang sebuah scope, atau string kosong
+// bila tidak ada. Dipakai untuk mencatat keputusan atas nama role yang tepat.
+func OwnerOfScope(scope string) string {
+	if owners := RolesForScope(scope); len(owners) > 0 {
+		return owners[0]
+	}
+	return ""
+}
+
+// ActingRolesOf mengembalikan role yang boleh diwakili oleh sebuah akun.
+//
+// Verifikator biasa hanya mewakili dirinya sendiri. Akun admin yang TIDAK
+// terdaftar di REVIEW_STAGES berperan sebagai penyelia: ia boleh menyelesaikan
+// bagian semua role sekaligus — jalan keluar bila salah satu verifikator
+// berhalangan. Kalau "admin" memang terdaftar sebagai verifikator, ia
+// diperlakukan sebagai verifikator biasa.
+//
+// Nil berarti akun tersebut tidak berhak memverifikasi apa pun.
+func ActingRolesOf(role string) []string {
+	if RoleIndex(role) >= 0 {
+		return []string{role}
+	}
 	if role == RoleAdmin {
-		return true
+		return Roles()
 	}
-	return StageOfRole(role) == stage
+	return nil
 }
 
-// IsLastStage menjawab apakah stage ini adalah tahap persetujuan terakhir.
-func IsLastStage(stage int) bool { return stage+1 >= StageCount() }
+// ValidateRoles memeriksa konfigurasi saat startup dan mencetak peringatan bila
+// ada scope tanpa pemeriksa, atau satu scope dipegang lebih dari satu role.
+func ValidateRoles() {
+	roles := Roles()
+	log.Printf("workflow: %d role verifikator aktif: %v", len(roles), roles)
+
+	if len(roles) <= 1 {
+		log.Printf("workflow: satu role memegang seluruh bagian (%v)", AllScopes)
+		return
+	}
+
+	for _, role := range roles {
+		if _, known := roleScopes[role]; !known {
+			log.Printf("workflow: PERINGATAN — role %q tidak dikenal, diberi semua bagian. "+
+				"Role bawaan: procurement, tax, finance.", role)
+		}
+		log.Printf("workflow: role %q memeriksa %v", role, ScopesOf(role))
+	}
+
+	for _, scope := range AllScopes {
+		owners := RolesForScope(scope)
+		switch len(owners) {
+		case 0:
+			log.Printf("workflow: PERINGATAN — bagian %q tidak ada pemeriksanya, "+
+				"registrasi tidak akan pernah selesai diverifikasi", scope)
+		case 1:
+			// kondisi normal
+		default:
+			log.Printf("workflow: PERINGATAN — bagian %q dipegang lebih dari satu role: %v", scope, owners)
+		}
+	}
+}
 
 // EditableByVendor: hanya draft dan rejected yang boleh diubah supplier.
 func EditableByVendor(status string) bool {

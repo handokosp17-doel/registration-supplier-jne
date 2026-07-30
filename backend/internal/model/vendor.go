@@ -105,7 +105,8 @@ type Vendor struct {
 
 	// Alur persetujuan (lihat package workflow).
 	Status      string  `json:"status"`
-	ReviewStage int     `json:"review_stage"`
+	ReviewStage int     `json:"review_stage"` // jumlah bagian yang sudah dikunci
+	Revision    int     `json:"revision"`     // 0 = kiriman pertama, 1 = perbaikan ke-1, dst.
 	OwnerUserID *int    `json:"owner_user_id"`
 	OwnerEmail  string  `json:"owner_email"`
 	SubmittedAt *string `json:"submitted_at"`

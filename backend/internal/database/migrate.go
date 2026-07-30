@@ -185,11 +185,16 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS owner_user_id INT
 	REFERENCES vendor_users(id) ON DELETE SET NULL;
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+-- Berapa kali supplier mengirim ulang setelah diminta perbaikan.
+-- 0 = kiriman pertama. Dipakai reviewer untuk tahu ini putaran keberapa.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_vendors_owner ON vendors(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status, review_stage);
 
--- Satu baris = keputusan satu stage terhadap satu field.
+-- Satu baris = keputusan satu role terhadap satu field.
+-- Kolom stage menyimpan indeks role di REVIEW_STAGES agar nilainya stabil;
+-- kolom role menyimpan namanya untuk keperluan tampilan.
 CREATE TABLE IF NOT EXISTS vendor_field_reviews (
 	id SERIAL PRIMARY KEY,
 	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
@@ -202,7 +207,21 @@ CREATE TABLE IF NOT EXISTS vendor_field_reviews (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	UNIQUE (vendor_id, stage, field_key)
 );
-CREATE INDEX IF NOT EXISTS idx_field_reviews_vendor ON vendor_field_reviews(vendor_id, stage);`
+CREATE INDEX IF NOT EXISTS idx_field_reviews_vendor ON vendor_field_reviews(vendor_id, stage);
+
+-- Penanda satu role sudah menyelesaikan bagiannya untuk satu registrasi.
+-- Verifikasi berjalan paralel, jadi tabel inilah yang menentukan kapan seluruh
+-- proses dianggap selesai: ketika jumlah barisnya sama dengan jumlah role aktif.
+CREATE TABLE IF NOT EXISTS vendor_review_signoffs (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	role TEXT NOT NULL,
+	reviewer TEXT NOT NULL DEFAULT '',
+	has_rejection BOOLEAN NOT NULL DEFAULT FALSE,
+	signed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	UNIQUE (vendor_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_signoffs_vendor ON vendor_review_signoffs(vendor_id);`
 
 // backfill memperbaiki data lama. Gagal di sini tidak fatal — hanya dicatat,
 // karena kolom sumbernya mungkin memang sudah tidak ada.

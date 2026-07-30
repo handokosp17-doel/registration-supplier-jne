@@ -177,7 +177,7 @@ func ensureSingleDefault(mappings []model.TaxMappingInput) {
 // Query opsional:
 //
 //	?status=submitted  filter berdasarkan status
-//	?queue=me          hanya yang sedang menunggu giliran role saya
+//	?queue=me          hanya yang bagian role saya belum dikunci
 func List(c *gin.Context) {
 	vendors, err := LoadAll()
 	if err != nil {
@@ -193,17 +193,49 @@ func List(c *gin.Context) {
 	}
 
 	role := auth.Role(c)
+
+	// Verifikasi berjalan paralel: sebuah registrasi masih "milik" role ini
+	// selama role tersebut belum mengunci bagiannya.
+	signed := map[int]bool{}
+	if onlyMyQueue {
+		signed, err = signedOffBy(role)
+		if err != nil {
+			httpx.Internal(c, "vendor.List/signoffs", err)
+			return
+		}
+	}
+
 	filtered := []model.Vendor{}
 	for _, v := range vendors {
 		if status != "" && v.Status != status {
 			continue
 		}
-		if onlyMyQueue && (v.Status != workflow.StatusSubmitted || !workflow.CanReviewStage(role, v.ReviewStage)) {
+		if onlyMyQueue && (v.Status != workflow.StatusSubmitted || signed[v.ID]) {
 			continue
 		}
 		filtered = append(filtered, v)
 	}
 	httpx.OK(c, filtered)
+}
+
+// signedOffBy mengembalikan id registrasi yang bagiannya sudah dikunci role ini.
+func signedOffBy(role string) (map[int]bool, error) {
+	rows, err := database.DB.Query(
+		`SELECT vendor_id FROM vendor_review_signoffs WHERE role = $1`, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // PUT /api/vendors/:id — staf mengubah data registrasi + kolom master ERP.
