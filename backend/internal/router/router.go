@@ -60,7 +60,7 @@ func registerPublicRoutes(r *gin.Engine) {
 	r.GET("/api/auth/vendor/options", auth.VendorAuthOptions)
 	r.POST("/api/auth/vendor/register", auth.VendorRegister)
 	r.POST("/api/auth/vendor/login", auth.VendorLogin)
-	r.GET("/api/auth/vendor/verify", auth.VendorVerifyEmail)
+	r.POST("/api/auth/vendor/verify", auth.VendorVerifyCode)
 	r.POST("/api/auth/vendor/resend", auth.VendorResendVerification)
 	r.POST("/api/auth/vendor/forgot", auth.VendorForgotPassword)
 	r.POST("/api/auth/vendor/reset", auth.VendorResetPassword)

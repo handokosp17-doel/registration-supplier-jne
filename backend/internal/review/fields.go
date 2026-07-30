@@ -64,7 +64,8 @@ func Fields(v *model.Vendor) []model.FieldRef {
 	b.add("npwp_nitku", "NPWP / NITKU", v.NpwpNitku)
 	b.add("npwp_address", "Alamat NPWP", v.NpwpAddress)
 	b.add("pkp_status", "Status PKP", v.PkpStatus)
-	b.add("vendor_tax_category", "Vendor Tax Category", v.VendorTaxCategory)
+	b.addSystem("vendor_tax_category", "Vendor Tax Category", v.VendorTaxCategory,
+		"Dirangkum otomatis dari objek pajak yang dipilih supplier.")
 
 	b.section(groupMapping, workflow.ScopeTax)
 	for i, m := range v.Mappings {
@@ -74,7 +75,8 @@ func Fields(v *model.Vendor) []model.FieldRef {
 	b.section(groupBank, workflow.ScopeBank)
 	b.add("payment_method", "Metode Pembayaran", v.PaymentMethod)
 	b.add("bank_group", "Bank Grup", v.BankGroup)
-	b.add("bank_name", "Nama Bank", v.BankName)
+	b.addSystem("bank_name", "Nama Bank", v.BankName,
+		"Disusun otomatis dari Bank Grup dan 5 digit terakhir nomor rekening.")
 	b.add("bank_account_name", "Nama Pemilik Rekening", v.BankAccountName)
 	b.add("bank_account_number", "Nomor Rekening", v.BankAccountNumber)
 	b.add("bank_currency", "Mata Uang", v.BankCurrency)
@@ -346,10 +348,20 @@ func (b *fieldBuilder) section(group, scope string) {
 
 // add menambahkan kolom tabel vendors; field kosong dilewati.
 func (b *fieldBuilder) add(column, label, value string) {
-	if strings.TrimSpace(value) == "" {
-		return
-	}
 	b.push(model.FieldRef{Key: "vendor." + column, Label: label, Value: value})
+}
+
+// addSystem menambahkan kolom yang nilainya dihitung sistem, bukan diisi
+// supplier. Ditampilkan sebagai informasi tetapi tidak diminta keputusan —
+// note menjelaskan dari mana nilainya berasal.
+func (b *fieldBuilder) addSystem(column, label, value, note string) {
+	b.push(model.FieldRef{
+		Key:        "vendor." + column,
+		Label:      label,
+		Value:      value,
+		System:     true,
+		SystemNote: note,
+	})
 }
 
 // push melengkapi field dengan kelompok & scope yang sedang aktif, lalu menyimpannya.

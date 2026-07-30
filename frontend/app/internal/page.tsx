@@ -1,132 +1,32 @@
 "use client";
 
-// Dashboard staf JNE — daftar registrasi.
-// Detail dan verifikasi ada di halaman tersendiri: /dashboard/<id>
+// /admin — dashboard staf JNE: daftar registrasi yang masuk.
+//
+// Form masuk ada di /admin/login. Detail dan verifikasi di
+// /admin/registrations/<id>.
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, Vendor } from "../../lib/types";
-import { adminJson, clearAdminSession, getAdminToken, isSessionExpired, saveAdminToken } from "../../lib/adminAuth";
+import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, Vendor } from "@/lib/types";
+import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
+import { useAdminGuard } from "@/lib/useAuthGuard";
+import { staffUrl } from "@/lib/staffPath";
 import ExportPanel from "./ExportPanel";
 
-export default function DashboardPage() {
-  const [signedIn, setSignedIn] = useState(false);
-  const [ready, setReady] = useState(false);
+export default function AdminDashboardPage() {
+  const router = useRouter();
+  const guard = useAdminGuard();
 
-  useEffect(() => {
-    // Token hanya ada di client — localStorage tidak tersedia saat SSR.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSignedIn(Boolean(getAdminToken()));
-    setReady(true);
-  }, []);
-
-  const logout = () => {
+  const logout = useCallback(() => {
     clearAdminSession();
-    setSignedIn(false);
-  };
+    router.replace(staffUrl("/login"));
+  }, [router]);
 
-  if (!ready) return null;
-  if (!signedIn) {
-    return (
-      <AdminLogin
-        onLogin={(token) => {
-          saveAdminToken(token);
-          setSignedIn(true);
-        }}
-      />
-    );
-  }
+  if (guard === "checking") return null;
   return <VendorList onLogout={logout} />;
 }
-
-// ================= Login =================
-
-function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [err, setErr] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setErr("");
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Login gagal");
-      onLogin(d.token);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Login gagal. Pastikan backend berjalan.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4">
-      <div className="w-full max-w-sm animate-fade-in">
-        <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-md">
-          <div className="mb-6 flex flex-col items-center text-center">
-            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
-            <h1 className="mt-4 text-lg font-bold text-jne-navy">Login Admin</h1>
-            <p className="text-xs text-zinc-400">Dashboard registrasi vendor khusus staf JNE</p>
-          </div>
-
-          {err && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-jne-red">
-              {err}
-            </div>
-          )}
-
-          <form onSubmit={submit} className="flex flex-col gap-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-zinc-500">Username</span>
-              <input
-                className={inputCls}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-                autoFocus
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-zinc-500">Password</span>
-              <input
-                type="password"
-                className={inputCls}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={loading || !username || !password}
-              className="mt-2 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50"
-            >
-              {loading ? "Masuk…" : "Masuk"}
-            </button>
-          </form>
-        </div>
-        <p className="mt-4 text-center text-xs text-zinc-400">
-          <Link href="/vendor" className="font-semibold text-jne-navy hover:underline">
-            ← Portal Supplier
-          </Link>
-        </p>
-      </div>
-    </div>
-  );
-}
-
-const inputCls =
-  "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
 
 // ================= Daftar registrasi =================
 
@@ -191,7 +91,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           </div>
           <div className="flex items-center gap-2">
             <Link
-              href="/vendor"
+              href="/supplier"
               className="rounded-lg border border-jne-navy/15 bg-jne-navy/5 px-4 py-2 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-navy hover:text-white"
             >
               Portal Supplier
@@ -283,7 +183,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 </tr>
               ) : (
                 filtered.map((v) => (
-                  <VendorRow key={v.id} v={v} onOpen={() => router.push(`/dashboard/${v.id}`)} />
+                  <VendorRow key={v.id} v={v} onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))} />
                 ))
               )}
             </tbody>

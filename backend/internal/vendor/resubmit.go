@@ -21,6 +21,7 @@ package vendor
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 
 	"backend/internal/database"
@@ -77,11 +78,13 @@ func invalidateDocumentReview(vendorID, documentID int) error {
 // progres) dan daftar role yang harus bekerja lagi.
 func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesToRedo []string, err error) {
 	// 1. Buang keputusan penolakan — inilah yang diperbaiki supplier.
-	if _, err = database.DB.Exec(
+	res, err := database.DB.Exec(
 		`DELETE FROM vendor_field_reviews WHERE vendor_id = $1 AND status = $2`,
-		v.ID, workflow.DecisionRejected); err != nil {
+		v.ID, workflow.DecisionRejected)
+	if err != nil {
 		return 0, nil, err
 	}
+	cleared, _ := res.RowsAffected()
 
 	// 2. Kumpulkan field yang masih punya keputusan.
 	decided, err := decidedFieldKeys(v.ID)
@@ -110,6 +113,12 @@ func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesTo
 		v.ID).Scan(&remainingSignoffs); err != nil {
 		return 0, nil, err
 	}
+
+	// Log ini penting saat menelusuri keluhan "kenapa harus dicek ulang semua":
+	// kalau yang berjalan binary lama, baris ini tidak akan pernah muncul.
+	log.Printf("kirim ulang vendor=%d: %d keputusan ditolak dibuang, %d bagian tetap disetujui, perlu dicek ulang: %v",
+		v.ID, cleared, remainingSignoffs, rolesToRedo)
+
 	return remainingSignoffs, rolesToRedo, nil
 }
 
@@ -135,12 +144,16 @@ func decidedFieldKeys(vendorID int) (map[string]bool, error) {
 
 // roleFullyDecided menjawab apakah seluruh field pada scope milik sebuah role
 // sudah berkeputusan.
+//
+// Field otomatis (System) dilewati: nilainya dihitung sistem sehingga tidak
+// pernah punya keputusan. Kalau ikut dihitung, tidak ada role yang akan pernah
+// dianggap selesai — dan semua sign-off akan tercabut di setiap kirim ulang.
 func roleFullyDecided(fields []model.FieldRef, scopes []string, decided map[string]bool) bool {
 	inScope := make(map[string]bool, len(scopes))
 	for _, s := range scopes {
 		inScope[s] = true
 	}
-	for _, f := range fields {
+	for _, f := range model.DecidableFields(fields) {
 		if inScope[f.Scope] && !decided[f.Key] {
 			return false
 		}

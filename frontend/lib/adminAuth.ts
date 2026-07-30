@@ -1,4 +1,4 @@
-// Helper sesi staf JNE (admin & reviewer), dipakai halaman /dashboard.
+// Helper sesi staf JNE (admin & reviewer), dipakai halaman di bawah /admin.
 // Bentuknya sengaja dibuat mirip vendorAuth.ts supaya keduanya mudah dibaca berdampingan.
 
 export const ADMIN_TOKEN_KEY = "jne_admin_token";

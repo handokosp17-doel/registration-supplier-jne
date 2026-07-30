@@ -53,8 +53,12 @@ CREATE TABLE IF NOT EXISTS vendor_users (
 -- Kolom untuk akun email+password. Dibuat terpisah agar database lama ikut ter-upgrade.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+-- verify_token menyimpan kode aktivasi 6 digit yang dikirim lewat email.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_expires_at TIMESTAMPTZ;
+-- Jumlah kode salah yang sudah dicoba. Kode 6 digit hanya punya sejuta
+-- kemungkinan, jadi percobaan harus dibatasi.
+ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ;
 

@@ -1,43 +1,34 @@
 "use client";
 
-// Portal supplier: masuk dengan Google, lalu lihat & kelola registrasi sendiri.
+// /supplier — dashboard supplier: daftar registrasi milik sendiri.
+//
+// Halaman ini hanya untuk yang sudah masuk. Form masuk/daftar/aktivasi ada di
+// URL-nya sendiri (/supplier/login, /supplier/register, /supplier/activate).
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Vendor, STATUS_LABEL, STATUS_CLASS, RegistrationStatus } from "../../lib/types";
-import {
-  clearVendorSession,
-  getVendorProfile,
-  getVendorToken,
-  vendorJson,
-  VendorProfile,
-} from "../../lib/vendorAuth";
-import AuthCard from "./AuthCard";
+import { useRouter } from "next/navigation";
+import { Vendor, STATUS_LABEL, STATUS_CLASS, RegistrationStatus } from "@/lib/types";
+import { clearVendorSession, getVendorProfile, vendorJson, VendorProfile } from "@/lib/vendorAuth";
+import { useVendorGuard } from "@/lib/useAuthGuard";
 
-export default function VendorPortalPage() {
-  const [token, setToken] = useState<string | null>(null);
+export default function SupplierDashboardPage() {
+  const router = useRouter();
+  const guard = useVendorGuard();
   const [profile, setProfile] = useState<VendorProfile | null>(null);
-  const [ready, setReady] = useState(false);
 
-  // readSession dipakai saat halaman dibuka dan setiap kali sesi berubah.
-  const readSession = useCallback(() => {
-    setToken(getVendorToken());
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setProfile(getVendorProfile());
-    setReady(true);
   }, []);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(readSession, [readSession]);
-
-  const logout = () => {
+  const logout = useCallback(() => {
     clearVendorSession();
-    setToken(null);
-    setProfile(null);
-  };
+    router.replace("/supplier/login");
+  }, [router]);
 
-  if (!ready) return null;
-  if (!token) return <AuthCard onSignedIn={readSession} />;
+  if (guard === "checking") return null;
   return <VendorDashboard profile={profile} onLogout={logout} />;
 }
 
@@ -47,16 +38,6 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
   const [items, setItems] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [justVerified, setJustVerified] = useState(false);
-
-  // ?verified=1 datang dari tautan verifikasi email. Ditampilkan sekali,
-  // lalu query-nya dibersihkan supaya tidak muncul lagi saat refresh.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("verified") !== "1") return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setJustVerified(true);
-    window.history.replaceState(null, "", "/vendor");
-  }, []);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -95,7 +76,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
           </div>
           <div className="flex items-center gap-2">
             <Link
-              href="/"
+              href="/supplier/registrations/new"
               className="rounded-lg bg-jne-red px-4 py-2 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
             >
               + Registrasi Baru
@@ -112,12 +93,6 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
       </header>
 
       <main className="mx-auto mt-6 max-w-5xl px-4">
-        {justVerified && (
-          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-            Email Anda berhasil diverifikasi dan akun sudah aktif. Selamat datang!
-          </div>
-        )}
-
         {profile?.name && (
           <p className="mb-4 text-sm text-zinc-500">
             Halo, <span className="font-semibold text-jne-navy">{profile.name}</span>.
@@ -148,7 +123,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
             <div className="px-5 py-12 text-center">
               <p className="text-sm text-zinc-500">Anda belum punya registrasi.</p>
               <Link
-                href="/"
+                href="/supplier/registrations/new"
                 className="mt-3 inline-block rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark"
               >
                 Mulai Registrasi
@@ -204,7 +179,7 @@ function RegistrationRow({ v }: { v: Vendor }) {
         </p>
       </div>
       <Link
-        href={`/vendor/${v.id}`}
+        href={`/supplier/registrations/${v.id}`}
         className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition-all duration-200 ${
           status === "rejected"
             ? "bg-jne-red text-white hover:bg-jne-red-dark"

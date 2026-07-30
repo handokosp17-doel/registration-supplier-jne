@@ -4,8 +4,8 @@
 // Tetap berupa dialog karena ini form isian, bukan halaman untuk dibaca.
 
 import { useState } from "react";
-import { Vendor } from "../../../lib/types";
-import { adminJson, isSessionExpired } from "../../../lib/adminAuth";
+import { Vendor } from "@/lib/types";
+import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 
 /** Field yang bisa diedit staf, dikelompokkan sesuai bagian di form registrasi. */
 const EDIT_FIELDS: { group: string; fields: { key: string; label: string }[] }[] = [

@@ -153,6 +153,10 @@ export interface FieldRef {
   file_name?: string;
   warning_level?: WarningLevel;
   warning?: string;
+  /** true = nilainya dihitung sistem, jadi tidak perlu diputuskan reviewer. */
+  system?: boolean;
+  /** Penjelasan dari mana nilai otomatis itu berasal. */
+  system_note?: string;
 }
 
 // Penanda satu role sudah mengunci bagiannya.

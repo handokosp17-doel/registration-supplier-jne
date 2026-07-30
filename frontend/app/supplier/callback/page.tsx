@@ -1,16 +1,18 @@
 "use client";
 
-// Halaman transit untuk alur yang kembali dari luar aplikasi:
-// login Google, dan klik tautan verifikasi email.
+// Halaman transit setelah login Google.
 //
 // Backend mengirim token lewat fragment URL (#token=...&email=...) supaya token
 // tidak ikut tercatat di access log server maupun header Referer.
+//
+// Aktivasi akun email+password tidak lewat sini: kodenya diketik di halaman
+// masuk, dan setelah aktif pengguna login sendiri.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { saveVendorSession } from "../../../lib/vendorAuth";
+import { saveVendorSession } from "@/lib/vendorAuth";
 
 export default function VendorCallbackPage() {
   const router = useRouter();
@@ -38,10 +40,8 @@ export default function VendorCallbackPage() {
       name: params.get("name") ?? "",
     });
     // Bersihkan fragment supaya token tidak tertinggal di history browser.
-    window.history.replaceState(null, "", "/vendor/callback");
-    // verified=1 datang dari tautan verifikasi email — portal menampilkan
-    // sambutan singkat, bukan sekadar masuk diam-diam.
-    router.replace(params.get("verified") === "1" ? "/vendor?verified=1" : "/vendor");
+    window.history.replaceState(null, "", "/supplier/callback");
+    router.replace("/supplier");
   }, [router]);
 
   return (
@@ -52,7 +52,7 @@ export default function VendorCallbackPage() {
           <>
             <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-jne-red">{error}</p>
             <Link
-              href="/vendor"
+              href="/supplier"
               className="mt-4 inline-block rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark"
             >
               Kembali ke Halaman Masuk

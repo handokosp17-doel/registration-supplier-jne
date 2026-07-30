@@ -1,0 +1,132 @@
+"use client";
+
+// Kerangka kartu untuk seluruh halaman autentikasi supplier: masuk, daftar,
+// aktivasi, lupa password, dan reset password.
+//
+// Tiap langkah punya halaman sendiri (URL-nya jelas dan tombol back berfungsi),
+// tetapi tampilannya sama — jadi bagian yang berulang dikumpulkan di sini.
+
+import Image from "next/image";
+import Link from "next/link";
+
+export default function AuthShell({
+  title,
+  subtitle,
+  notice,
+  error,
+  errorAction,
+  children,
+  footer,
+}: {
+  title: string;
+  subtitle: React.ReactNode;
+  /** Pesan hijau, mis. "kode sudah dikirim". */
+  notice?: string;
+  /** Pesan merah dari server. */
+  error?: string;
+  /** Tautan tindak lanjut di dalam kotak error, mis. "Kirim kode baru". */
+  errorAction?: React.ReactNode;
+  children: React.ReactNode;
+  /** Baris tautan di bawah kartu, mis. "Belum punya akun? Daftar". */
+  footer?: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4 py-10">
+      <div className="w-full max-w-sm animate-fade-in">
+        <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-md">
+          <div className="mb-6 flex flex-col items-center text-center">
+            <Link href="/" aria-label="Beranda">
+              <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
+            </Link>
+            <h1 className="mt-4 text-lg font-bold text-jne-navy">{title}</h1>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">{subtitle}</p>
+          </div>
+
+          {notice && (
+            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800">
+              {notice}
+            </div>
+          )}
+
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-jne-red">
+              {error}
+              {errorAction}
+            </div>
+          )}
+
+          {children}
+
+          {footer && (
+            <div className="mt-6 border-t border-jne-border/60 pt-4 text-center text-xs text-zinc-500">{footer}</div>
+          )}
+        </div>
+
+        {/* Sengaja tidak ada tautan ke area internal staf di sini. Halaman ini
+            dilihat supplier, dan tidak ada gunanya memberi tahu mereka bahwa ada
+            pintu internal — apalagi alamatnya memang disamarkan. */}
+      </div>
+    </div>
+  );
+}
+
+// ================= Elemen form yang dipakai bersama =================
+
+export const authInputCls =
+  "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
+
+export function Labeled({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-semibold text-zinc-500">{label}</span>
+      {children}
+      {hint && <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{hint}</p>}
+    </label>
+  );
+}
+
+export function SubmitButton({ busy, disabled, children }: { busy: boolean; disabled?: boolean; children: string }) {
+  return (
+    <button
+      type="submit"
+      disabled={busy || disabled}
+      className="mt-2 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50"
+    >
+      {busy ? "Memproses…" : children}
+    </button>
+  );
+}
+
+/** Tombol "Masuk dengan Google", hanya dirender bila Google aktif di server. */
+export function GoogleButton({ enabled }: { enabled: boolean }) {
+  if (!enabled) return null;
+  return (
+    <>
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-jne-border" />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-300">atau</span>
+        <span className="h-px flex-1 bg-jne-border" />
+      </div>
+      <a
+        href="/api/auth/google/start"
+        className="flex w-full items-center justify-center gap-3 rounded-lg border border-jne-border bg-white px-5 py-3 text-sm font-semibold text-zinc-700 shadow-sm transition-all duration-200 hover:bg-jne-bg hover:shadow"
+      >
+        <svg className="h-5 w-5" viewBox="0 0 48 48" aria-hidden>
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+        </svg>
+        Masuk dengan Google
+      </a>
+    </>
+  );
+}

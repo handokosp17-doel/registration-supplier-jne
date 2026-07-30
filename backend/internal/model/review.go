@@ -109,13 +109,18 @@ const (
 	WarningSoon   = "warning" // perlu diperhatikan, mis. hampir kedaluwarsa
 )
 
-// FieldRef = satu unit yang bisa di-approve/reject reviewer.
+// FieldRef = satu unit data registrasi yang ditampilkan ke reviewer.
 //
 //	Scope        menentukan role mana yang berhak memutuskannya (identity/tax/bank)
 //	Value        ringkasan satu baris — dipakai di email dan daftar ringkas
 //	Details      rincian label–nilai untuk ditampilkan di halaman verifikasi
 //	FileName     stored_name dokumen, dipakai frontend untuk pratinjau berkas
 //	Warning      peringatan otomatis yang dihitung server (mis. masa berlaku habis)
+//	System       true = nilainya dihitung sistem, bukan diisi supplier
+//
+// Field bertanda System tetap ditampilkan sebagai informasi, tetapi TIDAK bisa
+// dan tidak perlu diputuskan reviewer — tidak ada yang perlu diverifikasi dari
+// nilai yang dihasilkan sistem sendiri.
 type FieldRef struct {
 	Key          string        `json:"key"`
 	Group        string        `json:"group"`
@@ -126,6 +131,22 @@ type FieldRef struct {
 	FileName     string        `json:"file_name,omitempty"`
 	WarningLevel string        `json:"warning_level,omitempty"`
 	Warning      string        `json:"warning,omitempty"`
+	System       bool          `json:"system,omitempty"`
+	SystemNote   string        `json:"system_note,omitempty"`
+}
+
+// Decidable menjawab apakah field ini perlu keputusan reviewer.
+func (f FieldRef) Decidable() bool { return !f.System }
+
+// DecidableFields menyaring field yang perlu diputuskan reviewer.
+func DecidableFields(fields []FieldRef) []FieldRef {
+	out := make([]FieldRef, 0, len(fields))
+	for _, f := range fields {
+		if f.Decidable() {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // ReviewSignoff = penanda satu role sudah menyelesaikan bagiannya.

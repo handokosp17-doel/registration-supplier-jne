@@ -10,7 +10,7 @@
 // periodik seperti "semua vendor yang disetujui bulan Juli".
 
 import { useCallback, useEffect, useState } from "react";
-import { adminJson, getAdminToken, isSessionExpired } from "../../lib/adminAuth";
+import { adminJson, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
 
 interface Preview {
   count: number;

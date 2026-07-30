@@ -10,8 +10,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL } from "../../../lib/types";
-import { adminFetch, adminJson, clearAdminSession, isSessionExpired } from "../../../lib/adminAuth";
+import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL } from "@/lib/types";
+import { adminFetch, adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
+import { staffUrl } from "@/lib/staffPath";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { ReviewResponse } from "./reviewTypes";
 import EditVendorModal from "./EditVendorModal";
 import ReviewPanel from "./ReviewPanel";
@@ -25,6 +27,8 @@ export default function VendorDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -37,7 +41,7 @@ export default function VendorDetailPage() {
       .catch((e: Error) => {
         if (isSessionExpired(e)) {
           clearAdminSession();
-          router.replace("/dashboard");
+          router.replace(staffUrl("/login?expired=1"));
           return;
         }
         setError(e.message);
@@ -50,22 +54,18 @@ export default function VendorDetailPage() {
 
   const remove = async () => {
     if (!data) return;
-    const v = data.vendor;
-    if (
-      !window.confirm(
-        `Hapus registrasi ${v.registration_no} (${v.vendor_name})?\n` +
-          `Objek pajak, kontak, dan dokumen ikut terhapus. Tindakan ini tidak bisa dibatalkan.`
-      )
-    )
-      return;
 
+    setDeleting(true);
     try {
-      const res = await adminFetch(`/api/vendors/${v.id}`, { method: "DELETE" });
+      const res = await adminFetch(`/api/vendors/${data.vendor.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Gagal menghapus data");
-      router.push("/dashboard");
+      router.push(staffUrl());
     } catch (e) {
-      if (isSessionExpired(e)) return router.replace("/dashboard");
+      if (isSessionExpired(e)) return router.replace(staffUrl("/login?expired=1"));
       setError(e instanceof Error ? e.message : "Gagal menghapus data");
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -95,13 +95,13 @@ export default function VendorDetailPage() {
               Edit
             </button>
             <button
-              onClick={remove}
+              onClick={() => setConfirmDelete(true)}
               className="rounded-lg border border-jne-red/20 px-4 py-2 text-sm font-semibold text-jne-red transition-all hover:bg-jne-red/5"
             >
               Hapus
             </button>
             <Link
-              href="/dashboard"
+              href={staffUrl()}
               className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-jne-navy/90"
             >
               ← Dashboard
@@ -154,6 +154,8 @@ export default function VendorDetailPage() {
               <Meta label="Dibuat" value={v.created_at} />
             </dl>
           </div>
+
+          <SystemFields data={data} />
         </div>
 
         <ReviewPanel data={data} onDecided={load} />
@@ -169,6 +171,61 @@ export default function VendorDetailPage() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        tone="danger"
+        title="Hapus registrasi ini?"
+        description={
+          <>
+            Objek pajak, contact person, dokumen, dan seluruh riwayat verifikasinya ikut terhapus.
+            Tindakan ini <strong>tidak bisa dibatalkan</strong>.
+          </>
+        }
+        highlight={
+          <>
+            <span className="font-mono font-semibold text-jne-red">{v.registration_no}</span>
+            <span className="mx-1.5 text-zinc-300">·</span>
+            <span className="font-semibold text-jne-navy">{v.vendor_name}</span>
+            <span className="mt-0.5 block text-zinc-400">
+              {v.mappings.length} objek pajak · {(v.documents ?? []).length} dokumen ·{" "}
+              {(v.contacts ?? []).length} kontak
+            </span>
+          </>
+        }
+        confirmLabel="Hapus Permanen"
+        busy={deleting}
+        onConfirm={remove}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Nilai yang dihitung sistem dari data lain — bukan diisi supplier, jadi tidak
+ * ikut ke panel verifikasi. Tetap ditampilkan di sini karena reviewer sering
+ * perlu melihatnya sebagai konteks.
+ */
+function SystemFields({ data }: { data: ReviewResponse }) {
+  const automatic = data.fields.filter((f) => f.system);
+  if (automatic.length === 0) return null;
+
+  return (
+    <div className="w-full border-t border-jne-border/60 pt-3">
+      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+        Dihitung otomatis oleh sistem
+      </p>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        {automatic.map((f) => (
+          <div key={f.key} className="min-w-0">
+            <p className="text-xs text-zinc-500">
+              {f.label}: <span className="font-semibold text-jne-navy">{f.value}</span>
+            </p>
+            {f.system_note && <p className="text-[11px] text-zinc-400">{f.system_note}</p>}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -188,7 +245,7 @@ function CenterMessage({ text, showBack }: { text: string; showBack?: boolean })
       <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
         <p className="text-sm text-zinc-500">{text}</p>
         {showBack && (
-          <Link href="/dashboard" className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
+          <Link href={staffUrl()} className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
             ← Kembali ke Dashboard
           </Link>
         )}

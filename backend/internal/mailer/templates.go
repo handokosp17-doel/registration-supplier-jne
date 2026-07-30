@@ -14,30 +14,37 @@ import (
 // ================= Akun supplier =================
 
 // VerifyEmail dikirim setelah supplier mendaftar dengan email + password.
-func VerifyEmail(to, name, token string) {
-	link := fmt.Sprintf("%s/api/auth/vendor/verify?token=%s", config.Get().Server.FrontendURL, token)
+//
+// Berisi kode 6 digit, bukan tautan: pengguna mengetiknya di halaman aktivasi,
+// lalu masuk sendiri dengan email dan passwordnya. Kode juga aman kalau emailnya
+// diteruskan — tanpa password, kode itu tidak bisa dipakai masuk.
+func VerifyEmail(to, name, code string) {
 	hours := int(config.Get().VendorAccount.VerificationTTL.Hours())
 
 	body := fmt.Sprintf(`Halo %s,
 
 Terima kasih sudah mendaftar di Portal Supplier JNE.
 
-Klik tautan berikut untuk mengaktifkan akun Anda:
+Kode aktivasi Anda:
 
+        %s
+
+Masukkan kode ini di halaman aktivasi untuk mengaktifkan akun. Kode berlaku
+%d jam dan hanya bisa dipakai sekali.
+
+Setelah akun aktif, silakan masuk memakai email dan password yang Anda daftarkan:
 %s
 
-Tautan ini berlaku %d jam. Setelah aktif, Anda bisa langsung masuk dan mengisi
-formulir registrasi supplier.
+Kalau Anda merasa tidak pernah mendaftar, abaikan saja email ini — jangan
+berikan kode ini kepada siapa pun.%s`,
+		greeting(name), code, hours, portalURL(), signature)
 
-Kalau Anda merasa tidak pernah mendaftar, abaikan saja email ini.%s`,
-		greeting(name), link, hours, signature)
-
-	SendAsync(to, "[JNE] Aktivasi Akun Portal Supplier", body)
+	SendAsync(to, fmt.Sprintf("[JNE] Kode aktivasi: %s", code), body)
 }
 
 // ResetPasswordEmail dikirim saat supplier meminta reset password.
 func ResetPasswordEmail(to, name, token string) {
-	link := fmt.Sprintf("%s/vendor/reset?token=%s", config.Get().Server.FrontendURL, token)
+	link := fmt.Sprintf("%s/supplier/reset-password?token=%s", config.Get().Server.FrontendURL, token)
 	hours := int(config.Get().VendorAccount.PasswordResetTTL.Hours())
 
 	body := fmt.Sprintf(`Halo %s,

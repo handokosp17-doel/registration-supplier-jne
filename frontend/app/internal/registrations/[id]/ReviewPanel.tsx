@@ -12,11 +12,11 @@
 // berada serta apa yang masih tersisa.
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope } from "../../../lib/types";
-import { adminFetch, getAdminToken, isSessionExpired } from "../../../lib/adminAuth";
-import { staffFileUrl } from "../../../lib/documents";
-import DocumentPreview from "../../../components/DocumentPreview";
-import { FieldValue, FieldWarning } from "../../../components/FieldValue";
+import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope } from "@/lib/types";
+import { adminFetch, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
+import { staffFileUrl } from "@/lib/documents";
+import DocumentPreview from "@/components/DocumentPreview";
+import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import { Decision, ReviewResponse } from "./reviewTypes";
 
 /** Satu bagian pada halaman: sekelompok field dengan judul dan jangkar navigasi. */
@@ -51,7 +51,13 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
   }, [data]);
 
   const myKeys = useMemo(() => new Set(data.my_field_keys), [data.my_field_keys]);
-  const sections = useMemo(() => buildSections(data.fields), [data.fields]);
+
+  // Field otomatis tidak masuk panel verifikasi: tidak ada yang bisa dicentang
+  // dari nilai buatan sistem, dan kalau ikut tampil, penghitung "sisa data"
+  // pada navigasi tidak akan pernah bisa mencapai nol.
+  // Nilainya tetap terlihat sebagai informasi di kepala halaman.
+  const reviewableFields = useMemo(() => data.fields.filter((f) => !f.system), [data.fields]);
+  const sections = useMemo(() => buildSections(reviewableFields), [reviewableFields]);
 
   // Keputusan role lain, untuk ditampilkan read-only.
   const othersDecisions = useMemo(() => {
@@ -66,7 +72,7 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
   const decidedCount = Object.keys(decisions).length;
   const rejectedCount = Object.values(decisions).filter((d) => d.status === "rejected").length;
   const missingNote = Object.values(decisions).some((d) => d.status === "rejected" && !d.note.trim());
-  const warningCount = data.fields.filter((f) => f.warning_level === "danger").length;
+  const warningCount = reviewableFields.filter((f) => f.warning_level === "danger").length;
 
   const editable = data.can_review;
 
@@ -129,7 +135,7 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
       }
 
       if (action === "save") {
-        setInfo("Keputusan sementara tersimpan.");
+        setInfo("Tersimpan sebagai draf. Belum dilaporkan ke bagian lain, dan masih bisa Anda ubah.");
         return;
       }
       // Setelah dikunci, muat ulang supaya progres seluruh role ikut ter-update.
@@ -152,6 +158,11 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
       />
 
       <section>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-bold text-jne-navy">Verifikasi data</h2>
+          <p className="text-xs text-zinc-400">{reviewableFields.length} data perlu diperiksa</p>
+        </div>
+
         {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_role} />}
 
         <StatusBanner data={data} />
@@ -274,9 +285,11 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
             >
               {busy
                 ? "Mengirim…"
-                : rejectedCount > 0
-                  ? `Kunci Bagian Saya (${rejectedCount} ditolak)`
-                  : "Kunci Bagian Saya"}
+                : data.signed_off
+                  ? "Perbarui Keputusan"
+                  : rejectedCount > 0
+                    ? `Selesaikan Bagian Saya (${rejectedCount} ditolak)`
+                    : "Selesaikan Bagian Saya"}
             </button>
           </div>
         )}
@@ -393,9 +406,25 @@ function ProgressBoard({ progress, myRole }: { progress: RoleProgress[]; myRole:
 }
 
 function StatusBanner({ data }: { data: ReviewResponse }) {
+  const waiting = data.progress.filter((p) => !p.done && p.role !== data.my_role);
+  const waitingNames = waiting.map((p) => p.role_label).join(" dan ");
+
+  // Sudah mengunci, tapi verifikasi keseluruhan belum selesai: keputusan masih
+  // boleh diperbaiki. Ini yang membedakan "tersimpan" dari "final".
+  if (data.can_review && data.signed_off) {
+    return (
+      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs leading-relaxed text-emerald-900">
+        <span className="font-bold">Bagian Anda sudah tersimpan.</span>{" "}
+        {waiting.length > 0
+          ? `Menunggu ${waitingNames} menyelesaikan bagiannya — email baru dikirim ke supplier setelah semua bagian selesai.`
+          : "Menunggu bagian lain diselesaikan."}{" "}
+        Anda masih bisa mengubah keputusan di bawah selama hasilnya belum final.
+      </div>
+    );
+  }
+
   if (data.can_review) {
     if (data.role_count > 1) {
-      const waiting = data.progress.filter((p) => !p.done && p.role !== data.my_role);
       return (
         <div className="mb-4 rounded-xl border border-jne-border bg-white px-4 py-3 text-xs leading-relaxed text-zinc-600">
           Anda bertugas memverifikasi <span className="font-semibold text-jne-navy">{data.my_scope_label}</span>.
@@ -403,11 +432,9 @@ function StatusBanner({ data }: { data: ReviewResponse }) {
           {waiting.length > 0 && (
             <>
               {" "}
-              Setelah Anda mengunci, registrasi masih menunggu{" "}
-              <span className="font-semibold text-jne-navy">
-                {waiting.map((p) => p.role_label).join(" dan ")}
-              </span>{" "}
-              sebelum hasilnya dikirim ke supplier.
+              Setelah Anda menyimpan, registrasi masih menunggu{" "}
+              <span className="font-semibold text-jne-navy">{waitingNames}</span> sebelum hasilnya dikirim ke
+              supplier.
             </>
           )}
         </div>
@@ -416,23 +443,11 @@ function StatusBanner({ data }: { data: ReviewResponse }) {
     return null;
   }
 
-  if (data.signed_off) {
-    const waiting = data.progress.filter((p) => !p.done);
-    return (
-      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium leading-relaxed text-emerald-800">
-        Bagian Anda sudah dikunci.
-        {waiting.length > 0
-          ? ` Menunggu ${waiting.map((p) => p.role_label).join(" dan ")} menyelesaikan bagiannya — email baru dikirim ke supplier setelah semua bagian selesai.`
-          : " Seluruh bagian sudah selesai diverifikasi."}
-      </div>
-    );
-  }
-
   return (
     <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-relaxed text-amber-800">
       {data.status === "submitted"
         ? `Registrasi ini menunggu verifikasi, tetapi tidak ada bagian yang menjadi tanggung jawab role Anda (${data.my_role_label}).`
-        : `Registrasi berstatus "${STATUS_LABEL[data.status]}" — tidak sedang menunggu verifikasi. Keputusan di bawah adalah riwayat terakhir.`}
+        : `Registrasi berstatus "${STATUS_LABEL[data.status]}" — sudah final, keputusan di bawah tidak bisa diubah lagi.`}
     </div>
   );
 }

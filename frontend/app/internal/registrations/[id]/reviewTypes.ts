@@ -11,7 +11,7 @@ import {
   RoleProgress,
   Scope,
   Vendor,
-} from "../../../lib/types";
+} from "@/lib/types";
 
 /** Bentuk respons GET /api/vendors/:id/review */
 export interface ReviewResponse {
@@ -34,8 +34,15 @@ export interface ReviewResponse {
   signed_off: boolean;
   /** Jumlah role yang sudah mengunci. */
   completed: number;
+  /**
+   * true selama registrasi masih menunggu verifikasi dan akun ini punya bagian.
+   * Sudah pernah mengunci tidak membuatnya false — keputusan boleh diperbarui.
+   */
   can_review: boolean;
-  /** Key field yang menjadi tanggung jawab role ini. */
+  /**
+   * Key field yang menjadi tanggung jawab role ini. Field otomatis (system)
+   * tidak masuk daftar ini karena tidak perlu diputuskan.
+   */
   my_field_keys: string[];
 }
 

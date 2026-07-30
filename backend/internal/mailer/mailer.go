@@ -73,4 +73,4 @@ Tim Vendor Management JNE
 Email ini dikirim otomatis, mohon tidak membalas.`
 
 // portalURL = tautan ke portal supplier, dipakai di hampir semua email.
-func portalURL() string { return config.Get().Server.FrontendURL + "/vendor" }
+func portalURL() string { return config.Get().Server.FrontendURL + "/supplier" }

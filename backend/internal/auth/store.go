@@ -4,6 +4,7 @@ package auth
 // Handler tidak menulis SQL sendiri supaya bentuk datanya konsisten.
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"strconv"
@@ -14,8 +15,18 @@ import (
 	"backend/internal/model"
 )
 
-// ErrNotFound dipakai untuk membedakan "akun tidak ada" dari error database.
-var ErrNotFound = errors.New("akun tidak ditemukan")
+// Error yang dibedakan supaya handler bisa memberi pesan yang tepat.
+var (
+	ErrNotFound         = errors.New("akun tidak ditemukan")
+	ErrCodeInvalid      = errors.New("kode aktivasi salah")
+	ErrCodeExpired      = errors.New("kode aktivasi kedaluwarsa")
+	ErrTooManyAttempts  = errors.New("terlalu banyak percobaan kode")
+	ErrAlreadyVerified  = errors.New("akun sudah aktif")
+)
+
+// maxVerifyAttempts membatasi percobaan kode sebelum kodenya dihanguskan dan
+// pengguna harus minta kode baru.
+const maxVerifyAttempts = 5
 
 // ================= Akun staf =================
 
@@ -82,30 +93,86 @@ func createVendorAccount(email, name, passwordHash, verifyToken string, verified
 	return id, err
 }
 
-// setVerificationToken memperbarui token verifikasi (dipakai saat kirim ulang).
-func setVerificationToken(userID int, token string, ttl time.Duration) error {
-	_, err := database.DB.Exec(
-		`UPDATE vendor_users SET verify_token = $1, verify_expires_at = now() + $2::interval WHERE id = $3`,
-		token, intervalOf(ttl), userID)
+// setVerificationCode menyimpan kode aktivasi baru dan mengulang hitungan
+// percobaan dari nol (dipakai saat pendaftaran dan saat kirim ulang kode).
+func setVerificationCode(userID int, code string, ttl time.Duration) error {
+	_, err := database.DB.Exec(`UPDATE vendor_users
+		SET verify_token = $1, verify_expires_at = now() + $2::interval, verify_attempts = 0
+		WHERE id = $3`, code, intervalOf(ttl), userID)
 	return err
 }
 
-// consumeVerificationToken menandai email terverifikasi dan menghanguskan token.
-// Mengembalikan akun yang bersangkutan.
-func consumeVerificationToken(token string) (vendorAccount, error) {
-	var id int
-	err := database.DB.QueryRow(`
-		UPDATE vendor_users
-		SET email_verified = TRUE, verify_token = NULL, verify_expires_at = NULL
-		WHERE verify_token = $1 AND verify_expires_at > now()
-		RETURNING id`, token).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return vendorAccount{}, ErrNotFound
-	}
+// verifyCode memeriksa kode aktivasi milik sebuah email.
+//
+// Kode yang salah menaikkan hitungan percobaan; setelah maxVerifyAttempts kali,
+// kodenya dihanguskan sehingga pengguna wajib minta kode baru. Ini yang menjaga
+// kode 6 digit tetap aman dari penebakan.
+func verifyCode(email, code string) (vendorAccount, error) {
+	account, err := findVendorByEmail(email)
 	if err != nil {
 		return vendorAccount{}, err
 	}
-	return findVendorByID(id)
+	if account.EmailVerified {
+		return account, ErrAlreadyVerified
+	}
+
+	var storedCode sql.NullString
+	var expiresAt sql.NullTime
+	var attempts int
+	if err := database.DB.QueryRow(
+		`SELECT verify_token, verify_expires_at, verify_attempts FROM vendor_users WHERE id = $1`,
+		account.ID).Scan(&storedCode, &expiresAt, &attempts); err != nil {
+		return vendorAccount{}, err
+	}
+
+	if !storedCode.Valid || storedCode.String == "" {
+		return vendorAccount{}, ErrCodeExpired
+	}
+	if attempts >= maxVerifyAttempts {
+		return vendorAccount{}, ErrTooManyAttempts
+	}
+	if !expiresAt.Valid || expiresAt.Time.Before(time.Now()) {
+		return vendorAccount{}, ErrCodeExpired
+	}
+
+	if subtle.ConstantTimeCompare([]byte(storedCode.String), []byte(code)) != 1 {
+		if _, err := database.DB.Exec(
+			`UPDATE vendor_users SET verify_attempts = verify_attempts + 1 WHERE id = $1`,
+			account.ID); err != nil {
+			return vendorAccount{}, err
+		}
+		if attempts+1 >= maxVerifyAttempts {
+			// Hanguskan kodenya sekalian supaya tidak bisa dicoba lagi.
+			_, _ = database.DB.Exec(
+				`UPDATE vendor_users SET verify_token = NULL, verify_expires_at = NULL WHERE id = $1`,
+				account.ID)
+			return vendorAccount{}, ErrTooManyAttempts
+		}
+		return vendorAccount{}, ErrCodeInvalid
+	}
+
+	if _, err := database.DB.Exec(`UPDATE vendor_users
+		SET email_verified = TRUE, verify_token = NULL, verify_expires_at = NULL, verify_attempts = 0
+		WHERE id = $1`, account.ID); err != nil {
+		return vendorAccount{}, err
+	}
+
+	account.EmailVerified = true
+	return account, nil
+}
+
+// remainingVerifyAttempts dipakai untuk memberi tahu sisa kesempatan pada pesan error.
+func remainingVerifyAttempts(userID int) int {
+	var attempts int
+	if err := database.DB.QueryRow(
+		`SELECT verify_attempts FROM vendor_users WHERE id = $1`, userID).Scan(&attempts); err != nil {
+		return 0
+	}
+	remaining := maxVerifyAttempts - attempts
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
 }
 
 func setResetToken(userID int, token string, ttl time.Duration) error {

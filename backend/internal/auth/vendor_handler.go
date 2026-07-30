@@ -3,10 +3,10 @@ package auth
 // Pendaftaran & login akun supplier dengan email + password.
 //
 // Alurnya:
-//   POST /api/auth/vendor/register  → buat akun, kirim email verifikasi
-//   GET  /api/auth/vendor/verify    → klik dari email, akun aktif, langsung masuk
-//   POST /api/auth/vendor/login     → masuk (ditolak bila email belum terverifikasi)
-//   POST /api/auth/vendor/resend    → kirim ulang email verifikasi
+//   POST /api/auth/vendor/register  → buat akun, kirim kode aktivasi 6 digit
+//   POST /api/auth/vendor/verify    → masukkan kode, akun aktif (tanpa token)
+//   POST /api/auth/vendor/login     → masuk (ditolak bila akun belum aktif)
+//   POST /api/auth/vendor/resend    → kirim ulang kode aktivasi
 //   POST /api/auth/vendor/forgot    → minta tautan reset password
 //   POST /api/auth/vendor/reset     → pasang password baru
 //
@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/big"
 	"net/mail"
 	"strings"
 	"unicode"
@@ -85,12 +86,12 @@ func VendorRegister(c *gin.Context) {
 		return
 	}
 
-	token := ""
+	code := ""
 	if needVerification {
-		token = randomToken()
+		code = randomCode()
 	}
 
-	userID, err := createVendorAccount(email, name, string(hash), token, !needVerification,
+	userID, err := createVendorAccount(email, name, string(hash), code, !needVerification,
 		cfg.VendorAccount.VerificationTTL)
 	if err != nil {
 		httpx.Internal(c, "auth.VendorRegister/create", err)
@@ -99,30 +100,29 @@ func VendorRegister(c *gin.Context) {
 	log.Printf("akun supplier dibuat: %s (id=%d, verifikasi=%v)", email, userID, needVerification)
 
 	if needVerification {
-		mailer.VerifyEmail(email, name, token)
-		httpx.Created(c, registrationResponse(true))
-		return
+		mailer.VerifyEmail(email, name, code)
 	}
 
-	touchLastLogin(userID)
-	httpx.Created(c, gin.H{
-		"verification_required": false,
-		"message":               "Pendaftaran berhasil.",
-		"token":                 IssueVendorToken(email, userID),
-		"email":                 email,
-		"name":                  name,
-	})
+	// Pendaftaran tidak pernah langsung menerbitkan token: setelah akun aktif,
+	// pengguna masuk sendiri dengan email dan passwordnya. Alurnya jadi satu
+	// arah dan tidak membingungkan.
+	httpx.Created(c, registrationResponse(needVerification, email))
 }
 
-func registrationResponse(needVerification bool) gin.H {
+func registrationResponse(needVerification bool, email string) gin.H {
 	if needVerification {
 		return gin.H{
 			"verification_required": true,
-			"message": "Pendaftaran diterima. Kami sudah mengirim tautan aktivasi ke email Anda — " +
-				"silakan klik tautan tersebut untuk mengaktifkan akun.",
+			"email":                 email,
+			"message": "Pendaftaran diterima. Kami mengirim kode aktivasi 6 digit ke " + email +
+				". Masukkan kodenya untuk mengaktifkan akun.",
 		}
 	}
-	return gin.H{"verification_required": false, "message": "Pendaftaran berhasil."}
+	return gin.H{
+		"verification_required": false,
+		"email":                 email,
+		"message":               "Pendaftaran berhasil. Silakan masuk dengan email dan password Anda.",
+	}
 }
 
 // respondEmailTaken memberi tahu bahwa email sudah dipakai, beserta saran
@@ -142,7 +142,7 @@ func respondEmailTaken(c *gin.Context, existing vendorAccount) {
 	case !existing.EmailVerified:
 		httpx.ConflictWith(c,
 			"Email ini sudah terdaftar tetapi akunnya belum diaktifkan. "+
-				"Silakan cek inbox Anda, atau minta tautan aktivasi baru.",
+				"Masukkan kode aktivasi dari email Anda, atau minta kode baru.",
 			gin.H{"action": "verify", "email": existing.Email})
 
 	case existing.PasswordHash == "":
@@ -159,43 +159,94 @@ func respondEmailTaken(c *gin.Context, existing vendorAccount) {
 	}
 }
 
-// ================= Verifikasi email =================
+// ================= Verifikasi akun dengan kode =================
 
-// GET /api/auth/vendor/verify?token=...
+type verifyCodeInput struct {
+	Email string `json:"email" binding:"required"`
+	Code  string `json:"code" binding:"required"`
+}
+
+// POST /api/auth/vendor/verify — aktifkan akun dengan kode 6 digit dari email.
 //
-// Selalu me-redirect ke frontend (bukan JSON), karena tautan ini diklik dari
-// aplikasi email. Kalau berhasil, token login ikut dikirim supaya supplier
-// langsung masuk tanpa mengetik password lagi.
-func VendorVerifyEmail(c *gin.Context) {
-	token := strings.TrimSpace(c.Query("token"))
-	if token == "" {
-		redirectToPortal(c, "error", "Tautan verifikasi tidak lengkap.")
+// Sengaja TIDAK menerbitkan token: setelah akun aktif, pengguna masuk sendiri
+// dengan email dan passwordnya. Jadi tidak ada jalan masuk yang melewati
+// halaman login, dan kode di email tidak bisa dipakai orang lain untuk ikut
+// masuk seandainya emailnya diteruskan.
+func VendorVerifyCode(c *gin.Context) {
+	var in verifyCodeInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, "Email dan kode aktivasi wajib diisi")
 		return
 	}
 
-	account, err := consumeVerificationToken(token)
+	email := normalizeEmail(in.Email)
+	code := normalizeCode(in.Code)
+	ip := c.ClientIP()
+
+	if len(code) != verificationCodeLength {
+		httpx.BadRequest(c, fmt.Sprintf("Kode aktivasi terdiri dari %d angka", verificationCodeLength))
+		return
+	}
+	if wait := BlockedFor(ip, "verify:"+email); wait > 0 {
+		httpx.TooManyRequests(c, fmt.Sprintf(
+			"Terlalu banyak percobaan. Coba lagi dalam %d menit.", int(wait.Minutes())+1))
+		return
+	}
+
+	account, err := verifyCode(email, code)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			redirectToPortal(c, "error",
-				"Tautan verifikasi tidak berlaku atau sudah kedaluwarsa. Silakan minta tautan baru.")
-			return
-		}
-		log.Printf("auth: verifikasi email gagal: %v", err)
-		redirectToPortal(c, "error", "Terjadi kesalahan saat memverifikasi email.")
+		handleVerifyError(c, ip, email, account, err)
 		return
 	}
 
-	touchLastLogin(account.ID)
-	log.Printf("email supplier terverifikasi: %s (id=%d)", account.Email, account.ID)
+	ClearFailures(ip, "verify:"+email)
+	log.Printf("akun supplier aktif: %s (id=%d)", account.Email, account.ID)
 
-	redirectWithSession(c, account, "verified=1")
+	httpx.OK(c, gin.H{
+		"verified": true,
+		"email":    account.Email,
+		"message":  "Akun Anda sudah aktif. Silakan masuk dengan email dan password Anda.",
+	})
+}
+
+// handleVerifyError menerjemahkan kegagalan verifikasi menjadi pesan yang jelas,
+// termasuk sisa kesempatan supaya pengguna tahu kapan harus minta kode baru.
+func handleVerifyError(c *gin.Context, ip, email string, account vendorAccount, err error) {
+	switch {
+	case errors.Is(err, ErrAlreadyVerified):
+		httpx.ConflictWith(c, "Akun ini sudah aktif. Silakan langsung masuk.",
+			gin.H{"action": "login", "email": email})
+
+	case errors.Is(err, ErrNotFound):
+		RecordFailure(ip, "verify:"+email)
+		httpx.NotFound(c, "Email ini belum terdaftar. Silakan daftar terlebih dahulu.")
+
+	case errors.Is(err, ErrTooManyAttempts):
+		httpx.ConflictWith(c,
+			"Kode salah terlalu banyak kali dan sudah dihanguskan. Silakan minta kode baru.",
+			gin.H{"action": "resend", "email": email})
+
+	case errors.Is(err, ErrCodeExpired):
+		httpx.ConflictWith(c,
+			"Kode aktivasi sudah kedaluwarsa. Silakan minta kode baru.",
+			gin.H{"action": "resend", "email": email})
+
+	case errors.Is(err, ErrCodeInvalid):
+		RecordFailure(ip, "verify:"+email)
+		remaining := remainingVerifyAttempts(account.ID)
+		httpx.BadRequest(c, fmt.Sprintf(
+			"Kode aktivasi salah. Sisa %d kesempatan sebelum kode dihanguskan.", remaining))
+
+	default:
+		httpx.Internal(c, "auth.VendorVerifyCode", err)
+	}
 }
 
 type emailOnlyInput struct {
 	Email string `json:"email" binding:"required"`
 }
 
-// POST /api/auth/vendor/resend — kirim ulang email aktivasi.
+// POST /api/auth/vendor/resend — kirim ulang kode aktivasi.
 func VendorResendVerification(c *gin.Context) {
 	var in emailOnlyInput
 	if err := c.ShouldBindJSON(&in); err != nil {
@@ -213,15 +264,16 @@ func VendorResendVerification(c *gin.Context) {
 		return
 	}
 
-	token := randomToken()
-	if err := setVerificationToken(account.ID, token, config.Get().VendorAccount.VerificationTTL); err != nil {
+	code := randomCode()
+	if err := setVerificationCode(account.ID, code, config.Get().VendorAccount.VerificationTTL); err != nil {
 		httpx.Internal(c, "auth.VendorResendVerification", err)
 		return
 	}
-	mailer.VerifyEmail(account.Email, account.Name, token)
+	mailer.VerifyEmail(account.Email, account.Name, code)
 
 	httpx.OK(c, gin.H{
-		"message": "Tautan aktivasi baru sudah dikirim ke " + account.Email + ". Silakan cek inbox Anda.",
+		"email":   account.Email,
+		"message": "Kode aktivasi baru sudah dikirim ke " + account.Email + ". Silakan cek inbox Anda.",
 	})
 }
 
@@ -278,7 +330,9 @@ func VendorLogin(c *gin.Context) {
 	}
 
 	if !account.EmailVerified {
-		httpx.Forbidden(c, "Email Anda belum diverifikasi. Silakan cek inbox untuk tautan aktivasi.")
+		httpx.ConflictWith(c,
+			"Akun Anda belum aktif. Masukkan kode aktivasi yang kami kirim ke email Anda.",
+			gin.H{"action": "verify", "email": account.Email})
 		return
 	}
 
@@ -452,7 +506,11 @@ func domainOf(email string) string {
 	return ""
 }
 
-// randomToken membuat token sekali-pakai untuk tautan verifikasi & reset.
+// randomToken membuat token sekali-pakai untuk tautan reset password.
+//
+// Tautan reset tetap memakai token panjang, bukan kode 6 digit: tautannya
+// mengantar pengguna ke halaman pembuatan password baru, dan token panjang tidak
+// perlu dibatasi percobaannya.
 func randomToken() string {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -461,4 +519,36 @@ func randomToken() string {
 		log.Fatalf("auth: gagal membuat token acak: %v", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// verificationCodeLength — panjang kode aktivasi yang dikirim lewat email.
+const verificationCodeLength = 6
+
+// randomCode membuat kode aktivasi 6 angka.
+//
+// Memakai crypto/rand.Int agar sebarannya rata (tanpa bias modulo), dan angka
+// depan boleh nol — kodenya selalu ditampilkan sebagai 6 karakter.
+func randomCode() string {
+	max := big.NewInt(1)
+	for i := 0; i < verificationCodeLength; i++ {
+		max.Mul(max, big.NewInt(10))
+	}
+
+	n, err := rand.Int(rand.Reader, max)
+	if err != nil {
+		log.Fatalf("auth: gagal membuat kode acak: %v", err)
+	}
+	return fmt.Sprintf("%0*d", verificationCodeLength, n)
+}
+
+// normalizeCode membuang spasi dan tanda pisah yang sering ikut tersalin
+// saat pengguna menempel kode dari email (mis. "123 456" atau "123-456").
+func normalizeCode(code string) string {
+	var digits strings.Builder
+	for _, r := range code {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		}
+	}
+	return digits.String()
 }

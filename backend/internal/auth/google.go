@@ -112,7 +112,7 @@ func GoogleCallback(c *gin.Context) {
 	}
 
 	log.Printf("login Google berhasil: %s (id=%d)", account.Email, account.ID)
-	redirectWithSession(c, account, "")
+	redirectWithSession(c, account)
 }
 
 // GET /api/auth/google/status — dipakai frontend untuk menampilkan/menyembunyikan tombol.

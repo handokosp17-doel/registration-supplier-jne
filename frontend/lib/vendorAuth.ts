@@ -62,12 +62,13 @@ export async function vendorJson<T>(input: string, init: RequestInit = {}): Prom
 // ================= Endpoint akun (tanpa token) =================
 
 /**
- * Saran langkah berikutnya dari backend saat pendaftaran ditolak.
- *   login  — email sudah terdaftar dan aktif
- *   verify — akun ada tapi belum diaktifkan
+ * Saran langkah berikutnya dari backend.
+ *   login  — email sudah terdaftar dan aktif, tinggal masuk
+ *   verify — akun ada tapi belum diaktifkan, minta kode aktivasi
+ *   resend — kode kedaluwarsa atau hangus, perlu kode baru
  *   google — akun dibuat lewat Google, belum punya password
  */
-export type NextAction = "login" | "verify" | "google";
+export type NextAction = "login" | "verify" | "resend" | "google";
 
 /** AuthError membawa saran langkah berikutnya, bukan sekadar pesan. */
 export class AuthError extends Error {
@@ -129,22 +130,23 @@ export async function loginWithPassword(email: string, password: string): Promis
 
 export interface RegisterResult {
   verification_required: boolean;
+  email: string;
   message: string;
-  token?: string;
-  email?: string;
-  name?: string;
 }
 
 /**
- * Mendaftarkan akun baru. Kalau server tidak mewajibkan verifikasi email,
- * respons sudah berisi token dan sesi langsung disimpan.
+ * Mendaftarkan akun baru.
+ *
+ * Pendaftaran tidak pernah langsung memberi sesi — setelah akunnya aktif,
+ * pengguna masuk sendiri lewat form login.
  */
-export async function registerWithPassword(name: string, email: string, password: string): Promise<RegisterResult> {
-  const data = await postJson<RegisterResult>("/api/auth/vendor/register", { name, email, password });
-  if (data.token && data.email) {
-    saveVendorSession(data.token, { email: data.email, name: data.name ?? "" });
-  }
-  return data;
+export function registerWithPassword(name: string, email: string, password: string): Promise<RegisterResult> {
+  return postJson("/api/auth/vendor/register", { name, email, password });
+}
+
+/** Mengaktifkan akun dengan kode 6 digit dari email. Tidak menerbitkan sesi. */
+export function verifyAccountCode(email: string, code: string): Promise<{ verified: boolean; message: string }> {
+  return postJson("/api/auth/vendor/verify", { email, code });
 }
 
 export function resendVerification(email: string): Promise<{ message: string }> {

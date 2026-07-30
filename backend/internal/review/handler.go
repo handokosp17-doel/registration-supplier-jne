@@ -88,10 +88,12 @@ func Get(c *gin.Context) {
 		"acting_roles":   rc.ActingRoles,
 		"scope_labels":   workflow.ScopeLabel,
 
-		"status":        v.Status,
-		"signed_off":    alreadySigned,
-		"completed":     len(signoffs),
-		"can_review":    v.Status == workflow.StatusSubmitted && !alreadySigned && len(rc.Scopes) > 0,
+		"status":     v.Status,
+		"signed_off": alreadySigned,
+		"completed":  len(signoffs),
+		// Mengunci bagian sendiri BUKAN keputusan permanen: selama registrasi
+		// belum final, reviewer masih boleh memperbaiki keputusannya.
+		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0,
 		"my_field_keys": keysInScope(fields, rc.Scopes),
 	})
 }
@@ -180,15 +182,15 @@ func Submit(c *gin.Context) {
 		return
 	}
 
+	// Sengaja tidak ada penolakan bila role ini sudah pernah mengunci: selama
+	// registrasi masih berstatus "submitted", keputusan boleh diperbarui.
+	// saveSignoff bersifat upsert, jadi penandanya cukup ditimpa.
 	signoffs, err := LoadSignoffs(id)
 	if err != nil {
 		httpx.Internal(c, "review.Submit/signoffs", err)
 		return
 	}
-	if rc.allSignedIn(signoffs) {
-		httpx.Conflict(c, "Anda sudah mengunci keputusan untuk registrasi ini.")
-		return
-	}
+	revising := rc.allSignedIn(signoffs)
 
 	// Field yang jadi tanggung jawab akun ini.
 	allFields := Fields(v)
@@ -279,23 +281,34 @@ func Submit(c *gin.Context) {
 			httpx.Internal(c, "review.Submit/commit", err)
 			return
 		}
-		log.Printf("verifikasi: vendor=%d bagian %v dikunci oleh %s, menunggu %v",
-			id, rc.ActingRoles, reviewer, waiting)
+		action := "dikunci"
+		if revising {
+			action = "diperbarui"
+		}
+		log.Printf("verifikasi: vendor=%d bagian %v %s oleh %s, menunggu %v",
+			id, rc.ActingRoles, action, reviewer, waiting)
 
+		prefix := "Bagian Anda tersimpan."
+		if revising {
+			prefix = "Keputusan Anda diperbarui."
+		}
 		httpx.OK(c, gin.H{
 			"ok":       true,
 			"status":   workflow.StatusSubmitted,
 			"final":    false,
+			"revising": revising,
 			"waiting":  waiting,
 			"rejected": myRejections,
-			"message": fmt.Sprintf("Bagian Anda tersimpan. Menunggu %s menyelesaikan bagiannya.",
-				strings.Join(roleLabels(waiting), " dan ")),
+			"message": fmt.Sprintf("%s Menunggu %s menyelesaikan bagiannya.",
+				prefix, strings.Join(roleLabels(waiting), " dan ")),
 		})
 		return
 	}
 
 	// ===== Semua role selesai: tentukan hasil akhir =====
-	_, allRejections := summarize(allFields, decisions)
+	// Field otomatis dikeluarkan: tidak pernah punya keputusan, jadi tidak
+	// boleh terhitung sebagai data yang belum diputuskan.
+	_, allRejections := summarize(model.DecidableFields(allFields), decisions)
 
 	finalStatus := workflow.StatusApproved
 	if len(allRejections) > 0 {
@@ -335,7 +348,11 @@ func finalMessage(status string, rejections int) string {
 
 // ================= Helper =================
 
-// fieldsInScope menyaring field menurut scope yang dipegang sebuah role.
+// fieldsInScope menyaring field yang menjadi tanggung jawab sebuah role.
+//
+// Field bertanda System (nilainya dihitung sistem) tidak pernah masuk — tidak
+// ada yang perlu diverifikasi dari nilai yang dibuat sistem sendiri, dan kalau
+// ikut terhitung, kelengkapan bagian itu tidak akan pernah tercapai.
 func fieldsInScope(fields []model.FieldRef, scopes []string) []model.FieldRef {
 	allowed := make(map[string]bool, len(scopes))
 	for _, s := range scopes {
@@ -343,7 +360,7 @@ func fieldsInScope(fields []model.FieldRef, scopes []string) []model.FieldRef {
 	}
 	out := make([]model.FieldRef, 0, len(fields))
 	for _, f := range fields {
-		if allowed[f.Scope] {
+		if allowed[f.Scope] && f.Decidable() {
 			out = append(out, f)
 		}
 	}
@@ -369,7 +386,9 @@ func validateDecisions(decisions []model.ReviewDecisionInput, myFields []model.F
 
 	for _, d := range decisions {
 		if !mine[d.FieldKey] {
-			return fmt.Errorf("Field %s bukan bagian role %s", d.FieldKey, workflow.RoleLabel(role))
+			return fmt.Errorf(
+				"Field %s bukan bagian role %s, atau nilainya dihitung sistem sehingga tidak perlu diputuskan",
+				d.FieldKey, workflow.RoleLabel(role))
 		}
 		if d.Status != workflow.DecisionApproved && d.Status != workflow.DecisionRejected {
 			return fmt.Errorf("Status keputusan harus 'approved' atau 'rejected'")

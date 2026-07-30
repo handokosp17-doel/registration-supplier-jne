@@ -15,11 +15,12 @@ import {
   STATUS_LABEL,
   Vendor,
   fixKeyFor,
-} from "../../../lib/types";
-import { clearVendorSession, getVendorToken, vendorFetch, vendorJson } from "../../../lib/vendorAuth";
-import { vendorFileUrl } from "../../../lib/documents";
-import DocumentPreview from "../../../components/DocumentPreview";
-import { FieldValue, FieldWarning } from "../../../components/FieldValue";
+} from "@/lib/types";
+import { clearVendorSession, getVendorToken, vendorFetch, vendorJson } from "@/lib/vendorAuth";
+import { vendorFileUrl } from "@/lib/documents";
+import DocumentPreview from "@/components/DocumentPreview";
+import { FieldValue, FieldWarning } from "@/components/FieldValue";
+import ConfirmDialog from "@/components/ConfirmDialog";
 
 interface DetailResponse {
   vendor: Vendor;
@@ -43,6 +44,7 @@ export default function VendorRegistrationDetailPage() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [token, setToken] = useState("");
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function VendorRegistrationDetailPage() {
       .catch((e: Error) => {
         if (e.message === "SESSION_EXPIRED") {
           clearVendorSession();
-          router.replace("/vendor");
+          router.replace("/supplier/login");
           return;
         }
         setError(e.message);
@@ -113,9 +115,19 @@ export default function VendorRegistrationDetailPage() {
     }
   };
 
+  // Tombol kirim: kalau masih ada perubahan yang belum disimpan, tanya dulu —
+  // perubahan itu akan ikut tersimpan sebelum registrasi dikirim.
+  const askSubmit = () => {
+    if (Object.keys(edits).length > 0) {
+      setConfirmSubmit(true);
+      return;
+    }
+    submitAgain();
+  };
+
   const submitAgain = async () => {
     const pending = Object.keys(edits).length;
-    if (pending > 0 && !window.confirm(`Ada ${pending} perubahan yang belum disimpan. Simpan dulu lalu kirim ulang?`)) return;
+    setConfirmSubmit(false);
     setSubmitting(true);
     setError("");
     try {
@@ -167,7 +179,7 @@ export default function VendorRegistrationDetailPage() {
             </div>
           </div>
           <Link
-            href="/vendor"
+            href="/supplier"
             className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
           >
             ← Portal Supplier
@@ -245,7 +257,7 @@ export default function VendorRegistrationDetailPage() {
               {saving ? "Menyimpan…" : "Simpan Perbaikan"}
             </button>
             <button
-              onClick={submitAgain}
+              onClick={askSubmit}
               disabled={submitting}
               className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
             >
@@ -254,6 +266,23 @@ export default function VendorRegistrationDetailPage() {
           </div>
         )}
       </main>
+
+      <ConfirmDialog
+        open={confirmSubmit}
+        title={status === "draft" ? "Kirim untuk verifikasi?" : "Kirim ulang registrasi?"}
+        description={
+          <>
+            Ada <strong>{Object.keys(edits).length} perubahan</strong> yang belum disimpan. Perubahan itu akan
+            disimpan lebih dulu, lalu registrasi Anda dikirim ke tim JNE untuk diverifikasi.
+          </>
+        }
+        highlight="Setelah dikirim, data tidak bisa diubah sampai ada hasil verifikasi."
+        confirmLabel="Simpan & Kirim"
+        cancelLabel="Periksa Lagi"
+        busy={submitting}
+        onConfirm={submitAgain}
+        onCancel={() => setConfirmSubmit(false)}
+      />
     </div>
   );
 }
@@ -264,7 +293,7 @@ function CenterMessage({ text, showBack }: { text: string; showBack?: boolean })
       <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
         <p className="text-sm text-zinc-500">{text}</p>
         {showBack && (
-          <Link href="/vendor" className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
+          <Link href="/supplier" className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
             ← Kembali ke Portal Supplier
           </Link>
         )}
@@ -306,6 +335,10 @@ function FieldRow({
           <FieldValue field={field} />
           <FieldWarning field={field} />
 
+          {field.system && field.system_note && (
+            <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">{field.system_note}</p>
+          )}
+
           {/* Dokumen yang sudah diunggah bisa langsung dilihat tanpa membuka tab baru. */}
           {field.file_name && token && (
             <DocumentPreview
@@ -316,12 +349,20 @@ function FieldRow({
             />
           )}
         </div>
+        {/* Field otomatis tidak diverifikasi — nilainya dihitung sistem dari
+            data lain yang Anda isi, jadi tidak ada yang perlu disetujui. */}
         <span
           className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-            rejected ? "bg-red-100 text-jne-red" : approved ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-500"
+            field.system
+              ? "bg-zinc-100 text-zinc-500"
+              : rejected
+                ? "bg-red-100 text-jne-red"
+                : approved
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-zinc-100 text-zinc-500"
           }`}
         >
-          {rejected ? "Perlu diperbaiki" : approved ? "Disetujui" : "Belum dicek"}
+          {field.system ? "Otomatis" : rejected ? "Perlu diperbaiki" : approved ? "Disetujui" : "Belum dicek"}
         </span>
       </div>
 
