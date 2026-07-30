@@ -106,5 +106,9 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	g.POST("/vendors/:id/review", review.Submit)
 
 	g.StaticFS("/files", http.Dir(cfg.Server.UploadDir))
+
+	// Export hanya mencakup registrasi yang sudah disetujui; preview dipakai
+	// dashboard untuk menampilkan jumlahnya sebelum berkas diunduh.
 	g.GET("/export", export.Excel)
+	g.GET("/export/preview", export.Preview)
 }

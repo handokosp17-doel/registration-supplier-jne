@@ -39,6 +39,16 @@ func NotFound(c *gin.Context, msg string) { fail(c, http.StatusNotFound, msg) }
 // Conflict = 409, aksi bertentangan dengan status data saat ini.
 func Conflict(c *gin.Context, msg string) { fail(c, http.StatusConflict, msg) }
 
+// ConflictWith = 409 dengan keterangan tambahan, mis. saran langkah berikutnya
+// yang dipakai frontend untuk menampilkan tombol yang tepat.
+func ConflictWith(c *gin.Context, msg string, extra gin.H) {
+	body := gin.H{"error": msg}
+	for k, v := range extra {
+		body[k] = v
+	}
+	c.JSON(http.StatusConflict, body)
+}
+
 // TooManyRequests = 429.
 func TooManyRequests(c *gin.Context, msg string) { fail(c, http.StatusTooManyRequests, msg) }
 

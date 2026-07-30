@@ -69,11 +69,10 @@ func VendorRegister(c *gin.Context) {
 	cfg := config.Get()
 	needVerification := cfg.VendorAccount.RequireVerification
 
-	// Email sudah terdaftar: jangan bocorkan. Kirim ulang tautan yang relevan
-	// ke pemilik email aslinya, lalu balas dengan pesan yang sama.
+	// Email sudah terdaftar: beri tahu langsung supaya pendaftar tidak menunggu
+	// email yang tidak akan pernah datang.
 	if existing, err := findVendorByEmail(email); err == nil {
-		handleDuplicateRegistration(existing)
-		httpx.Created(c, registrationResponse(needVerification))
+		respondEmailTaken(c, existing)
 		return
 	} else if !errors.Is(err, ErrNotFound) {
 		httpx.Internal(c, "auth.VendorRegister/find", err)
@@ -126,30 +125,38 @@ func registrationResponse(needVerification bool) gin.H {
 	return gin.H{"verification_required": false, "message": "Pendaftaran berhasil."}
 }
 
-// handleDuplicateRegistration menangani kasus email sudah terdaftar tanpa
-// memberi tahu pendaftar. Pemilik email asli yang menerima informasinya.
-func handleDuplicateRegistration(existing vendorAccount) {
-	cfg := config.Get()
+// respondEmailTaken memberi tahu bahwa email sudah dipakai, beserta saran
+// langkah berikutnya sesuai kondisi akunnya.
+//
+// Field "action" dipakai frontend untuk menampilkan tombol yang tepat:
+//
+//	login             — akun aktif, tinggal masuk
+//	verify            — akun ada tapi belum aktif, tawarkan kirim ulang aktivasi
+//	google            — akun dibuat lewat Google dan belum punya password
+//
+// Catatan: membalas apa adanya berarti orang lain bisa menguji apakah sebuah
+// email terdaftar di sistem ini. Itu konsekuensi yang diterima demi kejelasan
+// buat pendaftar; pembatasan percobaan tetap berlaku lewat throttle login.
+func respondEmailTaken(c *gin.Context, existing vendorAccount) {
+	switch {
+	case !existing.EmailVerified:
+		httpx.ConflictWith(c,
+			"Email ini sudah terdaftar tetapi akunnya belum diaktifkan. "+
+				"Silakan cek inbox Anda, atau minta tautan aktivasi baru.",
+			gin.H{"action": "verify", "email": existing.Email})
 
-	// Akun belum aktif: kirim ulang tautan aktivasi.
-	if !existing.EmailVerified {
-		token := randomToken()
-		if err := setVerificationToken(existing.ID, token, cfg.VendorAccount.VerificationTTL); err != nil {
-			log.Printf("auth: gagal memperbarui token verifikasi untuk %s: %v", existing.Email, err)
-			return
-		}
-		mailer.VerifyEmail(existing.Email, existing.Name, token)
-		return
-	}
+	case existing.PasswordHash == "":
+		httpx.ConflictWith(c,
+			"Email ini sudah terdaftar lewat Google. Silakan gunakan tombol "+
+				"\"Masuk dengan Google\", atau pakai \"Lupa password\" untuk membuat password.",
+			gin.H{"action": "google", "email": existing.Email})
 
-	// Akun sudah aktif: beri tahu pemiliknya lewat tautan reset password,
-	// bukan lewat respons HTTP.
-	token := randomToken()
-	if err := setResetToken(existing.ID, token, cfg.VendorAccount.PasswordResetTTL); err != nil {
-		log.Printf("auth: gagal membuat token reset untuk %s: %v", existing.Email, err)
-		return
+	default:
+		httpx.ConflictWith(c,
+			"Email ini sudah terdaftar. Silakan masuk, atau gunakan \"Lupa password\" "+
+				"bila Anda lupa passwordnya.",
+			gin.H{"action": "login", "email": existing.Email})
 	}
-	mailer.ResetPasswordEmail(existing.Email, existing.Name, token)
 }
 
 // ================= Verifikasi email =================
@@ -188,7 +195,7 @@ type emailOnlyInput struct {
 	Email string `json:"email" binding:"required"`
 }
 
-// POST /api/auth/vendor/resend — kirim ulang email verifikasi.
+// POST /api/auth/vendor/resend — kirim ulang email aktivasi.
 func VendorResendVerification(c *gin.Context) {
 	var in emailOnlyInput
 	if err := c.ShouldBindJSON(&in); err != nil {
@@ -196,12 +203,13 @@ func VendorResendVerification(c *gin.Context) {
 		return
 	}
 
-	// Respons selalu sama, apa pun kondisinya.
-	const reply = "Kalau email tersebut terdaftar dan belum aktif, tautan aktivasi baru sudah kami kirim."
-
 	account, err := findVendorByEmail(in.Email)
-	if err != nil || account.EmailVerified {
-		httpx.OK(c, gin.H{"message": reply})
+	if err != nil {
+		httpx.NotFound(c, "Email ini belum terdaftar. Silakan daftar terlebih dahulu.")
+		return
+	}
+	if account.EmailVerified {
+		httpx.Conflict(c, "Akun ini sudah aktif. Silakan langsung masuk.")
 		return
 	}
 
@@ -211,7 +219,10 @@ func VendorResendVerification(c *gin.Context) {
 		return
 	}
 	mailer.VerifyEmail(account.Email, account.Name, token)
-	httpx.OK(c, gin.H{"message": reply})
+
+	httpx.OK(c, gin.H{
+		"message": "Tautan aktivasi baru sudah dikirim ke " + account.Email + ". Silakan cek inbox Anda.",
+	})
 }
 
 // ================= Login =================

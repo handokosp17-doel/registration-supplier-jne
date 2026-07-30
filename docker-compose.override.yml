@@ -1,0 +1,43 @@
+# Tambahan khusus pengembangan lokal.
+#
+# Docker Compose membaca file ini SECARA OTOMATIS bila ada, jadi cukup:
+#   docker compose up --build
+#
+# Untuk produksi, abaikan file ini secara eksplisit:
+#   docker compose -f docker-compose.yml up -d
+#
+# Isinya: Mailpit — SMTP server palsu yang menangkap semua email dan
+# menampilkannya di halaman web. Gratis, tanpa daftar akun, dan tidak ada
+# satu pun email yang benar-benar terkirim ke alamat asli. Aman untuk mencoba
+# tautan aktivasi & reset password memakai alamat email siapa pun.
+
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    ports:
+      - "1025:1025" # SMTP — tujuan pengiriman dari backend
+      - "8025:8025" # Web UI — buka http://localhost:8025 untuk membaca emailnya
+    environment:
+      # Simpan maksimal 500 email terakhir, sisanya dibuang otomatis.
+      MP_MAX_MESSAGES: 500
+      # Terima kredensial apa pun tanpa TLS — ini server lokal untuk pengujian.
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    environment:
+      # Arahkan email ke Mailpit. Nilai di sini menimpa isi backend/.env,
+      # jadi selama file override ini aktif tidak ada email yang lolos keluar.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@jne.local
+      SMTP_FROM_NAME: JNE Vendor Registration (Dev)
+    depends_on:
+      mailpit:
+        condition: service_started

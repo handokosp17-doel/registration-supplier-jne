@@ -20,11 +20,24 @@ import (
 	"backend/internal/vendor"
 )
 
-// GET /api/export
+// GET /api/export?from=YYYY-MM-DD&to=YYYY-MM-DD
+//
+// Hanya registrasi berstatus "approved" yang diekspor. Rentang tanggal mengacu
+// pada tanggal registrasi disetujui.
 func Excel(c *gin.Context) {
-	vendors, err := vendor.LoadAll()
+	filter, err := ParseFilter(c.Query("from"), c.Query("to"))
+	if err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+
+	vendors, err := loadApproved(filter)
 	if err != nil {
 		httpx.Internal(c, "export.Excel", err)
+		return
+	}
+	if len(vendors) == 0 {
+		httpx.NotFound(c, "Tidak ada registrasi yang sudah disetujui pada rentang tanggal tersebut.")
 		return
 	}
 
@@ -40,12 +53,45 @@ func Excel(c *gin.Context) {
 	w.writeDocuments(vendors)
 	w.applyStyling()
 
-	filename := fmt.Sprintf("vendor_registration_%s.xlsx", time.Now().Format("20060102_150405"))
+	filename := fmt.Sprintf("vendor_approved_%s_%s.xlsx",
+		filter.FilenameSuffix(), time.Now().Format("150405"))
 	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	if err := f.Write(c.Writer); err != nil {
 		httpx.Internal(c, "export.Excel/write", err)
 	}
+}
+
+// GET /api/export/preview?from=&to=
+//
+// Dipakai dashboard untuk menampilkan "n registrasi akan diekspor" sebelum
+// tombol unduh ditekan, sekaligus mencegah mengunduh berkas kosong.
+func Preview(c *gin.Context) {
+	filter, err := ParseFilter(c.Query("from"), c.Query("to"))
+	if err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+
+	vendors, err := loadApproved(filter)
+	if err != nil {
+		httpx.Internal(c, "export.Preview", err)
+		return
+	}
+
+	httpx.OK(c, gin.H{
+		"count": len(vendors),
+		"range": filter.Describe(),
+	})
+}
+
+// loadApproved memuat seluruh registrasi lalu menyaringnya.
+func loadApproved(filter Filter) ([]model.Vendor, error) {
+	all, err := vendor.LoadAll()
+	if err != nil {
+		return nil, err
+	}
+	return filter.Apply(all), nil
 }
 
 func baseURLOf(c *gin.Context) string {

@@ -61,6 +61,27 @@ export async function vendorJson<T>(input: string, init: RequestInit = {}): Prom
 
 // ================= Endpoint akun (tanpa token) =================
 
+/**
+ * Saran langkah berikutnya dari backend saat pendaftaran ditolak.
+ *   login  — email sudah terdaftar dan aktif
+ *   verify — akun ada tapi belum diaktifkan
+ *   google — akun dibuat lewat Google, belum punya password
+ */
+export type NextAction = "login" | "verify" | "google";
+
+/** AuthError membawa saran langkah berikutnya, bukan sekadar pesan. */
+export class AuthError extends Error {
+  action?: NextAction;
+  email?: string;
+
+  constructor(message: string, action?: NextAction, email?: string) {
+    super(message);
+    this.name = "AuthError";
+    this.action = action;
+    this.email = email;
+  }
+}
+
 /** postJson memanggil endpoint publik dan melempar pesan error dari backend apa adanya. */
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -68,8 +89,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || "Terjadi kesalahan pada server");
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    action?: NextAction;
+    email?: string;
+  };
+  if (!res.ok) {
+    throw new AuthError(data.error || "Terjadi kesalahan pada server", data.action, data.email);
+  }
   return data as T;
 }
 

@@ -12,7 +12,9 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  AuthError,
   AuthOptions,
+  NextAction,
   fetchAuthOptions,
   loginWithPassword,
   registerWithPassword,
@@ -47,6 +49,8 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
   const [notice, setNotice] = useState("");
   // Terisi setelah pendaftaran berhasil, supaya tombol "kirim ulang" tahu alamatnya.
   const [awaitingVerification, setAwaitingVerification] = useState("");
+  // Saran langkah berikutnya saat email sudah terdaftar.
+  const [suggestion, setSuggestion] = useState<NextAction | null>(null);
 
   useEffect(() => {
     fetchAuthOptions()
@@ -65,6 +69,7 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
     setError("");
     setNotice("");
     setAwaitingVerification("");
+    setSuggestion(null);
     setPassword("");
   };
 
@@ -73,6 +78,7 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError("");
     setNotice("");
+    setSuggestion(null);
 
     try {
       if (mode === "login") {
@@ -96,6 +102,11 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
       setNotice(result.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Terjadi kesalahan. Silakan coba lagi.");
+      // Email sudah dipakai: tampilkan tombol langkah berikutnya, bukan sekadar pesan.
+      if (err instanceof AuthError && err.action) {
+        setSuggestion(err.action);
+        if (err.action === "verify" && err.email) setAwaitingVerification(err.email);
+      }
     } finally {
       setBusy(false);
     }
@@ -107,6 +118,7 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
     try {
       const result = await resendVerification(awaitingVerification);
       setNotice(result.message);
+      setSuggestion(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengirim ulang email");
     } finally {
@@ -143,8 +155,36 @@ export default function AuthCard({ onSignedIn }: { onSignedIn: () => void }) {
           )}
 
           {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-jne-red">
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-relaxed font-medium text-jne-red">
               {error}
+
+              {suggestion === "login" && (
+                <button
+                  onClick={() => {
+                    switchMode("login");
+                    setError("");
+                  }}
+                  className="mt-2 block font-bold text-jne-red underline"
+                >
+                  Masuk dengan email ini
+                </button>
+              )}
+
+              {suggestion === "verify" && (
+                <button
+                  onClick={resend}
+                  disabled={busy}
+                  className="mt-2 block font-bold text-jne-red underline disabled:opacity-50"
+                >
+                  Kirim ulang tautan aktivasi
+                </button>
+              )}
+
+              {suggestion === "google" && options?.google && (
+                <a href="/api/auth/google/start" className="mt-2 block font-bold text-jne-red underline">
+                  Masuk dengan Google
+                </a>
+              )}
             </div>
           )}
 
