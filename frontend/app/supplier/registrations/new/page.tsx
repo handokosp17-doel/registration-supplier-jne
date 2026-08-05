@@ -1011,7 +1011,6 @@ export default function NewRegistrationPage() {
                     options={[
                       { value: "Head Office", label: "Kantor Pusat" },
                       { value: "Personal", label: "Personal" },
-                      { value: "Warehouse", label: "Gudang" },
                     ]}
                     selected={form.address_type}
                     onSelect={(v) => set("address_type", v)}
@@ -1493,7 +1492,7 @@ export default function NewRegistrationPage() {
                 <SummaryGroup title="1. Data Supplier">
                   <SummaryItem label="Nama Supplier" value={fullVendorName} />
                   <SummaryItem label="Tipe Supplier" value={form.record_type} />
-                  <SummaryItem label="Jenis Alamat" value={form.address_type === "Warehouse" ? "Gudang" : form.address_type === "Head Office" ? "Kantor Pusat" : form.address_type} />
+                  <SummaryItem label="Jenis Alamat" value={form.address_type === "Head Office" ? "Kantor Pusat" : form.address_type ? "Personal" : form.address_type} />
                   <SummaryItem label="Provinsi" value={form.province} />
                   <SummaryItem label="Kota/Kabupaten" value={form.city} />
                   <SummaryItem label="Kecamatan" value={form.district} />

@@ -6,8 +6,7 @@
 // Tiap langkah punya halaman sendiri (URL-nya jelas dan tombol back berfungsi),
 // tetapi tampilannya sama — jadi bagian yang berulang dikumpulkan di sini.
 
-import Image from "next/image";
-import Link from "next/link";
+import PublicNavbar from "@/components/PublicNavbar";
 
 export default function AuthShell({
   title,
@@ -31,41 +30,44 @@ export default function AuthShell({
   footer?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4 py-10">
-      <div className="w-full max-w-sm animate-fade-in">
-        <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-md">
-          <div className="mb-6 flex flex-col items-center text-center">
-            <Link href="/" aria-label="Beranda">
-              <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
-            </Link>
-            <h1 className="mt-4 text-lg font-bold text-jne-navy">{title}</h1>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-400">{subtitle}</p>
+    <div className="flex min-h-screen flex-col bg-jne-bg">
+      {/* Navbar yang sama dipakai beranda dan seluruh halaman autentikasi. */}
+      <PublicNavbar />
+
+      <main className="flex flex-1 items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm animate-fade-in">
+          <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-sm">
+            {/* Logo tidak diulang di dalam kartu — sudah ada di navbar. */}
+            <div className="mb-6 text-center">
+              <h1 className="text-lg font-bold text-jne-navy">{title}</h1>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">{subtitle}</p>
+            </div>
+
+            {notice && (
+              <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800">
+                {notice}
+              </div>
+            )}
+
+            {error && (
+              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-jne-red">
+                {error}
+                {errorAction}
+              </div>
+            )}
+
+            {children}
+
+            {footer && (
+              <div className="mt-6 border-t border-jne-border/60 pt-4 text-center text-xs text-zinc-500">{footer}</div>
+            )}
           </div>
 
-          {notice && (
-            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800">
-              {notice}
-            </div>
-          )}
-
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-jne-red">
-              {error}
-              {errorAction}
-            </div>
-          )}
-
-          {children}
-
-          {footer && (
-            <div className="mt-6 border-t border-jne-border/60 pt-4 text-center text-xs text-zinc-500">{footer}</div>
-          )}
+          {/* Sengaja tidak ada tautan ke area internal staf di sini. Halaman ini
+              dilihat supplier, dan tidak ada gunanya memberi tahu mereka bahwa ada
+              pintu internal — apalagi alamatnya memang disamarkan. */}
         </div>
-
-        {/* Sengaja tidak ada tautan ke area internal staf di sini. Halaman ini
-            dilihat supplier, dan tidak ada gunanya memberi tahu mereka bahwa ada
-            pintu internal — apalagi alamatnya memang disamarkan. */}
-      </div>
+      </main>
     </div>
   );
 }
@@ -100,7 +102,7 @@ export function SubmitButton({ busy, disabled, children }: { busy: boolean; disa
       disabled={busy || disabled}
       className="mt-2 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50"
     >
-      {busy ? "Memproses…" : children}
+      {busy ? "Memproses\u2026" : children}
     </button>
   );
 }

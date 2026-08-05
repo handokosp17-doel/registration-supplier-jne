@@ -105,9 +105,6 @@ function LoginForm() {
         <Link href="/supplier/forgot-password" className="font-semibold text-zinc-400 hover:text-jne-navy">
           Lupa password?
         </Link>
-        <Link href="/supplier/activate" className="text-zinc-400 hover:text-jne-navy">
-          Punya kode aktivasi?
-        </Link>
       </div>
 
       <GoogleButton enabled={Boolean(options?.google)} />

@@ -7,7 +7,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, Vendor } from "@/lib/types";
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
@@ -90,12 +89,6 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/supplier"
-              className="rounded-lg border border-jne-navy/15 bg-jne-navy/5 px-4 py-2 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-navy hover:text-white"
-            >
-              Portal Supplier
-            </Link>
             <button
               onClick={onLogout}
               title="Keluar dari dashboard"
@@ -123,11 +116,10 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             <button
               key={key}
               onClick={() => setStatusFilter(key)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                statusFilter === key
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${statusFilter === key
                   ? "bg-jne-navy text-white shadow-sm"
                   : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
-              }`}
+                }`}
             >
               {label}
             </button>
@@ -231,9 +223,8 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
       </td>
       <td className="px-4 py-3 text-center">
         <span
-          className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-            v.mappings.length > 1 ? "bg-amber-100 text-amber-800" : "bg-jne-bg text-zinc-600"
-          }`}
+          className={`rounded-full px-2.5 py-1 text-xs font-bold ${v.mappings.length > 1 ? "bg-amber-100 text-amber-800" : "bg-jne-bg text-zinc-600"
+            }`}
         >
           {v.mappings.length}
         </span>
@@ -241,9 +232,8 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
       <td className="px-4 py-3 text-xs text-zinc-500">{v.created_at}</td>
       <td className="px-4 py-3 text-right">
         <span
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-            status === "submitted" ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
-          }`}
+          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${status === "submitted" ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
+            }`}
         >
           {status === "submitted" ? "Review →" : "Detail →"}
         </span>

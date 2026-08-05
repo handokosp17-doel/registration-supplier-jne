@@ -7,9 +7,9 @@
 //
 // Staf mengakses dashboardnya lewat alamat yang dibagikan secara internal.
 
-import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
+import PublicNavbar from "@/components/PublicNavbar";
 
 export const metadata: Metadata = {
   title: "Registrasi Supplier JNE",
@@ -19,18 +19,12 @@ export const metadata: Metadata = {
 export default function HomePage() {
   return (
     <div className="flex min-h-screen flex-col bg-jne-bg">
-      <header className="bg-white shadow-sm">
-        <div className="mx-auto flex max-w-4xl items-center gap-3 px-6 py-3">
-          <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
-          <div className="h-8 w-px bg-jne-border" />
-          <p className="text-sm font-bold text-jne-navy">Registrasi Supplier</p>
-        </div>
-        <div className="jne-accent-line" />
-      </header>
+      {/* Navbar yang sama dipakai beranda dan seluruh halaman autentikasi. */}
+      <PublicNavbar />
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-12">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-12">
         <div className="animate-fade-in">
-          <h1 className="text-2xl font-bold text-jne-navy sm:text-3xl">Portal Registrasi Supplier JNE</h1>
+          <h1 className="text-2xl font-bold text-jne-navy sm:text-3xl">Portal Registrasi Supplier</h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-600">
             Daftarkan perusahaan Anda sebagai supplier JNE — data perusahaan, dokumen legalitas, data perpajakan,
             dan rekening bank — lalu pantau proses verifikasinya sampai selesai.
@@ -70,12 +64,6 @@ export default function HomePage() {
           </div>
         </div>
       </main>
-
-      <footer className="border-t border-jne-border bg-white py-4">
-        <p className="mx-auto max-w-4xl px-6 text-xs text-zinc-400">
-          © {new Date().getFullYear()} JNE Express — Vendor Management
-        </p>
-      </footer>
     </div>
   );
 }
