@@ -98,9 +98,11 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 
 	g.GET("/auth/me", auth.StaffMe)
 
+	// Staf hanya membaca dan memverifikasi. Mengubah atau menghapus registrasi
+	// milik supplier sengaja tidak disediakan: datanya adalah pernyataan
+	// supplier, dan jejak verifikasinya harus tetap utuh. Perbaikan data
+	// dilakukan supplier sendiri lewat alur penolakan.
 	g.GET("/vendors", vendor.List)
-	g.PUT("/vendors/:id", vendor.Update)
-	g.DELETE("/vendors/:id", vendor.Delete)
 
 	g.GET("/vendors/:id/review", review.Get)
 	g.POST("/vendors/:id/review", review.Submit)

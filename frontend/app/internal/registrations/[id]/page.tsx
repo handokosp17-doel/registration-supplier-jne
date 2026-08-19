@@ -11,11 +11,9 @@ import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL } from "@/lib/types";
-import { adminFetch, adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
+import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import { ReviewResponse } from "./reviewTypes";
-import EditVendorModal from "./EditVendorModal";
 import ReviewPanel from "./ReviewPanel";
 
 export default function VendorDetailPage() {
@@ -26,9 +24,6 @@ export default function VendorDetailPage() {
   const [data, setData] = useState<ReviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -52,22 +47,6 @@ export default function VendorDetailPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(load, [load]);
 
-  const remove = async () => {
-    if (!data) return;
-
-    setDeleting(true);
-    try {
-      const res = await adminFetch(`/api/vendors/${data.vendor.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Gagal menghapus data");
-      router.push(staffUrl());
-    } catch (e) {
-      if (isSessionExpired(e)) return router.replace(staffUrl("/login?expired=1"));
-      setError(e instanceof Error ? e.message : "Gagal menghapus data");
-      setConfirmDelete(false);
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   if (loading && !data) return <CenterMessage text="Memuat…" />;
   if (!data) return <CenterMessage text={error || "Registrasi tidak ditemukan"} showBack />;
@@ -88,18 +67,6 @@ export default function VendorDetailPage() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              onClick={() => setEditing(true)}
-              className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy transition-all hover:bg-jne-bg"
-            >
-              Edit
-            </button>
-            <button
-              onClick={() => setConfirmDelete(true)}
-              className="rounded-lg border border-jne-red/20 px-4 py-2 text-sm font-semibold text-jne-red transition-all hover:bg-jne-red/5"
-            >
-              Hapus
-            </button>
             <Link
               href={staffUrl()}
               className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-jne-navy/90"
@@ -161,43 +128,7 @@ export default function VendorDetailPage() {
         <ReviewPanel data={data} onDecided={load} />
       </main>
 
-      {editing && (
-        <EditVendorModal
-          vendor={v}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            load();
-          }}
-        />
-      )}
 
-      <ConfirmDialog
-        open={confirmDelete}
-        tone="danger"
-        title="Hapus registrasi ini?"
-        description={
-          <>
-            Objek pajak, contact person, dokumen, dan seluruh riwayat verifikasinya ikut terhapus.
-            Tindakan ini <strong>tidak bisa dibatalkan</strong>.
-          </>
-        }
-        highlight={
-          <>
-            <span className="font-mono font-semibold text-jne-red">{v.registration_no}</span>
-            <span className="mx-1.5 text-zinc-300">·</span>
-            <span className="font-semibold text-jne-navy">{v.vendor_name}</span>
-            <span className="mt-0.5 block text-zinc-400">
-              {v.mappings.length} objek pajak · {(v.documents ?? []).length} dokumen ·{" "}
-              {(v.contacts ?? []).length} kontak
-            </span>
-          </>
-        }
-        confirmLabel="Hapus Permanen"
-        busy={deleting}
-        onConfirm={remove}
-        onCancel={() => setConfirmDelete(false)}
-      />
     </div>
   );
 }

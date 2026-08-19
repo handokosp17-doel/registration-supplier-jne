@@ -2,13 +2,14 @@ package vendor
 
 // Endpoint yang membuat & membaca registrasi.
 //
-//	Publik : referensi PPh
+//	Publik  : referensi PPh
 //	Supplier: membuat registrasi baru
-//	Staf    : daftar, ubah, hapus
+//	Staf    : membaca daftar registrasi
 
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -174,35 +175,36 @@ func ensureSingleDefault(mappings []model.TaxMappingInput) {
 
 // GET /api/vendors — daftar registrasi untuk staf.
 //
+// Setiap baris dilengkapi posisi tiap tim verifikator (sudah/belum, dan siapa
+// yang menyelesaikan), supaya dashboard bisa menampilkannya tanpa memanggil
+// endpoint lain per registrasi.
+//
 // Query opsional:
 //
-//	?status=submitted  filter berdasarkan status
-//	?queue=me          hanya yang bagian role saya belum dikunci
+//	?status=submitted   filter berdasarkan status registrasi
+//	?queue=me           hanya yang bagian role saya belum selesai
+//	?team=tax           hanya yang bagian tim tersebut belum selesai
 func List(c *gin.Context) {
 	vendors, err := LoadAll()
 	if err != nil {
 		httpx.Internal(c, "vendor.List", err)
 		return
 	}
-
-	status := c.Query("status")
-	onlyMyQueue := c.Query("queue") == "me"
-	if status == "" && !onlyMyQueue {
-		httpx.OK(c, vendors)
+	if err := AttachTeamStatus(vendors); err != nil {
+		httpx.Internal(c, "vendor.List/teams", err)
 		return
 	}
 
-	role := auth.Role(c)
+	status := c.Query("status")
 
-	// Verifikasi berjalan paralel: sebuah registrasi masih "milik" role ini
-	// selama role tersebut belum mengunci bagiannya.
-	signed := map[int]bool{}
-	if onlyMyQueue {
-		signed, err = signedOffBy(role)
-		if err != nil {
-			httpx.Internal(c, "vendor.List/signoffs", err)
-			return
-		}
+	// queue=me adalah pintasan untuk team=<role saya>.
+	team := strings.ToLower(strings.TrimSpace(c.Query("team")))
+	if c.Query("queue") == "me" {
+		team = auth.Role(c)
+	}
+	if status == "" && team == "" {
+		httpx.OK(c, vendors)
+		return
 	}
 
 	filtered := []model.Vendor{}
@@ -210,7 +212,7 @@ func List(c *gin.Context) {
 		if status != "" && v.Status != status {
 			continue
 		}
-		if onlyMyQueue && (v.Status != workflow.StatusSubmitted || signed[v.ID]) {
+		if team != "" && !waitingForTeam(v, team) {
 			continue
 		}
 		filtered = append(filtered, v)
@@ -218,108 +220,24 @@ func List(c *gin.Context) {
 	httpx.OK(c, filtered)
 }
 
-// signedOffBy mengembalikan id registrasi yang bagiannya sudah dikunci role ini.
-func signedOffBy(role string) (map[int]bool, error) {
-	rows, err := database.DB.Query(
-		`SELECT vendor_id FROM vendor_review_signoffs WHERE role = $1`, role)
-	if err != nil {
-		return nil, err
+// waitingForTeam menjawab apakah registrasi ini masih menunggu tim tertentu:
+// berstatus submitted dan bagian tim itu belum diselesaikan.
+func waitingForTeam(v model.Vendor, role string) bool {
+	if v.Status != workflow.StatusSubmitted {
+		return false
 	}
-	defer rows.Close()
-
-	out := map[int]bool{}
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+	for _, t := range v.Teams {
+		if t.Role == role {
+			return !t.Done
 		}
-		out[id] = true
 	}
-	return out, rows.Err()
+	return false
 }
 
-// PUT /api/vendors/:id — staf mengubah data registrasi + kolom master ERP.
-func Update(c *gin.Context) {
-	id, ok := pathID(c)
-	if !ok {
-		return
-	}
-
-	var in model.VendorUpdateInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
-		return
-	}
-
-	res, err := database.DB.Exec(`UPDATE vendors SET
-		vendor_name=$1, record_type=$2, address_type=$3, address=$4, province=$5, city=$6, postal_code=$7,
-		contact_name=$8, contact_type=$9, email=$10, phone=$11, mobile=$12, primary_contact=$13,
-		npwp_name=$14, npwp_address=$15, npwp_nitku=$16, pkp_status=$17,
-		payment_method=$18, bank_name=$19, bank_account_name=$20, bank_account_number=$21, bank_currency=$22,
-		vendor_code=$23, vendor_group=$24, business_relationship=$25, business_unit=$26, sales_tax_group=$27,
-		payment_terms=$28, pay_group=$29, bank_group=$30, bank_description=$31, bank_code=$32, fax=$33
-		WHERE id=$34`,
-		in.VendorName, in.RecordType, in.AddressType, in.Address, in.Province, in.City, in.PostalCode,
-		in.ContactName, in.ContactType, in.Email, in.Phone, in.Mobile, in.PrimaryContact,
-		in.NpwpName, in.NpwpAddress, in.NpwpNitku, in.PkpStatus,
-		in.PaymentMethod, in.BankName, in.BankAccountName, in.BankAccountNumber, in.BankCurrency,
-		in.VendorCode, in.VendorGroup, in.BusinessRelationship, in.BusinessUnit, in.SalesTaxGroup,
-		in.PaymentTerms, in.PayGroup, in.BankGroup, in.BankDescription, in.BankCode, in.Fax,
-		id)
-	if err != nil {
-		httpx.Internal(c, "vendor.Update", err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		httpx.NotFound(c, "Registrasi tidak ditemukan")
-		return
-	}
-
-	syncPrimaryContactFromVendor(id, in)
-	httpx.Done(c)
-}
-
-// syncPrimaryContactFromVendor menjaga kontak utama (sort_order = 0) tetap sama
-// dengan kolom kontak di tabel vendors, supaya sheet Contact Person ikut ter-update.
-// Kontak ke-2 dan ke-3 dikelola terpisah.
-func syncPrimaryContactFromVendor(vendorID int, in model.VendorUpdateInput) {
-	res, err := database.DB.Exec(`UPDATE vendor_contacts
-		SET name=$1, contact_type=$2, email=$3, phone=$4
-		WHERE vendor_id=$5 AND sort_order=0`,
-		in.ContactName, in.ContactType, in.Email, in.Phone, vendorID)
-	if err != nil {
-		return
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		return
-	}
-	if in.ContactName == "" && in.Email == "" && in.Phone == "" {
-		return
-	}
-	_, _ = database.DB.Exec(`INSERT INTO vendor_contacts
-		(vendor_id, name, contact_type, email, phone, sort_order) VALUES ($1,$2,$3,$4,$5,0)`,
-		vendorID, in.ContactName, in.ContactType, in.Email, in.Phone)
-}
-
-// DELETE /api/vendors/:id — hapus registrasi.
-// Objek pajak, dokumen, kontak, dan keputusan review ikut terhapus lewat cascade.
-func Delete(c *gin.Context) {
-	id, ok := pathID(c)
-	if !ok {
-		return
-	}
-	res, err := database.DB.Exec(`DELETE FROM vendors WHERE id=$1`, id)
-	if err != nil {
-		httpx.Internal(c, "vendor.Delete", err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		httpx.NotFound(c, "Registrasi tidak ditemukan")
-		return
-	}
-	httpx.Done(c)
-}
+// Catatan: handler Update dan Delete sudah dihapus bersama endpoint-nya.
+// Staf hanya membaca dan memverifikasi — data registrasi adalah pernyataan
+// supplier, dan perbaikannya dilakukan supplier sendiri lewat alur penolakan
+// supaya jejak verifikasinya tetap utuh.
 
 // pathID membaca dan memvalidasi :id dari URL.
 func pathID(c *gin.Context) (int, bool) {

@@ -35,6 +35,27 @@ type staffCredentials struct {
 	Role         string
 }
 
+// StaffEmailsByRole mengembalikan alamat email tiap role yang punya akun.
+// Role tanpa alamat tidak masuk hasil — pemanggilnya cukup melewatinya.
+func StaffEmailsByRole() (map[string]string, error) {
+	rows, err := database.DB.Query(
+		`SELECT role, email FROM admin_users WHERE email <> '' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string]string{}
+	for rows.Next() {
+		var role, email string
+		if err := rows.Scan(&role, &email); err != nil {
+			return nil, err
+		}
+		out[role] = email
+	}
+	return out, rows.Err()
+}
+
 func findStaff(username string) (staffCredentials, error) {
 	var s staffCredentials
 	err := database.DB.QueryRow(

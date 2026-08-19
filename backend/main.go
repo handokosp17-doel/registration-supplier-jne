@@ -12,6 +12,7 @@ import (
 	"backend/internal/auth"
 	"backend/internal/config"
 	"backend/internal/database"
+	"backend/internal/digest"
 	"backend/internal/router"
 	"backend/internal/vendor"
 	"backend/internal/workflow"
@@ -39,6 +40,10 @@ func main() {
 	// sendiri bergantung pada package vendor. Ketergantungannya disambung di sini
 	// supaya tidak terjadi import cycle.
 	vendor.SetFieldLister(router.ReviewFields)
+
+	// Ringkasan harian ke tiap tim internal. Berjalan di latar belakang dan
+	// tidak menghalangi server menyala.
+	digest.Start()
 
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)

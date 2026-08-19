@@ -39,7 +39,15 @@ type Auth struct {
 type Accounts struct {
 	AdminUsername    string
 	AdminPassword    string
-	ReviewerPassword string // password awal akun reviewer yang di-seed
+	ReviewerPassword string            // password awal akun reviewer yang di-seed
+	Emails           map[string]string // role → alamat email tujuan ringkasan harian
+}
+
+// Digest mengatur ringkasan harian yang dikirim ke tiap tim internal.
+type Digest struct {
+	Enabled bool // matikan bila tidak ingin ada email terjadwal sama sekali
+	Hour    int  // jam pengiriman (0–23), waktu lokal server
+	Minute  int
 }
 
 type Review struct {
@@ -75,6 +83,7 @@ type Config struct {
 	Auth          Auth
 	Accounts      Accounts
 	Review        Review
+	Digest        Digest
 	Google        Google
 	VendorAccount VendorAccount
 	SMTP          SMTP
@@ -115,9 +124,15 @@ func Load() Config {
 			AdminUsername:    envOr("ADMIN_USERNAME", "jne_admin"),
 			AdminPassword:    envOr("ADMIN_PASSWORD", "Jn3@2026!"),
 			ReviewerPassword: envOr("REVIEWER_PASSWORD", envOr("ADMIN_PASSWORD", "Jn3@2026!")),
+			Emails:           envRoleEmails("STAFF_EMAILS"),
 		},
 		Review: Review{
 			Stages: envList("REVIEW_STAGES", []string{"admin"}, 3),
+		},
+		Digest: Digest{
+			Enabled: envBool("DAILY_DIGEST_ENABLED", true),
+			Hour:    envHour("DAILY_DIGEST_HOUR", 8),
+			Minute:  envRange("DAILY_DIGEST_MINUTE", 0, 0, 59),
 		},
 		Google: Google{
 			ClientID:     envOr("GOOGLE_CLIENT_ID", ""),
@@ -259,6 +274,46 @@ func envList(key string, def []string, max int) []string {
 	if max > 0 && len(out) > max {
 		log.Printf("config: %s dibatasi %d item, sisanya diabaikan", key, max)
 		out = out[:max]
+	}
+	return out
+}
+
+// envRange membaca angka dan menjaganya tetap di rentang yang masuk akal.
+func envRange(key string, def, min, max int) int {
+	n := envInt(key, def)
+	if n < min || n > max {
+		log.Printf("config: %s=%d di luar rentang %d–%d, memakai default %d", key, n, min, max, def)
+		return def
+	}
+	return n
+}
+
+func envHour(key string, def int) int { return envRange(key, def, 0, 23) }
+
+// envRoleEmails membaca pasangan "role:email" yang dipisah koma, mis.
+//
+//	STAFF_EMAILS=procurement:proc@jne.co.id,tax:tax@jne.co.id,finance:fin@jne.co.id
+//
+// Alamat inilah yang menerima ringkasan harian. Role tanpa alamat hanya
+// dilewati — bukan error, karena tidak semua deployment memakai ketiga tim.
+func envRoleEmails(key string) map[string]string {
+	out := map[string]string{}
+
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return out
+	}
+
+	for _, pair := range strings.Split(raw, ",") {
+		role, email, found := strings.Cut(strings.TrimSpace(pair), ":")
+		role = strings.ToLower(strings.TrimSpace(role))
+		email = strings.TrimSpace(email)
+
+		if !found || role == "" || email == "" {
+			log.Printf("config: %s — bagian %q dilewati, formatnya harus role:email", key, pair)
+			continue
+		}
+		out[role] = email
 	}
 	return out
 }

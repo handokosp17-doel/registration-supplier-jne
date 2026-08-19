@@ -6,6 +6,7 @@ package mailer
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"backend/internal/config"
 	"backend/internal/model"
@@ -122,6 +123,71 @@ Data yang sudah disetujui tidak perlu diubah.%s`,
 		formatRejectedList(rejected), portalURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] Registrasi %s Perlu Diperbaiki", v.RegistrationNo), body)
+}
+
+// ================= Ringkasan harian untuk tim internal =================
+
+// DigestData adalah isi satu email ringkasan harian.
+type DigestData struct {
+	RoleLabel  string    // "Procurement", "Tax", "Finance"
+	ScopeLabel string    // bagian yang jadi tanggung jawabnya
+	Date       time.Time // hari yang dirangkum
+	NewToday   int       // registrasi yang masuk hari itu
+	Names      []string  // sebagian nama supplier, untuk gambaran cepat
+	MoreNames  int       // sisa nama yang tidak ditulis
+	PendingMine int      // total antrean yang menunggu bagian tim ini
+}
+
+// DailyDigest mengabarkan berapa registrasi yang masuk kemarin.
+//
+// Dikirim sekali sehari, bukan setiap ada pendaftaran — lihat package digest
+// untuk alasannya.
+func DailyDigest(to string, d DigestData) {
+	var names strings.Builder
+	for _, n := range d.Names {
+		names.WriteString("  - " + n + "\n")
+	}
+	if d.MoreNames > 0 {
+		names.WriteString(fmt.Sprintf("  … dan %d lainnya\n", d.MoreNames))
+	}
+
+	antrean := fmt.Sprintf("Menunggu bagian %s : %d registrasi", d.RoleLabel, d.PendingMine)
+	if d.PendingMine == 0 {
+		antrean = "Tidak ada registrasi yang menunggu bagian Anda saat ini."
+	}
+
+	body := fmt.Sprintf(`Halo tim %s,
+
+Ringkasan pendaftaran supplier untuk %s:
+
+Registrasi masuk : %d
+%s
+
+Supplier yang mendaftar:
+%s
+Bagian Anda: %s
+
+Buka dashboard untuk memverifikasi:
+%s%s`,
+		d.RoleLabel,
+		formatDate(d.Date),
+		d.NewToday,
+		antrean,
+		names.String(),
+		d.ScopeLabel,
+		config.Get().Server.FrontendURL,
+		signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] %d registrasi supplier baru — %s",
+		d.NewToday, formatDate(d.Date)), body)
+}
+
+func formatDate(t time.Time) string {
+	bulan := [...]string{
+		"Januari", "Februari", "Maret", "April", "Mei", "Juni",
+		"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+	}
+	return fmt.Sprintf("%d %s %d", t.Day(), bulan[int(t.Month())-1], t.Year())
 }
 
 // ================= Helper =================

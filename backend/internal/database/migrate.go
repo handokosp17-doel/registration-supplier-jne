@@ -17,6 +17,7 @@ func Migrate() {
 		{"registrasi vendor", schemaVendors},
 		{"dokumen & kontak", schemaDocumentsContacts},
 		{"alur persetujuan", schemaApproval},
+		{"ringkasan harian", schemaDigest},
 	}
 	for _, s := range steps {
 		if _, err := DB.Exec(s.sql); err != nil {
@@ -38,6 +39,10 @@ CREATE TABLE IF NOT EXISTS admin_users (
 	role TEXT NOT NULL DEFAULT 'admin',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Alamat tujuan ringkasan harian. Bukan kredensial, jadi boleh diperbarui
+-- otomatis dari STAFF_EMAILS setiap backend start.
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 
 -- Akun supplier. Bisa dibuat lewat pendaftaran email+password maupun login Google.
 CREATE TABLE IF NOT EXISTS vendor_users (
@@ -226,6 +231,20 @@ CREATE TABLE IF NOT EXISTS vendor_review_signoffs (
 	UNIQUE (vendor_id, role)
 );
 CREATE INDEX IF NOT EXISTS idx_signoffs_vendor ON vendor_review_signoffs(vendor_id);`
+
+// ---------- Ringkasan harian ----------
+
+const schemaDigest = `
+-- Penanda ringkasan harian yang sudah terkirim.
+--
+-- Kunci primernya tanggal, jadi restart backend berapa kali pun pada hari yang
+-- sama tidak akan mengirim ringkasan dua kali ke tim internal.
+CREATE TABLE IF NOT EXISTS daily_digest_log (
+	digest_date DATE PRIMARY KEY,
+	sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	registrations INT NOT NULL DEFAULT 0,
+	recipients INT NOT NULL DEFAULT 0
+);`
 
 // backfill memperbaiki data lama. Gagal di sini tidak fatal — hanya dicatat,
 // karena kolom sumbernya mungkin memang sudah tidak ada.

@@ -33,7 +33,37 @@ func SeedStaffAccounts() {
 		ensureStaff("jne_"+role, cfg.Accounts.ReviewerPassword, role)
 	}
 
+	syncStaffEmails(cfg.Accounts.Emails)
 	logStaffAccounts()
+}
+
+// syncStaffEmails menyalin alamat dari STAFF_EMAILS ke akun dengan role yang sama.
+//
+// Berbeda dari password, email SELALU diperbarui setiap backend start. Alamatnya
+// bukan kredensial, dan tim internal perlu bisa memindahkan tujuan ringkasan
+// harian cukup dengan mengubah .env — tanpa menyentuh database.
+func syncStaffEmails(emails map[string]string) {
+	for role, email := range emails {
+		res, err := database.DB.Exec(
+			`UPDATE admin_users SET email = $1 WHERE role = $2`, email, role)
+		if err != nil {
+			log.Printf("seed akun: gagal menyimpan email role %q: %v", role, err)
+			continue
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			log.Printf("seed akun: PERINGATAN — STAFF_EMAILS berisi role %q, "+
+				"tetapi tidak ada akun dengan role itu", role)
+		}
+	}
+
+	// Role yang bertugas memverifikasi tetapi tidak punya alamat tidak akan
+	// menerima ringkasan harian. Dicatat supaya tidak diam-diam terlewat.
+	for _, role := range workflow.Roles() {
+		if _, ok := emails[role]; !ok {
+			log.Printf("seed akun: role %q belum punya email di STAFF_EMAILS — "+
+				"tim ini tidak akan menerima ringkasan harian", role)
+		}
+	}
 }
 
 // logStaffAccounts mencetak seluruh akun staf beserta rolenya saat startup.

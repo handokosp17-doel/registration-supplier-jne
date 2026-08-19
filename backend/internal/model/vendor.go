@@ -112,8 +112,25 @@ type Vendor struct {
 	SubmittedAt *string `json:"submitted_at"`
 	ReviewedAt  *string `json:"reviewed_at"`
 
+	// Teams hanya diisi untuk endpoint staf (lihat vendor.AttachTeamStatus).
+	// Sengaja tidak pernah dikirim ke supplier — nama reviewer internal bukan
+	// urusan mereka.
+	Teams []TeamStatus `json:"teams,omitempty"`
+
 	CreatedAt string           `json:"created_at"`
 	Contacts  []Contact        `json:"contacts"`
 	Mappings  []TaxMapping     `json:"mappings"`
 	Documents []VendorDocument `json:"documents"`
+}
+
+// TeamStatus merangkum posisi satu tim verifikator terhadap satu registrasi,
+// untuk ditampilkan di kolom Status pada daftar dashboard.
+type TeamStatus struct {
+	Role      string `json:"role"`
+	RoleLabel string `json:"role_label"`
+	Done      bool   `json:"done"`
+	// Reviewer terisi bila Done — username yang menyelesaikan bagian ini.
+	Reviewer     string `json:"reviewer,omitempty"`
+	SignedAt     string `json:"signed_at,omitempty"`
+	HasRejection bool   `json:"has_rejection"`
 }

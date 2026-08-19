@@ -33,6 +33,9 @@ services:
       # Nilai di sini menimpa isi .env karena environment asli selalu menang.
       DATABASE_URL: postgres://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secretpassword}@db:5432/${POSTGRES_DB:-mydatabase}?sslmode=disable
       UPLOAD_DIR: /root/uploads
+      # Zona waktu container. Menentukan jam berapa ringkasan harian dikirim —
+      # tanpa ini container berjalan di UTC dan DAILY_DIGEST_HOUR meleset 7 jam.
+      TZ: ${TZ:-Asia/Jakarta}
     volumes:
       - upload_data:/root/uploads
     depends_on:

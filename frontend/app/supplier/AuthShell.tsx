@@ -6,6 +6,7 @@
 // Tiap langkah punya halaman sendiri (URL-nya jelas dan tombol back berfungsi),
 // tetapi tampilannya sama — jadi bagian yang berulang dikumpulkan di sini.
 
+import Image from "next/image";
 import PublicNavbar from "@/components/PublicNavbar";
 
 export default function AuthShell({
@@ -37,9 +38,16 @@ export default function AuthShell({
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm animate-fade-in">
           <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-sm">
-            {/* Logo tidak diulang di dalam kartu — sudah ada di navbar. */}
-            <div className="mb-6 text-center">
-              <h1 className="text-lg font-bold text-jne-navy">{title}</h1>
+            <div className="mb-6 flex flex-col items-center text-center">
+              <Image
+                src="/jne-logo.svg"
+                alt="JNE Express"
+                width={120}
+                height={44}
+                priority
+                className="h-10 w-auto"
+              />
+              <h1 className="mt-4 text-lg font-bold text-jne-navy">{title}</h1>
               <p className="mt-1 text-xs leading-relaxed text-zinc-400">{subtitle}</p>
             </div>
 

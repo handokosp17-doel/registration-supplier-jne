@@ -393,9 +393,11 @@ function ProgressBoard({ progress, myRole }: { progress: RoleProgress[]; myRole:
               {p.decided}/{p.total} data diputuskan
               {p.rejected > 0 && <span className="font-semibold text-jne-red"> · {p.rejected} ditolak</span>}
             </p>
-            {p.done && p.signed_at && (
-              <p className="mt-0.5 text-[10px] text-zinc-400">
-                {p.reviewer} · {p.signed_at}
+            {p.done && (
+              <p className="mt-1 text-[10px] leading-relaxed text-zinc-500">
+                {p.rejected > 0 ? "Ditolak" : "Disetujui"} oleh{" "}
+                <span className="font-bold text-jne-navy">{p.reviewer || "—"}</span>
+                {p.signed_at && <span className="text-zinc-400"> · {p.signed_at}</span>}
               </p>
             )}
           </div>
@@ -582,17 +584,25 @@ function FieldRow({
               />
             </>
           ) : (
-            <span
-              className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                rejected
-                  ? "bg-red-100 text-jne-red"
-                  : approved
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-zinc-100 text-zinc-500"
-              }`}
-            >
-              {rejected ? "Ditolak" : approved ? "Disetujui" : "Belum dicek"}
-            </span>
+            <div className="text-right">
+              <span
+                className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                  rejected
+                    ? "bg-red-100 text-jne-red"
+                    : approved
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-zinc-100 text-zinc-500"
+                }`}
+              >
+                {rejected ? "Ditolak" : approved ? "Disetujui" : "Belum dicek"}
+              </span>
+              {/* Siapa yang memutuskan — hanya ada pada keputusan tim lain. */}
+              {!mine && otherDecision?.reviewer && (
+                <p className="mt-1 text-[10px] text-zinc-400">
+                  oleh <span className="font-semibold text-zinc-500">{otherDecision.reviewer}</span>
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>

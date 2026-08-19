@@ -12,6 +12,7 @@ import (
 
 	"backend/internal/database"
 	"backend/internal/model"
+	"backend/internal/workflow"
 )
 
 const selectVendors = `
@@ -123,6 +124,66 @@ func LoadOwnedBy(userID int) ([]model.Vendor, error) {
 		}
 	}
 	return mine, nil
+}
+
+// AttachTeamStatus melengkapi tiap registrasi dengan posisi tiap tim
+// verifikator: sudah selesai atau belum, dan siapa yang menyelesaikannya.
+//
+// Dipanggil HANYA dari endpoint staf. Portal supplier memakai Vendor yang sama,
+// dan nama reviewer internal tidak boleh ikut terkirim ke sana.
+func AttachTeamStatus(vendors []model.Vendor) error {
+	if len(vendors) == 0 {
+		return nil
+	}
+
+	rows, err := database.DB.Query(`
+		SELECT vendor_id, role, reviewer, has_rejection,
+		       to_char(signed_at, 'YYYY-MM-DD HH24:MI')
+		FROM vendor_review_signoffs`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type signoff struct {
+		reviewer     string
+		signedAt     string
+		hasRejection bool
+	}
+	byVendor := map[int]map[string]signoff{}
+
+	for rows.Next() {
+		var vendorID int
+		var role string
+		var s signoff
+		if err := rows.Scan(&vendorID, &role, &s.reviewer, &s.hasRejection, &s.signedAt); err != nil {
+			return err
+		}
+		if byVendor[vendorID] == nil {
+			byVendor[vendorID] = map[string]signoff{}
+		}
+		byVendor[vendorID][role] = s
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	roles := workflow.Roles()
+	for i := range vendors {
+		teams := make([]model.TeamStatus, 0, len(roles))
+		for _, role := range roles {
+			t := model.TeamStatus{Role: role, RoleLabel: workflow.RoleLabel(role)}
+			if s, ok := byVendor[vendors[i].ID][role]; ok {
+				t.Done = true
+				t.Reviewer = s.reviewer
+				t.SignedAt = s.signedAt
+				t.HasRejection = s.hasRejection
+			}
+			teams = append(teams, t)
+		}
+		vendors[i].Teams = teams
+	}
+	return nil
 }
 
 // OwnerOf mengembalikan pemilik registrasi (nil bila data lama tanpa pemilik).

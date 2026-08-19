@@ -47,45 +47,6 @@ type VendorInput struct {
 	Mappings []TaxMappingInput `json:"mappings" binding:"required"`
 }
 
-// VendorUpdateInput = field yang bisa diedit staf JNE dari dashboard
-// (data registrasi + kolom master ERP).
-type VendorUpdateInput struct {
-	VendorName        string `json:"vendor_name"`
-	RecordType        string `json:"record_type"`
-	AddressType       string `json:"address_type"`
-	Address           string `json:"address"`
-	Province          string `json:"province"`
-	City              string `json:"city"`
-	PostalCode        string `json:"postal_code"`
-	ContactName       string `json:"contact_name"`
-	ContactType       string `json:"contact_type"`
-	Email             string `json:"email"`
-	Phone             string `json:"phone"`
-	Mobile            string `json:"mobile"`
-	Fax               string `json:"fax"`
-	PrimaryContact    string `json:"primary_contact"`
-	NpwpName          string `json:"npwp_name"`
-	NpwpAddress       string `json:"npwp_address"`
-	NpwpNitku         string `json:"npwp_nitku"`
-	PkpStatus         string `json:"pkp_status"`
-	PaymentMethod     string `json:"payment_method"`
-	BankName          string `json:"bank_name"`
-	BankAccountName   string `json:"bank_account_name"`
-	BankAccountNumber string `json:"bank_account_number"`
-	BankCurrency      string `json:"bank_currency"`
-	// Master-only (ERP)
-	VendorCode           string `json:"vendor_code"`
-	VendorGroup          string `json:"vendor_group"`
-	BusinessRelationship string `json:"business_relationship"`
-	BusinessUnit         string `json:"business_unit"`
-	SalesTaxGroup        string `json:"sales_tax_group"`
-	PaymentTerms         string `json:"payment_terms"`
-	PayGroup             string `json:"pay_group"`
-	BankGroup            string `json:"bank_group"`
-	BankDescription      string `json:"bank_description"`
-	BankCode             string `json:"bank_code"`
-}
-
 // VendorFixInput = perbaikan data oleh supplier setelah ada field yang ditolak.
 // Key map memakai format FieldRef.Key, mis. "vendor.address", "contact.7.phone",
 // "mapping.3.kode_boq".

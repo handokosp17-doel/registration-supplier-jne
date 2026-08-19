@@ -105,6 +105,19 @@ export interface Vendor {
   documents: VendorDocument[];
   // Hanya ada di endpoint dashboard supplier
   rejected_count?: number;
+  // Hanya ada di endpoint staf — posisi tiap tim verifikator
+  teams?: TeamStatus[];
+}
+
+/** Posisi satu tim verifikator terhadap satu registrasi. */
+export interface TeamStatus {
+  role: string;
+  role_label: string;
+  done: boolean;
+  /** Username yang menyelesaikan bagian ini; hanya terisi bila done. */
+  reviewer?: string;
+  signed_at?: string;
+  has_rejection: boolean;
 }
 
 export function formatRate(rate: number | null, note: string): string {

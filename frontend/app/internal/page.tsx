@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, Vendor } from "@/lib/types";
+import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, TeamStatus, Vendor } from "@/lib/types";
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
@@ -38,6 +38,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  // "" = semua tim. Selain itu: hanya yang bagian tim tersebut BELUM selesai.
+  const [teamFilter, setTeamFilter] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
@@ -59,13 +61,24 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const statusOf = (v: Vendor) => (v.status ?? "submitted") as RegistrationStatus;
   const countBy = (s: RegistrationStatus) => vendors.filter((v) => statusOf(v) === s).length;
 
+  // Daftar tim diambil dari data supaya ikut menyesuaikan REVIEW_STAGES.
+  const teams = vendors[0]?.teams ?? [];
+
+  /** Registrasi masih menunggu tim ini: berstatus submitted dan belum selesai. */
+  const waitingFor = (v: Vendor, role: string) =>
+    statusOf(v) === "submitted" && v.teams?.some((t) => t.role === role && !t.done);
+
+  const waitingCount = (role: string) => vendors.filter((v) => waitingFor(v, role)).length;
+
   const filtered = vendors.filter((v) => {
     const q = search.toLowerCase();
     const matchSearch =
       v.vendor_name.toLowerCase().includes(q) ||
       v.registration_no.toLowerCase().includes(q) ||
       v.vendor_tax_category.toLowerCase().includes(q);
-    return matchSearch && (statusFilter === "all" || statusOf(v) === statusFilter);
+    const matchStatus = statusFilter === "all" || statusOf(v) === statusFilter;
+    const matchTeam = teamFilter === "" || waitingFor(v, teamFilter);
+    return matchSearch && matchStatus && matchTeam;
   });
 
   const filterTabs: [StatusFilter, string][] = [
@@ -126,6 +139,37 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           ))}
         </div>
 
+        {teams.length > 1 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+              Menunggu tim
+            </span>
+            <button
+              onClick={() => setTeamFilter("")}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
+                teamFilter === ""
+                  ? "bg-jne-navy text-white shadow-sm"
+                  : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
+              }`}
+            >
+              Semua tim
+            </button>
+            {teams.map((t) => (
+              <button
+                key={t.role}
+                onClick={() => setTeamFilter(t.role)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
+                  teamFilter === t.role
+                    ? "bg-jne-red text-white shadow-sm"
+                    : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
+                }`}
+              >
+                {t.role_label} ({waitingCount(t.role)})
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="mb-4 flex items-center justify-between gap-3">
           <input
             className="w-full max-w-sm rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400"
@@ -148,7 +192,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         )}
 
         <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="bg-jne-navy text-xs uppercase text-white">
               <tr>
                 <th className="px-4 py-3 font-semibold">Reg. No</th>
@@ -178,8 +223,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <VendorRow key={v.id} v={v} onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))} />
                 ))
               )}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </div>
       </main>
     </div>
@@ -201,12 +247,66 @@ function SummaryCard({ label, value, tone }: { label: string; value: number; ton
   );
 }
 
+
+/**
+ * Ringkasan posisi tiap tim di kolom Status.
+ *
+ * Tim yang sudah selesai menampilkan username penyelesainya lewat tooltip —
+ * pertanyaan "siapa yang sudah approve" paling sering muncul di sini, sebelum
+ * orang membuka halaman detail.
+ */
+function TeamChips({ teams, status }: { teams: TeamStatus[]; status: RegistrationStatus }) {
+  if (teams.length === 0 || status === "draft") return null;
+
+  // Registrasi lama yang sudah final tapi tak punya jejak sign-off sama sekali:
+  // ini data dari sebelum pembagian tim ada. Menampilkan ketiganya sebagai
+  // "belum diperiksa" justru bertentangan dengan status "Disetujui".
+  const anyDone = teams.some((t) => t.done);
+  if (!anyDone && status !== "submitted") {
+    return (
+      <p className="mt-1.5 text-[10px] text-zinc-400">Diverifikasi sebelum pembagian tim berlaku</p>
+    );
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {teams.map((t) => {
+        const title = t.done
+          ? `${t.role_label} — selesai oleh ${t.reviewer || "?"}${t.signed_at ? ` (${t.signed_at})` : ""}` +
+            (t.has_rejection ? ", ada penolakan" : "")
+          : `${t.role_label} — belum diperiksa`;
+
+        return (
+          <span
+            key={t.role}
+            title={title}
+            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+              !t.done
+                ? "bg-zinc-100 text-zinc-500"
+                : t.has_rejection
+                  ? "bg-red-100 text-jne-red"
+                  : "bg-emerald-100 text-emerald-800"
+            }`}
+          >
+            {t.done ? (t.has_rejection ? "✕" : "✓") : "○"} {t.role_label}
+            {t.done && t.reviewer && (
+              <span className="ml-1 font-normal opacity-75">{t.reviewer}</span>
+            )}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
   const status = (v.status ?? "submitted") as RegistrationStatus;
 
   return (
     <tr className="cursor-pointer transition-colors hover:bg-jne-bg/70" onClick={onOpen}>
-      <td className="px-4 py-3 font-mono text-xs font-semibold text-jne-red">{v.registration_no}</td>
+      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-jne-red">
+        {v.registration_no}
+      </td>
       <td className="px-4 py-3">
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
         <p className="text-xs text-zinc-400">{v.npwp_nitku || "NPWP belum diisi"}</p>
@@ -215,6 +315,7 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
         <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}>
           {STATUS_LABEL[status]}
         </span>
+        <TeamChips teams={v.teams ?? []} status={status} />
       </td>
       <td className="px-4 py-3">
         <span className="rounded-full bg-jne-bg px-2.5 py-1 text-xs font-semibold text-jne-navy">
@@ -229,13 +330,19 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
           {v.mappings.length}
         </span>
       </td>
-      <td className="px-4 py-3 text-xs text-zinc-500">{v.created_at}</td>
-      <td className="px-4 py-3 text-right">
+      <td className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500">{v.created_at}</td>
+      {/* w-px + whitespace-nowrap: kolom menyempit seperlunya dan tombolnya
+          tidak pernah melipat jadi dua baris. */}
+      <td className="w-px whitespace-nowrap px-4 py-3 text-right">
         <span
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${status === "submitted" ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
-            }`}
+          className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${
+            status === "submitted"
+              ? "bg-jne-red text-white"
+              : "border border-jne-border text-jne-navy"
+          }`}
         >
-          {status === "submitted" ? "Review →" : "Detail →"}
+          {status === "submitted" ? "Review" : "Detail"}
+          <span aria-hidden>→</span>
         </span>
       </td>
     </tr>
