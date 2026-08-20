@@ -11,6 +11,7 @@
 // menyampaikan apa pun yang tidak sudah terlihat di sini.
 
 import { Vendor } from "@/lib/types";
+import styles from "./RegistrationTimeline.module.css";
 
 type StepState = "done" | "active" | "alert" | "todo";
 
@@ -84,59 +85,135 @@ function buildSteps(v: Vendor): Step[] {
   return steps;
 }
 
-const DOT: Record<StepState, string> = {
-  done: "border-emerald-500 bg-emerald-500 text-white",
-  active: "border-amber-500 bg-white text-amber-600",
-  alert: "border-jne-red bg-jne-red text-white",
-  todo: "border-zinc-300 bg-white text-zinc-300",
-};
+/** Format timestamp menjadi tanggal dan waktu singkat. */
+function fmtDate(raw: string): { date: string; time: string } | null {
+  if (!raw || raw === "—") return null;
+  try {
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return null;
+    return {
+      date: d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }),
+      time: d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+    };
+  } catch {
+    return null;
+  }
+}
 
-const LABEL: Record<StepState, string> = {
-  done: "text-jne-navy",
-  active: "text-amber-700",
-  alert: "text-jne-red",
-  todo: "text-zinc-400",
-};
+// ─── Ikon SVG ───────────────────────────────────────────────────────────
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5" aria-hidden>
+      <path
+        fillRule="evenodd"
+        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+function AlertIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5" aria-hidden>
+      <path
+        fillRule="evenodd"
+        d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.168 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+function ClockIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" className={className || "h-3 w-3"} aria-hidden>
+      <path
+        fillRule="evenodd"
+        d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-13a.75.75 0 00-1.5 0v5c0 .414.336.75.75.75h4a.75.75 0 000-1.5h-3.25V5z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+// ─── Komponen ───────────────────────────────────────────────────────────
 
 export default function RegistrationTimeline({ vendor }: { vendor: Vendor }) {
   const steps = buildSteps(vendor);
+  const doneCount = steps.filter((s) => s.state === "done").length;
+  // The track spans from dot 1 to dot N. If only the first dot is done,
+  // the fill is 0% (just the starting point). All done = 100%.
+  const pct = steps.length > 1 ? (Math.max(0, doneCount - 1) / (steps.length - 1)) * 100 : 0;
+
+  // The track should start at the center of the first dot and end at the
+  // center of the last dot. Each step occupies (100 / n)% of the width,
+  // so the center of the first step is at (100 / n / 2)%.
+  const stepWidth = 100 / steps.length;
+  const trackInset = `${stepWidth / 2}%`;
 
   return (
-    <ol className="flex flex-col gap-0 sm:flex-row sm:items-start">
-      {steps.map((s, i) => {
-        const last = i === steps.length - 1;
-        // Ruas penghubung ikut warna langkah SESUDAHNYA: garis baru berwarna
-        // setelah langkah berikutnya benar-benar tercapai.
-        const nextDone = !last && steps[i + 1].state !== "todo";
+    <div className={styles.root}>
+      {/* ── Progress track (desktop) ── */}
+      <div
+        className={styles.track}
+        style={{ left: trackInset, right: trackInset }}
+        aria-hidden
+      >
+        <div className={styles.trackBg} />
+        <div className={styles.trackFill} style={{ width: `${pct}%` }} />
+      </div>
 
-        return (
-          <li key={s.label} className="flex gap-3 sm:flex-1 sm:flex-col sm:gap-0">
-            {/* Titik + ruas */}
-            <div className="flex flex-col items-center sm:w-full sm:flex-row">
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold ${DOT[s.state]}`}
-                aria-hidden
-              >
-                {s.state === "done" ? "✓" : s.state === "alert" ? "!" : i + 1}
-              </span>
+      {/* ── Steps ── */}
+      <ol className={styles.steps}>
+        {steps.map((s, i) => {
+          const last = i === steps.length - 1;
+          const nextDone = !last && steps[i + 1].state !== "todo";
+          const parsed = fmtDate(s.caption);
+
+          return (
+            <li key={s.label} className={styles.step} data-state={s.state}>
+              {/* Ruas penghubung vertikal (mobile) */}
               {!last && (
                 <span
-                  className={`w-0.5 flex-1 sm:h-0.5 sm:w-full ${
-                    nextDone ? "bg-emerald-400" : "bg-zinc-200"
-                  }`}
+                  className={`${styles.connector} ${nextDone ? styles.connectorDone : ""}`}
                   aria-hidden
                 />
               )}
-            </div>
 
-            {/* Teks */}
-            <div className={`pb-4 sm:pb-0 sm:pr-4 sm:pt-2 ${last ? "pb-0" : ""}`}>
-              <p className={`text-xs font-bold ${LABEL[s.state]}`}>{s.label}</p>
-              <p className="text-[11px] text-zinc-400">{s.caption}</p>
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+              {/* Ikon titik */}
+              <span className={`${styles.dot} ${styles[`dot_${s.state}`]}`}>
+                {s.state === "done" ? (
+                  <CheckIcon />
+                ) : s.state === "alert" ? (
+                  <AlertIcon />
+                ) : s.state === "active" ? (
+                  <ClockIcon className="h-3.5 w-3.5" />
+                ) : (
+                  <span className={styles.dotNumber}>{i + 1}</span>
+                )}
+                {s.state === "active" && <span className={styles.dotPulse} />}
+              </span>
+
+              {/* Label & caption */}
+              <div className={styles.label}>
+                <p className={`${styles.labelText} ${styles[`labelText_${s.state}`]}`}>
+                  {s.label}
+                </p>
+                {parsed ? (
+                  <p className={styles.caption}>
+                    <span className={styles.captionDate}>{parsed.date}</span>
+                    <span className={styles.captionTime}>{parsed.time}</span>
+                  </p>
+                ) : (
+                  <p className={styles.caption}>{s.caption}</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
