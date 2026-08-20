@@ -351,6 +351,19 @@ function SectionNav({
             </li>
           );
         })}
+
+        {/* Bukan bagian yang diverifikasi, melainkan pintasan ke riwayat
+            perubahan di bawah halaman — sering dibutuhkan saat memutuskan
+            "apa yang sebenarnya berubah sejak terakhir saya periksa". */}
+        <li className="shrink-0 lg:shrink">
+          <a
+            href="#riwayat-perubahan"
+            className="flex items-center gap-2 rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs font-semibold text-zinc-500 transition-all hover:border-jne-navy/40 hover:text-jne-navy"
+          >
+            <span className="flex-1 whitespace-nowrap lg:whitespace-normal">Riwayat Perubahan</span>
+            <span aria-hidden>↓</span>
+          </a>
+        </li>
       </ul>
       <p className="mt-2 hidden text-[10px] leading-relaxed text-zinc-400 lg:block">
         Angka = data yang belum diputuskan. Bagian abu-abu adalah tanggung jawab role lain.

@@ -1,0 +1,219 @@
+"use client";
+
+// Permintaan ubah data dari supplier yang registrasinya sudah disetujui.
+//
+// Semua staf boleh melihat daftarnya supaya tahu ada perubahan yang sedang
+// berjalan, tetapi hanya Procurement yang boleh memutuskan — server memeriksa
+// ulang hal yang sama, jadi menyembunyikan tombolnya di sini murni soal
+// kejelasan, bukan pengamanan.
+//
+// Permintaan sudah memuat isi barunya sejak diajukan, jadi keputusannya diambil
+// di atas isi yang sebenarnya — bukan sekadar daftar nama data. Menyetujui
+// langsung menerapkan perubahan itu, lalu mengembalikan registrasi ke antrean
+// verifikasi tim pemilik datanya: ubah rekening diperiksa Finance, ubah NPWP
+// diperiksa Tax.
+
+import { useCallback, useEffect, useState } from "react";
+import { EDIT_REQUEST_CLASS, EDIT_REQUEST_LABEL, EditRequest } from "@/lib/types";
+import { adminJson, isSessionExpired } from "@/lib/adminAuth";
+import ConfirmDialog from "@/components/ConfirmDialog";
+
+interface ListResponse {
+  requests: EditRequest[];
+  can_decide: boolean;
+  decider: string;
+}
+
+export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
+  const [data, setData] = useState<ListResponse | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [confirm, setConfirm] = useState<{ req: EditRequest; action: "approve" | "reject" } | null>(null);
+
+  const load = useCallback(() => {
+    adminJson<ListResponse>("/api/edit-requests?status=pending")
+      .then((d) => {
+        setData(d);
+        setError("");
+      })
+      .catch((e: Error) => {
+        if (isSessionExpired(e)) return onSessionExpired();
+        setError(e.message);
+      });
+  }, [onSessionExpired]);
+
+  useEffect(load, [load]);
+
+  const decide = async (req: EditRequest, action: "approve" | "reject") => {
+    setConfirm(null);
+    setBusyId(req.id);
+    setError("");
+    try {
+      const res = await adminJson<{ message?: string }>(`/api/edit-requests/${req.id}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, note: notes[req.id] ?? "" }),
+      });
+      setNotice(res.message ?? "Keputusan tersimpan.");
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menyimpan keputusan");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const requests = data?.requests ?? [];
+  if (requests.length === 0 && !error) return null;
+
+  return (
+    <section className="mb-5 overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-sm">
+      <header className="flex flex-wrap items-center gap-2 border-b border-jne-border bg-sky-50/60 px-5 py-3">
+        <h2 className="text-sm font-bold text-jne-navy">Permintaan Ubah Data</h2>
+        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800">
+          {requests.length} menunggu
+        </span>
+        {data && !data.can_decide && (
+          <span className="ml-auto text-[11px] text-zinc-500">
+            Hanya {data.decider} yang bisa memutuskan
+          </span>
+        )}
+      </header>
+
+      {notice && (
+        <p className="border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-jne-red">{error}</p>
+      )}
+
+      <ul className="divide-y divide-jne-border/60">
+        {requests.map((req) => (
+          <li key={req.id} className="px-5 py-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-jne-navy">{req.vendor_name}</span>
+              <span className="font-mono text-[11px] text-zinc-400">{req.registration_no}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${EDIT_REQUEST_CLASS[req.status]}`}>
+                {EDIT_REQUEST_LABEL[req.status]}
+              </span>
+              <span className="ml-auto text-[11px] text-zinc-400">Diajukan {req.created_at}</span>
+            </div>
+
+            <p className="mt-2 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs leading-relaxed text-zinc-700">
+              <span className="font-semibold">Alasan supplier: </span>
+              {req.reason || "—"}
+            </p>
+
+            <div className="mt-2.5">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+                Perubahan yang diusulkan ({req.fields.length})
+              </p>
+
+              {/* Isi lama dan usulan barunya ditampilkan berdampingan.
+                  Procurement memutuskan di atas isi yang sebenarnya, bukan
+                  sekadar daftar nama data. */}
+              <ul className="mt-1.5 divide-y divide-jne-border/40 overflow-hidden rounded-lg border border-jne-border">
+                {req.fields.map((f) => (
+                  <li
+                    key={f.field_key}
+                    className={`px-3 py-2 ${f.requested ? "bg-sky-50/50" : "bg-amber-50/50"}`}
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
+                      {!f.requested && (
+                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                          ikut terkait
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
+                        {f.old_value || "(kosong)"}
+                      </span>
+                      <span className="text-zinc-300">→</span>
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                        {f.new_file_name ? `berkas baru: ${f.new_file_name}` : f.new_value || "(kosong)"}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {req.required_docs && req.required_docs.length > 0 && (
+                <p className="mt-2 text-[11px] leading-relaxed text-amber-900">
+                  Perubahan ini menyentuh data sensitif — pastikan berkas pendukungnya ikut
+                  dilampirkan: <strong>{req.required_docs.join(", ")}</strong>.
+                </p>
+              )}
+            </div>
+
+            {data?.can_decide && (
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+                <label className="min-w-0 flex-1">
+                  <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
+                    Catatan (wajib bila menolak)
+                  </span>
+                  <input
+                    className="w-full rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
+                    value={notes[req.id] ?? ""}
+                    onChange={(e) => setNotes((s) => ({ ...s, [req.id]: e.target.value }))}
+                    placeholder="mis. Lampirkan surat keterangan pindah dulu"
+                  />
+                </label>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    onClick={() => setConfirm({ req, action: "reject" })}
+                    disabled={busyId === req.id}
+                    className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Tolak
+                  </button>
+                  <button
+                    onClick={() => setConfirm({ req, action: "approve" })}
+                    disabled={busyId === req.id}
+                    className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
+                  >
+                    {busyId === req.id ? "Menyimpan…" : "Setujui & Terapkan"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        tone={confirm?.action === "reject" ? "danger" : "primary"}
+        title={confirm?.action === "approve" ? "Setujui permintaan ini?" : "Tolak permintaan ini?"}
+        description={
+          confirm?.action === "approve" ? (
+            <>
+              <strong>{confirm?.req.fields.length} data</strong> milik {confirm?.req.vendor_name} akan
+              langsung diperbarui dengan isi usulan di atas. Registrasinya kembali menunggu verifikasi,
+              dan hanya bagian yang berubah yang perlu diperiksa — oleh tim pemilik data tersebut.
+            </>
+          ) : (
+            <>
+              {confirm?.req.vendor_name} akan menerima email berisi catatan Anda dan boleh mengajukan
+              permintaan baru kapan saja.
+            </>
+          )
+        }
+        highlight={
+          confirm?.action === "approve"
+            ? "Perubahan berlaku begitu Anda menyetujui. Tim pemilik data akan menerima email untuk meninjaunya."
+            : undefined
+        }
+        confirmLabel={confirm?.action === "approve" ? "Setujui & Terapkan" : "Tolak Permintaan"}
+        cancelLabel="Batal"
+        busy={busyId !== null}
+        onConfirm={() => confirm && decide(confirm.req, confirm.action)}
+        onCancel={() => setConfirm(null)}
+      />
+    </section>
+  );
+}

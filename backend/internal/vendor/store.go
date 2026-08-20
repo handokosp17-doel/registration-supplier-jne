@@ -17,7 +17,7 @@ import (
 
 const selectVendors = `
 SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_category,
-       v.address_type, v.address, v.province, v.city, v.postal_code,
+       v.address_type, v.address, v.province, v.city, v.district, v.village, v.postal_code,
        v.contact_name, v.contact_type, v.email, v.phone, v.mobile, v.fax, v.primary_contact,
        v.npwp_name, v.npwp_address, v.npwp_nitku, v.pkp_status,
        v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency,
@@ -209,7 +209,7 @@ func scanVendor(scan scanner) (model.Vendor, error) {
 	var v model.Vendor
 	err := scan(
 		&v.ID, &v.RegistrationNo, &v.VendorName, &v.RecordType, &v.VendorTaxCategory,
-		&v.AddressType, &v.Address, &v.Province, &v.City, &v.PostalCode,
+		&v.AddressType, &v.Address, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
 		&v.ContactName, &v.ContactType, &v.Email, &v.Phone, &v.Mobile, &v.Fax, &v.PrimaryContact,
 		&v.NpwpName, &v.NpwpAddress, &v.NpwpNitku, &v.PkpStatus,
 		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency,

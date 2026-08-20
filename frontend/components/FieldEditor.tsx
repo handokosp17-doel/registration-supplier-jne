@@ -1,0 +1,315 @@
+"use client";
+
+// Kontrol isian untuk form perbaikan supplier.
+//
+// Aturannya diambil dari server (/api/reference/field-rules) — sumber yang sama
+// dengan yang dipakai form registrasi. Jadi kolom yang saat mendaftar berupa
+// dropdown tetap dropdown saat diperbaiki, kolom angka tetap menolak huruf, dan
+// batas panjangnya sama persis. Sebelumnya form perbaikan hanya menyediakan
+// kotak teks polos, sehingga "Status PKP" bisa terisi tulisan bebas.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import SearchableSelect from "@/components/SearchableSelect";
+import { BANKS } from "@/lib/banks";
+import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
+import { FieldBlock, FieldRule } from "@/lib/types";
+
+export const fixInputCls =
+  "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
+
+interface RulesResponse {
+  rules: Record<string, FieldRule>;
+  blocks: FieldBlock[];
+}
+
+/**
+ * Memuat aturan field sekali per halaman.
+ *
+ * Kegagalan tidak membuat halaman ikut gagal: kalau aturannya tidak terambil,
+ * field jatuh ke kotak teks biasa dan server tetap menolak nilai yang salah.
+ */
+export function useFieldRules() {
+  const [data, setData] = useState<RulesResponse | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/reference/field-rules")
+      .then((r) => r.json())
+      .then((d: RulesResponse) => {
+        if (alive) setData(d);
+      })
+      .catch(() => {
+        /* jatuh ke kotak teks biasa */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const ruleFor = useCallback(
+    (fixKey: string): FieldRule | undefined => {
+      if (!data?.rules) return undefined;
+      const parts = fixKey.split(".");
+      if (parts.length === 2 && parts[0] === "vendor") return data.rules[fixKey];
+      if (parts.length === 3) return data.rules[`${parts[0]}.${parts[2]}`];
+      return undefined;
+    },
+    [data]
+  );
+
+  const blockOf = useCallback(
+    (fieldKey: string): FieldBlock | undefined =>
+      data?.blocks?.find((b) => b.fields.includes(fieldKey)),
+    [data]
+  );
+
+  return { rules: data?.rules, blocks: data?.blocks ?? [], ruleFor, blockOf };
+}
+
+/** Validasi ringan di sisi klien; server tetap memeriksa ulang. */
+export function validateValue(rule: FieldRule | undefined, raw: string): string | null {
+  const v = raw.trim();
+  if (!rule) return null;
+  if (!v) return rule.required ? `${rule.label} wajib diisi` : null;
+  if (rule.max_len && v.length > rule.max_len) return `${rule.label} maksimal ${rule.max_len} karakter`;
+  if (rule.min_len && v.length < rule.min_len) return `${rule.label} minimal ${rule.min_len} karakter`;
+  if (rule.input === "digits" && !/^[0-9]+$/.test(v)) return `${rule.label} hanya boleh angka`;
+  if (rule.input === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return "Format email tidak valid";
+  if (rule.options?.length && !rule.options.includes(v)) return `${rule.label} harus dipilih dari daftar`;
+  return null;
+}
+
+/**
+ * Satu kontrol isian sesuai aturannya.
+ *
+ * Field alamat (provinsi/kota/kecamatan/kelurahan) tidak ditangani di sini —
+ * keempatnya bertingkat, jadi dirender bersama oleh AddressEditor.
+ */
+export function FieldEditor({
+  rule,
+  value,
+  onChange,
+  autoFocus,
+}: {
+  rule?: FieldRule;
+  value: string;
+  onChange: (v: string) => void;
+  autoFocus?: boolean;
+}) {
+  if (rule?.input === "select" && rule.options?.length) {
+    return (
+      <SearchableSelect
+        options={rule.options.map((o) => ({ value: o, label: o }))}
+        selected={value}
+        onSelect={onChange}
+        placeholder={`Pilih ${rule.label}`}
+      />
+    );
+  }
+
+  if (rule?.source === "bank") {
+    return (
+      <SearchableSelect
+        options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
+        selected={value}
+        onSelect={onChange}
+        placeholder="Pilih Bank"
+      />
+    );
+  }
+
+  if (rule?.input === "textarea") {
+    return (
+      <textarea
+        autoFocus={autoFocus}
+        className={`${fixInputCls} min-h-20`}
+        maxLength={rule.max_len}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+
+  const digits = rule?.input === "digits";
+  return (
+    <input
+      autoFocus={autoFocus}
+      className={fixInputCls}
+      type={rule?.input === "email" ? "email" : "text"}
+      inputMode={digits ? "numeric" : undefined}
+      maxLength={rule?.max_len}
+      value={value}
+      placeholder={rule ? "" : "Isi data yang benar"}
+      onChange={(e) => {
+        const raw = e.target.value;
+        onChange(digits ? raw.replace(/[^0-9]/g, "").slice(0, rule?.max_len ?? 30) : raw);
+      }}
+    />
+  );
+}
+
+// ================= Alamat =================
+
+const ADDRESS_KEYS = ["vendor.province", "vendor.city", "vendor.district", "vendor.village"];
+
+export function isAddressKey(fixKey: string) {
+  return ADDRESS_KEYS.includes(fixKey);
+}
+
+/**
+ * Editor wilayah bertingkat: Provinsi → Kota/Kabupaten → Kecamatan → Kelurahan.
+ *
+ * Nilai yang tersimpan berupa nama, bukan kode, jadi saat dibuka komponen ini
+ * menelusuri balik kodenya supaya daftar di bawahnya bisa dimuat. Bila nama
+ * lama tidak ditemukan (mis. wilayah yang berganti nama), dropdown di bawahnya
+ * dibiarkan kosong dan supplier memilih ulang dari atas.
+ */
+export function AddressEditor({
+  values,
+  onChange,
+}: {
+  /** Nilai saat ini per key, mis. { "vendor.province": "Jawa Barat" } */
+  values: Record<string, string>;
+  onChange: (key: string, value: string) => void;
+}) {
+  const province = values["vendor.province"] ?? "";
+  const city = values["vendor.city"] ?? "";
+  const district = values["vendor.district"] ?? "";
+  const village = values["vendor.village"] ?? "";
+
+  const provinceCode = useMemo(
+    () => PROVINCES.find((p) => p.name === province)?.code ?? "",
+    [province]
+  );
+  const cities = useMemo(() => (provinceCode ? getRegencies(provinceCode) : []), [provinceCode]);
+  const cityCode = useMemo(() => cities.find((c) => c.name === city)?.code ?? "", [cities, city]);
+
+  const [districts, setDistricts] = useState<Wilayah[]>([]);
+  const [villages, setVillages] = useState<Wilayah[]>([]);
+  const [loadingD, setLoadingD] = useState(false);
+  const [loadingV, setLoadingV] = useState(false);
+
+  // Kecamatan dimuat setiap kota berubah — termasuk saat halaman baru dibuka.
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      if (!cityCode) {
+        if (alive) setDistricts([]);
+        return;
+      }
+      setLoadingD(true);
+      try {
+        const d = await fetchDistricts(cityCode);
+        if (alive) setDistricts(d);
+      } catch {
+        if (alive) setDistricts([]);
+      } finally {
+        if (alive) setLoadingD(false);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [cityCode]);
+
+  const districtCode = useMemo(
+    () => districts.find((d) => d.name === district)?.code ?? "",
+    [districts, district]
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      if (!districtCode) {
+        if (alive) setVillages([]);
+        return;
+      }
+      setLoadingV(true);
+      try {
+        const v = await fetchVillages(districtCode);
+        if (alive) setVillages(v);
+      } catch {
+        if (alive) setVillages([]);
+      } finally {
+        if (alive) setLoadingV(false);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [districtCode]);
+
+  // Mengganti tingkat atas mengosongkan tingkat di bawahnya, supaya tidak
+  // tersisa kecamatan dari kota yang lama.
+  const pickProvince = (code: string) => {
+    onChange("vendor.province", PROVINCES.find((p) => p.code === code)?.name ?? "");
+    onChange("vendor.city", "");
+    onChange("vendor.district", "");
+    onChange("vendor.village", "");
+  };
+  const pickCity = (code: string) => {
+    onChange("vendor.city", cities.find((c) => c.code === code)?.name ?? "");
+    onChange("vendor.district", "");
+    onChange("vendor.village", "");
+  };
+  const pickDistrict = (code: string) => {
+    onChange("vendor.district", districts.find((d) => d.code === code)?.name ?? "");
+    onChange("vendor.village", "");
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Labeled label="Provinsi">
+        <SearchableSelect
+          options={PROVINCES.map((p) => ({ value: p.code, label: p.name }))}
+          selected={provinceCode}
+          displayLabel={province}
+          onSelect={pickProvince}
+          placeholder="Pilih Provinsi"
+        />
+      </Labeled>
+      <Labeled label="Kota/Kabupaten">
+        <SearchableSelect
+          options={cities.map((c) => ({ value: c.code, label: c.name }))}
+          selected={cityCode}
+          displayLabel={city}
+          onSelect={pickCity}
+          placeholder={provinceCode ? "Pilih Kota/Kabupaten" : "Pilih provinsi dulu"}
+          disabled={!provinceCode}
+        />
+      </Labeled>
+      <Labeled label="Kecamatan">
+        <SearchableSelect
+          options={districts.map((d) => ({ value: d.code, label: d.name }))}
+          selected={districtCode}
+          displayLabel={district}
+          onSelect={pickDistrict}
+          placeholder={cityCode ? "Pilih Kecamatan" : "Pilih kota dulu"}
+          disabled={!cityCode}
+          loading={loadingD}
+        />
+      </Labeled>
+      <Labeled label="Kelurahan/Desa">
+        <SearchableSelect
+          options={villages.map((v) => ({ value: v.name, label: v.name }))}
+          selected={village}
+          onSelect={(v) => onChange("vendor.village", v)}
+          placeholder={districtCode ? "Pilih Kelurahan/Desa" : "Pilih kecamatan dulu"}
+          disabled={!districtCode}
+          loading={loadingV}
+        />
+      </Labeled>
+    </div>
+  );
+}
+
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{label}</span>
+      {children}
+    </label>
+  );
+}

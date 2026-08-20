@@ -318,6 +318,20 @@ func Submit(c *gin.Context) {
 		httpx.Internal(c, "review.Submit/finalize", err)
 		return
 	}
+
+	// Field yang ditolak dibuka untuk supplier, lengkap dengan anggota bloknya.
+	// Daftar ini yang menentukan kolom mana yang bisa diisi di portal supplier —
+	// dan bertahan sampai registrasi dikirim ulang, jadi supplier boleh menyimpan
+	// perbaikannya berkali-kali tanpa kolomnya menghilang.
+	if finalStatus == workflow.StatusRejected {
+		opened, err := vendor.Unlock(tx, id, rejectedKeys(allFields, decisions), vendor.UnlockRejected, nil)
+		if err != nil {
+			httpx.Internal(c, "review.Submit/unlock", err)
+			return
+		}
+		log.Printf("verifikasi: vendor=%d %d field dibuka untuk diperbaiki supplier", id, len(opened))
+	}
+
 	if err := tx.Commit(); err != nil {
 		httpx.Internal(c, "review.Submit/commit", err)
 		return
@@ -325,6 +339,16 @@ func Submit(c *gin.Context) {
 
 	log.Printf("verifikasi selesai: vendor=%d oleh=%s → status=%s (%d penolakan)",
 		id, reviewer, finalStatus, len(allRejections))
+
+	// Masuk riwayat supaya supplier bisa menelusuri kapan datanya dikembalikan
+	// dan berapa banyak yang harus diperbaiki, bukan hanya melihat status akhir.
+	if finalStatus == workflow.StatusApproved {
+		vendor.LogEvent(database.DB, id, v.Revision, "Registrasi disetujui",
+			"Seluruh bagian sudah diverifikasi.", reviewer)
+	} else {
+		vendor.LogEvent(database.DB, id, v.Revision, "Dikembalikan untuk diperbaiki",
+			fmt.Sprintf("%d data perlu diperbaiki supplier.", len(allRejections)), reviewer)
+	}
 
 	notify(v, finalStatus, allRejections)
 
@@ -398,6 +422,19 @@ func validateDecisions(decisions []model.ReviewDecisionInput, myFields []model.F
 		}
 	}
 	return nil
+}
+
+// rejectedKeys mengumpulkan key field yang ditolak, untuk dibuka kembali bagi
+// supplier. Berbeda dari summarize yang mengembalikan label untuk isi email,
+// di sini yang dibutuhkan adalah key-nya.
+func rejectedKeys(fields []model.FieldRef, decisions map[string]decision) []string {
+	out := []string{}
+	for _, f := range model.DecidableFields(fields) {
+		if d, ok := decisions[f.Key]; ok && d.Status == workflow.DecisionRejected {
+			out = append(out, f.Key)
+		}
+	}
+	return out
 }
 
 // summarize memisahkan field yang belum diputuskan dari yang ditolak.

@@ -15,6 +15,7 @@ import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth"
 import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
+import ChangeHistory from "@/components/ChangeHistory";
 
 export default function VendorDetailPage() {
   const router = useRouter();
@@ -24,6 +25,8 @@ export default function VendorDetailPage() {
   const [data, setData] = useState<ReviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Dinaikkan tiap pemuatan ulang agar riwayat ikut menyegarkan diri.
+  const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -32,6 +35,7 @@ export default function VendorDetailPage() {
       .then((d) => {
         setData(d);
         setError("");
+        setReloadKey((k) => k + 1);
       })
       .catch((e: Error) => {
         if (isSessionExpired(e)) {
@@ -126,6 +130,18 @@ export default function VendorDetailPage() {
         </div>
 
         <ReviewPanel data={data} onDecided={load} />
+
+        {/* Riwayat perubahan diletakkan setelah panel verifikasi, dan dituju
+            lewat entri terakhir pada navigasi bagian. Isinya konteks, bukan
+            pekerjaan — jadi tidak boleh mendahului data yang harus dicentang. */}
+        <div className="mt-5">
+          <ChangeHistory
+            id="riwayat-perubahan"
+            url={`/api/vendors/${id}/history`}
+            fetcher={adminJson}
+            reloadKey={reloadKey}
+          />
+        </div>
       </main>
 
 

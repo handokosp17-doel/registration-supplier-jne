@@ -48,14 +48,26 @@ func UploadDocument(c *gin.Context) {
 	}
 
 	// Dokumen hanya boleh berubah selama registrasi belum dikunci untuk review.
+	//
+	// Pengecualiannya: registrasi yang sudah disetujui tetapi punya field terbuka
+	// karena permintaan ubah data yang disetujui Procurement. Perubahan NPWP dan
+	// rekening justru mewajibkan dokumen barunya diunggah, jadi jalur ini harus
+	// terbuka — lihat requireSupportingDocuments di registration.go.
 	status, err := StatusOf(vendorID)
 	if err != nil {
 		httpx.NotFound(c, "Registrasi tidak ditemukan")
 		return
 	}
 	if !workflow.EditableByVendor(status) {
-		httpx.Conflict(c, "Dokumen tidak bisa diubah saat registrasi berstatus "+status)
-		return
+		unlocked, err := UnlockedKeys(vendorID)
+		if err != nil {
+			httpx.Internal(c, "vendor.UploadDocument/unlocked", err)
+			return
+		}
+		if len(unlocked) == 0 {
+			httpx.Conflict(c, "Dokumen tidak bisa diubah saat registrasi berstatus "+status)
+			return
+		}
 	}
 
 	docType := strings.TrimSpace(c.PostForm("doc_type"))
@@ -100,7 +112,19 @@ func UploadDocument(c *gin.Context) {
 		return
 	}
 
-	if !removeReplacedDocument(c, vendorID) {
+	// Mengganti berkas dokumen yang sudah ada TIDAK membuat baris baru.
+	//
+	// Cara lama menghapus baris lalu menyisipkan yang baru, sehingga nomor
+	// dokumen, masa berlaku, dan keterikatannya pada objek pajak ikut hilang
+	// bila form penggantinya tidak mengirim ulang ketiganya — dan form
+	// penggantian memang hanya mengirim berkas. Sekarang barisnya diperbarui,
+	// jadi apa pun yang tidak dikirim tetap seperti semula.
+	if replaced, ok := replaceExistingDocument(c, vendorID, file.Filename, storedName); ok {
+		if replaced > 0 {
+			httpx.Created(c, gin.H{"id": replaced, "stored_name": storedName, "replaced": true})
+			return
+		}
+	} else {
 		return
 	}
 
@@ -140,38 +164,65 @@ func resolveMappingID(c *gin.Context, vendorID int) (any, bool) {
 	return mappingID, true
 }
 
-// removeReplacedDocument menghapus dokumen lama saat supplier menggantinya,
-// supaya reviewer tidak melihat dua versi dokumen yang sama.
-func removeReplacedDocument(c *gin.Context, vendorID int) bool {
+// replaceExistingDocument memperbarui berkas satu dokumen yang sudah ada.
+//
+// Mengembalikan id dokumen yang diganti, atau 0 bila permintaannya memang
+// unggahan baru. ok=false berarti responsnya sudah ditulis dan pemanggil cukup
+// return.
+//
+// Nomor dokumen, masa berlaku, dan mapping_id sengaja tidak disentuh: form
+// penggantian hanya mengirim berkas, dan menimpanya dengan nilai kosong akan
+// menghapus data yang masih benar.
+func replaceExistingDocument(c *gin.Context, vendorID int, fileName, storedName string) (int, bool) {
 	raw := c.PostForm("replace_document_id")
 	if raw == "" {
-		return true
+		return 0, true
 	}
 
 	documentID, err := strconv.Atoi(raw)
 	if err != nil {
 		httpx.BadRequest(c, "Dokumen yang diganti tidak valid")
-		return false
+		return 0, false
 	}
 
-	var oldStoredName string
+	var oldStored, oldFile, docType string
 	if err := database.DB.QueryRow(
-		`DELETE FROM vendor_documents WHERE id=$1 AND vendor_id=$2 RETURNING stored_name`,
-		documentID, vendorID).Scan(&oldStoredName); err != nil {
+		`SELECT stored_name, file_name, doc_type FROM vendor_documents
+		 WHERE id = $1 AND vendor_id = $2`,
+		documentID, vendorID).Scan(&oldStored, &oldFile, &docType); err != nil {
 		httpx.BadRequest(c, "Dokumen yang diganti tidak ditemukan")
-		return false
-	}
-	if oldStoredName != "" {
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStoredName))
+		return 0, false
 	}
 
-	// Dokumen pengganti mendapat id baru, jadi keputusan atas dokumen lama
-	// dibuang agar tidak menggantung tanpa field pemilik.
+	if _, err := database.DB.Exec(
+		`UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
+		 WHERE id = $3 AND vendor_id = $4`,
+		fileName, storedName, documentID, vendorID); err != nil {
+		httpx.Internal(c, "vendor.UploadDocument/replace", err)
+		return 0, false
+	}
+
+	key := fmt.Sprintf("document.%d", documentID)
+
+	// Keputusan lama tidak lagi mewakili berkas barunya.
 	if err := invalidateDocumentReview(vendorID, documentID); err != nil {
 		httpx.Internal(c, "vendor.UploadDocument/invalidate", err)
-		return false
+		return 0, false
 	}
-	return true
+	// Mengunggah berkas pengganti adalah cara supplier "meninjau" dokumen.
+	if err := MarkTouched(database.DB, vendorID, key); err != nil {
+		httpx.Internal(c, "vendor.UploadDocument/touch", err)
+		return 0, false
+	}
+
+	var revision int
+	_ = database.DB.QueryRow(`SELECT revision FROM vendors WHERE id = $1`, vendorID).Scan(&revision)
+	LogFieldChange(database.DB, vendorID, revision, key, docType, oldFile, fileName, ActorSupplier)
+
+	if oldStored != "" && oldStored != storedName {
+		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStored))
+	}
+	return documentID, true
 }
 
 // GET /api/vendor/files/:name — supplier membuka dokumennya sendiri.

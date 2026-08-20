@@ -24,7 +24,8 @@ import (
 // Kolom master ERP (vendor_code, payment_terms, dst.) sengaja tidak ada di sini.
 var vendorEditableColumns = map[string]bool{
 	"vendor_name": true, "record_type": true, "address_type": true, "address": true,
-	"province": true, "city": true, "postal_code": true, "email": true, "fax": true,
+	"province": true, "city": true, "district": true, "village": true,
+	"postal_code": true, "email": true, "fax": true,
 	"npwp_name": true, "npwp_address": true, "npwp_nitku": true, "pkp_status": true,
 	"payment_method": true, "bank_group": true, "bank_name": true,
 	"bank_account_name": true, "bank_account_number": true, "bank_currency": true,
@@ -41,18 +42,37 @@ var contactEditableColumns = map[string]bool{
 // persetujuan lama tidak lagi mewakili isi yang baru. Field yang tidak disentuh
 // tetap memegang persetujuannya, sehingga reviewer hanya perlu memeriksa yang
 // benar-benar berubah.
-func applyFieldFix(tx *sql.Tx, vendorID int, key, value string) error {
+func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string) error {
+	// Aturan pengisian dipakai bersama form registrasi, jadi nilai yang lolos di
+	// sini pasti juga lolos kalau diketik saat mendaftar (lihat rules.go).
+	if err := ValidateFieldValue(key, value); err != nil {
+		return err
+	}
+	value = strings.TrimSpace(value)
+
 	parts := strings.Split(key, ".")
+
+	// Nilai lama dibaca lebih dulu supaya bisa masuk riwayat. Bila terjadi
+	// kegagalan baca, riwayatnya kehilangan "isi sebelumnya" — tidak ideal, tapi
+	// jauh lebih baik daripada menggagalkan perbaikan datanya.
+	var before string
 
 	var err error
 	switch {
 	case len(parts) == 2 && parts[0] == "vendor":
+		before = currentFieldValue(tx, "vendors", parts[1], "id", vendorID, vendorID)
 		err = fixVendorColumn(tx, vendorID, parts[1], value)
 
 	case len(parts) == 3 && parts[0] == "contact":
+		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
+			before = currentFieldValue(tx, "vendor_contacts", parts[2], "id", id, vendorID)
+		}
 		err = fixContactColumn(tx, vendorID, parts[1], parts[2], value)
 
 	case len(parts) == 3 && parts[0] == "mapping" && parts[2] == "kode_boq":
+		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
+			before = currentFieldValue(tx, "vendor_tax_mappings", "kode_boq", "id", id, vendorID)
+		}
 		err = fixMappingBoq(tx, vendorID, parts[1], value)
 
 	default:
@@ -62,8 +82,18 @@ func applyFieldFix(tx *sql.Tx, vendorID int, key, value string) error {
 		return err
 	}
 
-	if err := invalidateFieldReview(tx, vendorID, reviewKeyOf(key)); err != nil {
+	// Hanya nilai yang benar-benar berubah yang masuk riwayat — menekan
+	// "sudah sesuai" tidak menghasilkan baris apa pun.
+	LogFieldChange(tx, vendorID, revision, key, label, before, value, ActorSupplier)
+
+	reviewKey := reviewKeyOf(key)
+	if err := invalidateFieldReview(tx, vendorID, reviewKey); err != nil {
 		return errors.New("Gagal memperbarui status verifikasi data ini")
+	}
+	// Field ini dihitung sudah ditinjau supplier. Penandanya bertahan sampai
+	// registrasi dikirim, jadi menyimpan berkali-kali tidak mengunci apa pun.
+	if err := MarkTouched(tx, vendorID, reviewKey); err != nil {
+		return errors.New("Gagal mencatat peninjauan data ini")
 	}
 	return nil
 }

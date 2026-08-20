@@ -1,0 +1,951 @@
+package vendor
+
+// Permintaan ubah data untuk registrasi yang sudah disetujui.
+//
+// Alurnya satu langkah:
+//
+//	supplier memilih data DAN langsung mengisi nilai barunya
+//	         ↓
+//	Procurement menyetujui  →  nilainya diterapkan saat itu juga
+//	         ↓                 registrasi masuk antrean verifikasi
+//	tim pemilik data memverifikasi bagiannya
+//
+// Sebelumnya alurnya dua langkah: disetujui dulu, baru supplier boleh mengetik.
+// Akibatnya Procurement memutuskan tanpa tahu isi perubahannya, dan supplier
+// menunggu satu putaran hanya untuk bisa mulai mengisi. Sekarang usulannya ikut
+// dikirim sejak awal, jadi keputusannya diambil di atas isi yang sebenarnya.
+//
+// Nilai usulan disimpan terpisah di vendor_edit_request_fields dan tidak
+// menyentuh data asli sampai disetujui — data yang berlaku tetap utuh selama
+// permintaannya masih dipertimbangkan.
+//
+// Hanya Procurement yang memutuskan. Verifikasi hasilnya tetap mengikuti
+// pembagian scope biasa: ubah rekening diperiksa Finance, ubah NPWP oleh Tax.
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"backend/internal/auth"
+	"backend/internal/config"
+	"backend/internal/database"
+	"backend/internal/httpx"
+	"backend/internal/mailer"
+	"backend/internal/model"
+	"backend/internal/workflow"
+)
+
+// maxRequestFields membatasi satu permintaan supaya tidak berubah menjadi
+// "ubah semuanya". Perubahan sebesar itu lebih tepat ditangani sebagai
+// registrasi baru.
+const maxRequestFields = 12
+
+// RoleProcurement adalah satu-satunya role yang boleh memutuskan permintaan
+// ubah data, apa pun data yang diminta.
+const RoleProcurement = "procurement"
+
+// CanDecideEditRequest menjawab apakah sebuah akun boleh memutuskan permintaan.
+//
+// Admin penyelia ikut berhak karena ia memang mewakili seluruh role bila salah
+// satu verifikator berhalangan (lihat workflow.ActingRolesOf).
+func CanDecideEditRequest(role string) bool {
+	for _, r := range workflow.ActingRolesOf(role) {
+		if r == RoleProcurement {
+			return true
+		}
+	}
+	return false
+}
+
+// ================= Query =================
+
+const selectEditRequests = `
+SELECT r.id, r.vendor_id, v.vendor_name, v.registration_no, r.reason, r.status,
+       r.decided_by, r.decision_note,
+       to_char(r.decided_at, 'YYYY-MM-DD HH24:MI'),
+       to_char(r.created_at, 'YYYY-MM-DD HH24:MI')
+FROM vendor_edit_requests r
+JOIN vendors v ON v.id = r.vendor_id`
+
+func scanEditRequests(rows *sql.Rows) ([]model.EditRequest, error) {
+	defer rows.Close()
+
+	out := []model.EditRequest{}
+	ids := []int{}
+	for rows.Next() {
+		var r model.EditRequest
+		var decidedAt sql.NullString
+		if err := rows.Scan(&r.ID, &r.VendorID, &r.VendorName, &r.RegistrationNo,
+			&r.Reason, &r.Status, &r.DecidedBy, &r.DecisionNote, &decidedAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.DecidedAt = decidedAt.String
+		r.Fields = []model.EditRequestField{}
+		out = append(out, r)
+		ids = append(ids, r.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	// Field seluruh permintaan diambil sekali, bukan satu query per permintaan.
+	byID := map[int]*model.EditRequest{}
+	for i := range out {
+		byID[out[i].ID] = &out[i]
+	}
+	frows, err := database.DB.Query(`
+		SELECT request_id, field_key, requested, old_value, new_value, new_file_name
+		FROM vendor_edit_request_fields
+		WHERE request_id = ANY($1::int[])
+		ORDER BY requested DESC, field_key`, intArray(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer frows.Close()
+
+	for frows.Next() {
+		var reqID int
+		var f model.EditRequestField
+		if err := frows.Scan(&reqID, &f.FieldKey, &f.Requested,
+			&f.OldValue, &f.NewValue, &f.NewFileName); err != nil {
+			return nil, err
+		}
+		if r, ok := byID[reqID]; ok {
+			r.Fields = append(r.Fields, f)
+		}
+	}
+	if err := frows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range out {
+		labelEditRequest(&out[i])
+	}
+	return out, nil
+}
+
+// intArray membungkus []int menjadi literal array Postgres, supaya tidak perlu
+// menambah dependensi pq.Array hanya untuk satu query.
+func intArray(ids []int) string {
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, strconv.Itoa(id))
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+// labelEditRequest melengkapi label dan daftar dokumen wajib.
+func labelEditRequest(r *model.EditRequest) {
+	v, err := LoadByID(r.VendorID)
+	if err != nil || v == nil {
+		return
+	}
+	keys := make([]string, 0, len(r.Fields))
+	for i := range r.Fields {
+		r.Fields[i].Label = FieldLabel(v, r.Fields[i].FieldKey)
+		keys = append(keys, reviewKeyOfRequest(r.Fields[i].FieldKey))
+	}
+	for _, b := range workflow.RequiredDocsFor(keys) {
+		r.RequiredDocs = append(r.RequiredDocs, b.RequiredDoc)
+	}
+}
+
+// reviewKeyOfRequest menerjemahkan key permintaan menjadi key field review.
+//
+//	vendor.address       → vendor.address
+//	contact.7.phone      → contact.7
+//	mapping.3.kode_boq   → mapping.3
+//	document.9           → document.9
+func reviewKeyOfRequest(key string) string {
+	if strings.HasPrefix(key, "document.") {
+		return key
+	}
+	if rk := reviewKeyOf(key); rk != "" {
+		return rk
+	}
+	return key
+}
+
+// OpenEditRequest mengembalikan permintaan yang masih menunggu keputusan, atau
+// nil bila tidak ada.
+func OpenEditRequest(vendorID int) (*model.EditRequest, error) {
+	rows, err := database.DB.Query(selectEditRequests+`
+		WHERE r.vendor_id = $1 AND r.status = $2`,
+		vendorID, model.EditRequestPending)
+	if err != nil {
+		return nil, err
+	}
+	list, err := scanEditRequests(rows)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// ================= Pengajuan oleh supplier =================
+
+// POST /api/vendor/registrations/:id/edit-requests
+//
+// Dikirim sebagai multipart karena satu permintaan bisa memuat nilai teks dan
+// berkas pengganti sekaligus:
+//
+//	payload            → JSON { "reason": "...", "fields": [{key, new_value}] }
+//	file.<document.9>  → berkas pengganti untuk dokumen tersebut
+func CreateEditRequest(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+
+	var in model.EditRequestInput
+	if raw := c.PostForm("payload"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			httpx.BadRequest(c, "Data tidak valid: "+err.Error())
+			return
+		}
+	} else if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	v := loadOwned(c, id)
+	if v == nil {
+		return
+	}
+	if v.Status != workflow.StatusApproved {
+		httpx.Conflict(c, "Permintaan ubah data hanya untuk registrasi yang sudah disetujui. "+
+			"Registrasi ini masih bisa Anda ubah langsung.")
+		return
+	}
+	if strings.TrimSpace(in.Reason) == "" {
+		httpx.BadRequest(c, "Alasan perubahan wajib diisi — Procurement memakainya untuk menilai permintaan Anda")
+		return
+	}
+
+	open, err := OpenEditRequest(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.CreateEditRequest/open", err)
+		return
+	}
+	if open != nil {
+		httpx.Conflict(c, "Masih ada permintaan ubah data yang menunggu keputusan Procurement. "+
+			"Tunggu keputusannya sebelum mengajukan yang baru.")
+		return
+	}
+
+	proposals, err := collectProposals(c, v, in)
+	if err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+
+	tx, err := database.DB.Begin()
+	if err != nil {
+		httpx.Internal(c, "vendor.CreateEditRequest/begin", err)
+		return
+	}
+	defer tx.Rollback()
+
+	var requestID int
+	if err := tx.QueryRow(`
+		INSERT INTO vendor_edit_requests (vendor_id, requested_by, reason, status)
+		VALUES ($1, $2, $3, $4) RETURNING id`,
+		id, auth.VendorID(c), strings.TrimSpace(in.Reason), model.EditRequestPending,
+	).Scan(&requestID); err != nil {
+		httpx.Internal(c, "vendor.CreateEditRequest/insert", err)
+		return
+	}
+
+	for _, p := range proposals {
+		if _, err := tx.Exec(`
+			INSERT INTO vendor_edit_request_fields
+				(request_id, field_key, requested, old_value, new_value, new_file_name, new_stored_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			requestID, p.Key, p.Requested, p.OldValue, p.NewValue, p.FileName, p.StoredName); err != nil {
+			httpx.Internal(c, "vendor.CreateEditRequest/fields", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Internal(c, "vendor.CreateEditRequest/commit", err)
+		return
+	}
+
+	reason := strings.TrimSpace(in.Reason)
+	summary := proposalSummary(proposals)
+
+	LogEvent(database.DB, id, v.Revision, "Permintaan ubah data diajukan",
+		fmt.Sprintf("%d data diusulkan berubah. Alasan: %s", len(proposals), reason), ActorSupplier)
+
+	// Seluruh tim internal dikabari, bukan hanya Procurement: tim lain perlu
+	// tahu ada perubahan yang mungkin menyentuh bagiannya sebentar lagi.
+	notifyInternal(func(to string) {
+		mailer.EditRequestSubmitted(to, v, summary, reason, workflow.RoleLabel(RoleProcurement))
+	})
+
+	log.Printf("permintaan ubah data: vendor=%d request=%d, %d data diusulkan", id, requestID, len(proposals))
+
+	httpx.OK(c, gin.H{
+		"ok":     true,
+		"id":     requestID,
+		"fields": summary,
+		"message": "Permintaan terkirim beserta isi perubahannya dan menunggu persetujuan Procurement. " +
+			"Anda akan menerima email begitu ada keputusan.",
+	})
+}
+
+// proposal = satu data beserta nilai usulannya, siap disimpan.
+//
+// Key-nya memakai format perbaikan (vendor.address, contact.7.phone,
+// mapping.3.kode_boq, document.9) supaya saat disetujui nilainya bisa langsung
+// diterapkan lewat jalur yang sama dengan alur perbaikan biasa.
+type proposal struct {
+	Key        string
+	Label      string
+	Requested  bool
+	OldValue   string
+	NewValue   string
+	FileName   string // nama asli berkas pengganti (dokumen)
+	StoredName string // nama berkas di direktori unggahan
+}
+
+// collectProposals memvalidasi seluruh data yang diajukan beserta isinya.
+//
+// Anggota blok ikut ditarik dan sama-sama wajib diisi: mengubah kota tanpa
+// menyesuaikan kecamatan dan kode pos akan membuat alamatnya tidak konsisten,
+// dan sekarang ketidakkonsistenan itu harus dicegah sejak pengajuan — tidak ada
+// lagi kesempatan memperbaikinya setelah disetujui.
+func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput) ([]proposal, error) {
+	if len(in.Fields) == 0 {
+		return nil, errors.New("Pilih minimal satu data yang ingin Anda ubah")
+	}
+
+	known := map[string]model.FieldRef{}
+	for _, f := range listFields(v) {
+		known[f.Key] = f
+	}
+
+	// Nilai yang dikirim supplier, dikunci pada key perbaikannya.
+	sent := map[string]string{}
+	askedReview := []string{}
+	seenReview := map[string]bool{}
+
+	for _, f := range in.Fields {
+		key := strings.TrimSpace(f.Key)
+		reviewKey := reviewKeyOfRequest(key)
+
+		ref, ok := known[reviewKey]
+		if !ok {
+			return nil, fmt.Errorf("Data tidak ditemukan pada registrasi ini: %s", key)
+		}
+		if ref.System {
+			return nil, fmt.Errorf("%s dihitung otomatis oleh sistem, jadi tidak bisa diubah", ref.Label)
+		}
+
+		sent[key] = f.NewValue
+		if !seenReview[reviewKey] {
+			seenReview[reviewKey] = true
+			askedReview = append(askedReview, reviewKey)
+		}
+	}
+
+	// Blok hanya memuat kolom vendor.*, yang key perbaikannya sama persis
+	// dengan key review-nya — jadi hasil perluasan bisa dipakai apa adanya.
+	_, added := workflow.ExpandBlocks(askedReview)
+
+	fromBlock := map[string]bool{}
+	for _, k := range added {
+		fromBlock[k] = true
+	}
+
+	for _, key := range added {
+		if _, exists := sent[key]; exists {
+			continue
+		}
+		if _, visible := known[key]; !visible {
+			// Anggota blok yang tidak punya isi pada registrasi ini dilewati —
+			// registrasi lama belum punya kecamatan & kelurahan.
+			continue
+		}
+		sent[key] = "" // wajib diisi; ketiadaan isi ditangkap di bawah
+	}
+
+	// Dokumen pendukungnya ikut ditarik, bukan sekadar disebut di keterangan.
+	//
+	// Mengubah nama pada NPWP tanpa mengganti kartunya menghasilkan data yang
+	// tidak bisa dibuktikan: yang tercatat nama baru, yang terlampir kartu lama.
+	// Jadi begitu blok yang punya dokumen wajib tersentuh, baris dokumennya ikut
+	// masuk permintaan dan berkas penggantinya wajib dilampirkan.
+	for _, b := range workflow.BlocksTouched(askedReview) {
+		if strings.TrimSpace(b.RequiredDoc) == "" {
+			continue
+		}
+		for key, ref := range known {
+			if !strings.HasPrefix(key, "document.") || ref.Label != b.RequiredDoc {
+				continue
+			}
+			if _, exists := sent[key]; exists {
+				continue
+			}
+			sent[key] = ""
+			fromBlock[key] = true
+		}
+	}
+
+	keys := make([]string, 0, len(sent))
+	for k := range sent {
+		keys = append(keys, k)
+	}
+	sortStrings(keys)
+
+	out := make([]proposal, 0, len(keys))
+	for _, key := range keys {
+		if len(out) >= maxRequestFields {
+			return nil, fmt.Errorf(
+				"Maksimal %d data per permintaan. Untuk perubahan yang lebih besar, hubungi tim Procurement langsung",
+				maxRequestFields)
+		}
+
+		p := proposal{
+			Key:       key,
+			Label:     FieldLabel(v, key),
+			Requested: !fromBlock[key],
+			OldValue:  currentValueOf(v, key),
+		}
+
+
+		if strings.HasPrefix(key, "document.") {
+			file, stored, err := saveProposedFile(c, v.ID, key, p.Label)
+			if err != nil {
+				return nil, err
+			}
+			p.FileName, p.StoredName, p.NewValue = file, stored, file
+		} else {
+			value := strings.TrimSpace(sent[key])
+
+			// Anggota blok yang ternyata tidak berubah cukup dilewati.
+			// Blok memaksa supplier MELIHAT data terkait, bukan memaksanya
+			// berbeda — pindah kota di provinsi yang sama tetap sah.
+			if !p.Requested && (value == "" || value == p.OldValue) {
+				continue
+			}
+			if value == "" {
+				return nil, fmt.Errorf("Isi baru untuk %s belum diisi", p.Label)
+			}
+			if err := ValidateFieldValue(key, value); err != nil {
+				return nil, err
+			}
+			if value == p.OldValue {
+				return nil, fmt.Errorf("%s masih sama dengan isi yang sekarang — tidak ada yang perlu diubah", p.Label)
+			}
+			p.NewValue = value
+		}
+
+		out = append(out, p)
+	}
+
+	if len(out) == 0 {
+		return nil, errors.New("Tidak ada data yang bisa diubah dari pilihan Anda")
+	}
+	return out, nil
+}
+
+// sortStrings mengurutkan tanpa menarik package sort hanya untuk satu tempat.
+func sortStrings(s []string) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j] < s[j-1]; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+// currentValueOf membaca isi yang berlaku untuk sebuah key perbaikan.
+func currentValueOf(v *model.Vendor, key string) string {
+	p := strings.Split(key, ".")
+
+	switch {
+	case len(p) == 2 && (p[0] == "vendor" || p[0] == "document"):
+		for _, f := range listFields(v) {
+			if f.Key == key {
+				return f.Value
+			}
+		}
+
+	case len(p) == 3 && p[0] == "contact":
+		id, err := strconv.Atoi(p[1])
+		if err != nil {
+			return ""
+		}
+		for _, ct := range v.Contacts {
+			if ct.ID != id {
+				continue
+			}
+			switch p[2] {
+			case "name":
+				return ct.Name
+			case "contact_type":
+				return ct.ContactType
+			case "phone":
+				return ct.Phone
+			case "phone2":
+				return ct.Phone2
+			case "email":
+				return ct.Email
+			}
+		}
+
+	case len(p) == 3 && p[0] == "mapping":
+		id, err := strconv.Atoi(p[1])
+		if err != nil {
+			return ""
+		}
+		for _, m := range v.Mappings {
+			if m.ID == id {
+				return m.KodeBoq
+			}
+		}
+	}
+	return ""
+}
+
+// saveProposedFile menyimpan berkas pengganti sebuah dokumen.
+//
+// Berkasnya sudah masuk direktori unggahan sejak diajukan, tetapi belum
+// menggantikan apa pun. Kalau permintaannya ditolak, berkas ini dihapus.
+func saveProposedFile(c *gin.Context, vendorID int, key, label string) (fileName, storedName string, err error) {
+	file, ferr := c.FormFile("file." + key)
+	if ferr != nil {
+		return "", "", fmt.Errorf(
+			"Berkas %s terbaru wajib dilampirkan — perubahan ini tidak bisa dibuktikan dengan berkas lama",
+			label)
+	}
+	if file.Size > maxDocumentSize {
+		return "", "", fmt.Errorf("Ukuran berkas %s melebihi 10 MB", file.Filename)
+	}
+	if !allowedExtensions[strings.ToLower(filepath.Ext(file.Filename))] {
+		return "", "", fmt.Errorf("Tipe berkas %s tidak diizinkan (hanya PDF, DOC, DOCX, JPG, PNG)", file.Filename)
+	}
+
+	stored := fmt.Sprintf("usul_%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
+	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, stored)); err != nil {
+		return "", "", errors.New("Gagal menyimpan berkas pengganti")
+	}
+	return file.Filename, stored, nil
+}
+
+// proposalSummary menyusun ringkasan yang dipakai isi email dan respons.
+func proposalSummary(ps []proposal) []model.EditRequestField {
+	out := make([]model.EditRequestField, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, model.EditRequestField{
+			FieldKey:    p.Key,
+			Label:       p.Label,
+			OldValue:    p.OldValue,
+			NewValue:    p.NewValue,
+			NewFileName: p.FileName,
+			Requested:   p.Requested,
+		})
+	}
+	return out
+}
+
+// GET /api/vendor/registrations/:id/edit-requests — riwayat permintaan supplier.
+func ListMyEditRequests(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	if !RequireOwnership(c, id) {
+		return
+	}
+
+	rows, err := database.DB.Query(selectEditRequests+`
+		WHERE r.vendor_id = $1 ORDER BY r.id DESC`, id)
+	if err != nil {
+		httpx.Internal(c, "vendor.ListMyEditRequests", err)
+		return
+	}
+	list, err := scanEditRequests(rows)
+	if err != nil {
+		httpx.Internal(c, "vendor.ListMyEditRequests/scan", err)
+		return
+	}
+	httpx.OK(c, list)
+}
+
+// ================= Keputusan Procurement =================
+
+// GET /api/edit-requests?status=pending
+func ListEditRequests(c *gin.Context) {
+	query := selectEditRequests
+	args := []any{}
+	if status := c.Query("status"); status != "" {
+		query += ` WHERE r.status = $1`
+		args = append(args, status)
+	}
+	query += ` ORDER BY r.id DESC`
+
+	rows, err := database.DB.Query(query, args...)
+	if err != nil {
+		httpx.Internal(c, "vendor.ListEditRequests", err)
+		return
+	}
+	list, err := scanEditRequests(rows)
+	if err != nil {
+		httpx.Internal(c, "vendor.ListEditRequests/scan", err)
+		return
+	}
+
+	httpx.OK(c, gin.H{
+		"requests":   list,
+		"can_decide": CanDecideEditRequest(auth.Role(c)),
+		"decider":    workflow.RoleLabel(RoleProcurement),
+	})
+}
+
+// POST /api/edit-requests/:id/decision
+//
+// Body: { "action": "approve" | "reject", "note": "..." }
+//
+// Menyetujui langsung menerapkan seluruh nilai usulan, lalu mengembalikan
+// registrasi ke antrean verifikasi. Tidak ada lagi tahap "supplier mengetik".
+func DecideEditRequest(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var in model.EditDecisionInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
+		return
+	}
+	if in.Action != "approve" && in.Action != "reject" {
+		httpx.BadRequest(c, "Keputusan harus 'approve' atau 'reject'")
+		return
+	}
+
+	role := auth.Role(c)
+	if !CanDecideEditRequest(role) {
+		httpx.Forbidden(c, fmt.Sprintf(
+			"Hanya %s yang boleh memutuskan permintaan ubah data. Role Anda: %s",
+			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
+		return
+	}
+
+	req, err := loadEditRequest(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/load", err)
+		return
+	}
+	if req == nil {
+		httpx.NotFound(c, "Permintaan tidak ditemukan")
+		return
+	}
+	if req.Status != model.EditRequestPending {
+		httpx.Conflict(c, "Permintaan ini sudah diputuskan (status: "+req.Status+")")
+		return
+	}
+
+	note := strings.TrimSpace(in.Note)
+	if in.Action == "reject" && note == "" {
+		httpx.BadRequest(c, "Alasan penolakan wajib diisi supaya supplier tahu apa yang harus diperbaiki")
+		return
+	}
+
+	v, err := LoadByID(req.VendorID)
+	if err != nil || v == nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/vendor", err)
+		return
+	}
+	reviewer := auth.Username(c)
+
+	if in.Action == "reject" {
+		rejectEditRequest(c, req, v, note, reviewer)
+		return
+	}
+	approveEditRequest(c, req, v, note, reviewer)
+}
+
+// rejectEditRequest menutup permintaan tanpa menyentuh data, dan membuang
+// berkas usulan yang sudah terlanjur diunggah.
+func rejectEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor, note, reviewer string) {
+	if _, err := database.DB.Exec(`
+		UPDATE vendor_edit_requests
+		SET status = $1, decided_by = $2, decision_note = $3, decided_at = now()
+		WHERE id = $4`,
+		model.EditRequestRejected, reviewer, note, req.ID); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/reject", err)
+		return
+	}
+	discardProposedFiles(req.ID)
+
+	LogEvent(database.DB, req.VendorID, v.Revision, "Permintaan ubah data ditolak", note, reviewer)
+	mailer.EditRequestRejected(NotifyEmail(v), v, note)
+	notifyInternal(func(to string) {
+		mailer.EditRequestCancelled(to, v, note, reviewer)
+	})
+
+	log.Printf("permintaan ubah data: request=%d vendor=%d ditolak oleh %s", req.ID, req.VendorID, reviewer)
+
+	httpx.OK(c, gin.H{
+		"ok":     true,
+		"status": model.EditRequestRejected,
+		"message": "Permintaan ditolak. Data supplier tidak berubah, dan tim internal sudah dikabari " +
+			"bahwa tidak ada yang perlu ditinjau.",
+	})
+}
+
+// approveEditRequest menerapkan seluruh nilai usulan lalu mengembalikan
+// registrasi ke antrean verifikasi.
+func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor, note, reviewer string) {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/begin", err)
+		return
+	}
+	defer tx.Rollback()
+
+	type applied struct{ key, oldValue, newValue, fileName, storedName string }
+
+	rows, err := tx.Query(`
+		SELECT field_key, old_value, new_value, new_file_name, new_stored_name
+		FROM vendor_edit_request_fields WHERE request_id = $1 ORDER BY field_key`, req.ID)
+	if err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/fields", err)
+		return
+	}
+	list := []applied{}
+	for rows.Next() {
+		var a applied
+		if err := rows.Scan(&a.key, &a.oldValue, &a.newValue, &a.fileName, &a.storedName); err != nil {
+			rows.Close()
+			httpx.Internal(c, "vendor.DecideEditRequest/scan", err)
+			return
+		}
+		list = append(list, a)
+	}
+	rows.Close()
+
+	for _, a := range list {
+		label := FieldLabel(v, a.key)
+
+		if a.storedName != "" {
+			if err := replaceDocumentFile(tx, v.ID, a.key, a.fileName, a.storedName); err != nil {
+				httpx.BadRequest(c, err.Error())
+				return
+			}
+			LogFieldChange(tx, v.ID, v.Revision, a.key, label, a.oldValue, a.fileName, ActorSupplier)
+			continue
+		}
+		if err := applyFieldFix(tx, v.ID, v.Revision, a.key, a.newValue, label); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
+	}
+
+	if err := syncPrimaryContactFromContacts(tx, v.ID); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/sync", err)
+		return
+	}
+	if _, err := tx.Exec(`
+		UPDATE vendor_edit_requests
+		SET status = $1, decided_by = $2, decision_note = $3, decided_at = now(), applied_at = now()
+		WHERE id = $4`,
+		model.EditRequestApproved, reviewer, note, req.ID); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/update", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/commit", err)
+		return
+	}
+
+	// Keputusan lama atas data yang berubah sudah dibatalkan saat nilainya
+	// diterapkan, jadi langkah ini tinggal mencabut sign-off role yang bagiannya
+	// kini punya field tanpa keputusan.
+	fresh, err := LoadByID(v.ID)
+	if err != nil || fresh == nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/reload", err)
+		return
+	}
+	signoffsKept, rolesToRedo, err := resetReviewForResubmission(fresh)
+	if err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/reset", err)
+		return
+	}
+	if _, err := database.DB.Exec(`UPDATE vendors
+		SET status = $1, review_stage = $2, revision = revision + 1,
+		    submitted_at = now(), reviewed_at = NULL
+		WHERE id = $3`,
+		workflow.StatusSubmitted, signoffsKept, v.ID); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/status", err)
+		return
+	}
+
+	teams := strings.Join(roleLabelsOf(rolesToRedo), " dan ")
+	LogEvent(database.DB, v.ID, v.Revision+1, "Permintaan ubah data disetujui",
+		fmt.Sprintf("Perubahan diterapkan dan registrasi masuk antrean verifikasi %s.", teams), reviewer)
+
+	mailer.EditRequestApplied(NotifyEmail(v), v, req.Fields)
+	notifyReviewers(v, rolesToRedo, req.Fields, reviewer)
+
+	log.Printf("permintaan ubah data: request=%d vendor=%d disetujui oleh %s, %d data diterapkan, dicek ulang: %v",
+		req.ID, v.ID, reviewer, len(list), rolesToRedo)
+
+	httpx.OK(c, gin.H{
+		"ok":      true,
+		"status":  model.EditRequestApproved,
+		"applied": len(list),
+		"message": fmt.Sprintf(
+			"Permintaan disetujui. %d data langsung diperbarui, dan registrasi kembali menunggu verifikasi %s.",
+			len(list), teams),
+	})
+}
+
+// replaceDocumentFile menukar berkas sebuah dokumen dengan berkas usulan.
+//
+// Nomor dokumen, masa berlaku, dan keterikatannya pada objek pajak sengaja
+// dipertahankan — yang diganti hanya berkasnya. Cara lama menghapus baris lalu
+// membuat baris baru dari nol, sehingga ketiganya hilang tanpa disadari.
+func replaceDocumentFile(tx *sql.Tx, vendorID int, reviewKey, fileName, storedName string) error {
+	docID, err := strconv.Atoi(strings.TrimPrefix(reviewKey, "document."))
+	if err != nil {
+		return fmt.Errorf("Dokumen tidak valid: %s", reviewKey)
+	}
+
+	var oldStored string
+	if err := tx.QueryRow(
+		`SELECT stored_name FROM vendor_documents WHERE id = $1 AND vendor_id = $2`,
+		docID, vendorID).Scan(&oldStored); err != nil {
+		return errors.New("Dokumen yang diganti tidak ditemukan")
+	}
+
+	if _, err := tx.Exec(`
+		UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
+		WHERE id = $3 AND vendor_id = $4`,
+		fileName, storedName, docID, vendorID); err != nil {
+		return errors.New("Gagal mengganti berkas dokumen")
+	}
+
+	// Keputusan lama atas dokumen ini tidak lagi mewakili berkas barunya.
+	if _, err := tx.Exec(
+		`DELETE FROM vendor_field_reviews WHERE vendor_id = $1 AND field_key = $2`,
+		vendorID, reviewKey); err != nil {
+		return errors.New("Gagal memperbarui status verifikasi dokumen ini")
+	}
+
+	if oldStored != "" && oldStored != storedName {
+		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStored))
+	}
+	return nil
+}
+
+// discardProposedFiles membuang berkas usulan dari permintaan yang ditolak.
+func discardProposedFiles(requestID int) {
+	rows, err := database.DB.Query(
+		`SELECT new_stored_name FROM vendor_edit_request_fields
+		 WHERE request_id = $1 AND new_stored_name <> ''`, requestID)
+	if err != nil {
+		log.Printf("permintaan ubah data: gagal membaca berkas usulan request=%d: %v", requestID, err)
+		return
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			continue
+		}
+		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, stored))
+	}
+}
+
+func loadEditRequest(id int) (*model.EditRequest, error) {
+	rows, err := database.DB.Query(selectEditRequests+` WHERE r.id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
+	list, err := scanEditRequests(rows)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// fieldLabels menerjemahkan key menjadi label yang bisa dibaca supplier.
+func fieldLabels(v *model.Vendor, keys []string) []string {
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, FieldLabel(v, k))
+	}
+	return out
+}
+
+func roleLabelsOf(roles []string) []string {
+	if len(roles) == 0 {
+		return []string{"tim internal"}
+	}
+	out := make([]string, 0, len(roles))
+	for _, r := range roles {
+		out = append(out, workflow.RoleLabel(r))
+	}
+	return out
+}
+
+// ================= Pemberitahuan ke tim internal =================
+
+// notifyInternal mengirim satu pesan ke seluruh tim internal.
+//
+// Ini pengecualian dari kebiasaan "satu ringkasan per hari": permintaan ubah
+// data jarang terjadi tetapi menahan pekerjaan orang lain, jadi menunggu esok
+// pagi terlalu lambat.
+func notifyInternal(send func(to string)) {
+	emails, err := auth.StaffEmailsByRole()
+	if err != nil {
+		log.Printf("permintaan ubah data: gagal membaca alamat tim internal: %v", err)
+		return
+	}
+	for _, to := range uniqueEmails(emails) {
+		send(to)
+	}
+}
+
+// notifyReviewers mengajak tim pemilik data meninjau perubahannya.
+func notifyReviewers(v *model.Vendor, roles []string, fields []model.EditRequestField, decidedBy string) {
+	emails, err := auth.StaffEmailsByRole()
+	if err != nil {
+		return
+	}
+	for _, role := range roles {
+		if to, ok := emails[role]; ok && to != "" {
+			mailer.EditRequestReviewNeeded(to, v, workflow.RoleLabel(role), fields, decidedBy)
+		}
+	}
+}
+
+func uniqueEmails(byRole map[string]string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, role := range workflow.Roles() {
+		to := byRole[role]
+		if to == "" || seen[to] {
+			continue
+		}
+		seen[to] = true
+		out = append(out, to)
+	}
+	return out
+}

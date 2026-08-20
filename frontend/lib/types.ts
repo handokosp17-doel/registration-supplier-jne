@@ -61,6 +61,10 @@ export interface Vendor {
   address: string;
   province: string;
   city: string;
+  /** Kecamatan */
+  district: string;
+  /** Kelurahan/Desa */
+  village: string;
   postal_code: string;
   contact_name: string;
   contact_type: string;
@@ -105,6 +109,13 @@ export interface Vendor {
   documents: VendorDocument[];
   // Hanya ada di endpoint dashboard supplier
   rejected_count?: number;
+  /**
+   * Terisi bila registrasi ini punya permintaan ubah data yang menggantung:
+   * "pending" (menunggu Procurement) atau "approved" (data sudah dibuka).
+   */
+  edit_request_status?: EditRequestStatus;
+  /** Jumlah tim verifikator; dipakai linimasa "n dari m tim selesai". */
+  total_parts?: number;
   // Hanya ada di endpoint staf — posisi tiap tim verifikator
   teams?: TeamStatus[];
 }
@@ -225,6 +236,121 @@ export const STATUS_CLASS: Record<RegistrationStatus, string> = {
   submitted: "bg-amber-100 text-amber-800",
   approved: "bg-emerald-100 text-emerald-800",
   rejected: "bg-red-100 text-jne-red",
+};
+
+// ================= Aturan pengisian field =================
+
+/** Jenis kontrol yang diminta server untuk sebuah field. */
+export type FieldInput = "text" | "textarea" | "email" | "digits" | "select";
+
+/** Daftar pilihan yang dikelola frontend karena panjang & sering berubah. */
+export type OptionSource = "province" | "city" | "district" | "village" | "bank";
+
+/**
+ * Aturan pengisian satu field, dikirim server lewat /api/reference/field-rules.
+ *
+ * Dipakai form perbaikan supaya batasannya sama persis dengan form registrasi:
+ * dropdown tetap dropdown, kolom angka tetap hanya menerima angka.
+ */
+export interface FieldRule {
+  key: string;
+  label: string;
+  input: FieldInput;
+  required: boolean;
+  max_len?: number;
+  min_len?: number;
+  options?: string[];
+  source?: OptionSource;
+  hint?: string;
+}
+
+/** Kelompok field yang nilainya saling bergantung dan harus berubah bersama. */
+export interface FieldBlock {
+  id: string;
+  label: string;
+  fields: string[];
+  required_doc?: string;
+  doc_hint?: string;
+}
+
+// ================= Permintaan ubah data setelah disetujui =================
+
+export type EditRequestStatus = "pending" | "approved" | "rejected" | "applied";
+
+export interface EditRequestField {
+  field_key: string;
+  label: string;
+  /** Isi yang berlaku saat permintaan diajukan. */
+  old_value: string;
+  /** Isi usulan supplier; belum berlaku sampai Procurement menyetujui. */
+  new_value: string;
+  /** Nama berkas pengganti, untuk field dokumen. */
+  new_file_name?: string;
+  /** false = ikut berubah karena satu blok dengan data yang diminta. */
+  requested: boolean;
+}
+
+export interface EditRequest {
+  id: number;
+  vendor_id: number;
+  vendor_name?: string;
+  registration_no?: string;
+  reason: string;
+  status: EditRequestStatus;
+  decided_by?: string;
+  decision_note?: string;
+  decided_at?: string;
+  created_at: string;
+  fields: EditRequestField[];
+  required_docs?: string[];
+}
+
+export const EDIT_REQUEST_LABEL: Record<EditRequestStatus, string> = {
+  pending: "Menunggu Persetujuan",
+  approved: "Disetujui & diterapkan",
+  rejected: "Ditolak",
+  applied: "Sudah diterapkan",
+};
+
+export const EDIT_REQUEST_CLASS: Record<EditRequestStatus, string> = {
+  pending: "bg-amber-100 text-amber-800",
+  approved: "bg-sky-100 text-sky-800",
+  rejected: "bg-red-100 text-jne-red",
+  applied: "bg-emerald-100 text-emerald-800",
+};
+
+// ================= Riwayat perubahan =================
+
+/**
+ * Satu baris riwayat.
+ *
+ *	field — nilai sebuah data berubah; old_value & new_value terisi
+ *	event — tonggak alur (dikirim, dikembalikan, permintaan diputuskan);
+ *	        yang bercerita adalah label & note
+ */
+export interface ChangeLogEntry {
+  id: number;
+  revision: number;
+  kind: "field" | "event";
+  field_key?: string;
+  label: string;
+  old_value?: string;
+  new_value?: string;
+  note?: string;
+  /** "Supplier", atau username staf yang melakukannya. */
+  actor: string;
+  created_at: string;
+  /** Hanya pada riwayat gabungan lintas registrasi milik satu akun. */
+  registration_no?: string;
+}
+
+/** Asal terbukanya sebuah field untuk diedit supplier. */
+export type UnlockReason = "rejected" | "requested" | "block";
+
+export const UNLOCK_LABEL: Record<UnlockReason, string> = {
+  rejected: "Perlu diperbaiki",
+  requested: "Perubahan yang Anda ajukan",
+  block: "Ikut diperiksa",
 };
 
 // Field mana dari FieldRef.key yang bisa diperbaiki sendiri oleh supplier lewat form teks.

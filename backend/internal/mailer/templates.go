@@ -125,6 +125,158 @@ Data yang sudah disetujui tidak perlu diubah.%s`,
 	SendAsync(to, fmt.Sprintf("[JNE] Registrasi %s Perlu Diperbaiki", v.RegistrationNo), body)
 }
 
+// ================= Permintaan ubah data setelah disetujui =================
+
+// changeList menyusun daftar "sebelum → sesudah" yang dipakai beberapa email.
+func changeList(fields []model.EditRequestField) string {
+	var sb strings.Builder
+	for _, f := range fields {
+		sb.WriteString("  - " + f.Label + "\n")
+		sb.WriteString("      sebelum : " + orDash(f.OldValue) + "\n")
+		if f.NewFileName != "" {
+			sb.WriteString("      sesudah : berkas baru \"" + f.NewFileName + "\"\n")
+		} else {
+			sb.WriteString("      sesudah : " + orDash(f.NewValue) + "\n")
+		}
+		if !f.Requested {
+			sb.WriteString("      (ikut berubah karena terkait dengan data di atas)\n")
+		}
+	}
+	return sb.String()
+}
+
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "(kosong)"
+	}
+	return s
+}
+
+// EditRequestSubmitted dikirim ke SELURUH tim internal begitu supplier
+// mengajukan perubahan.
+//
+// Tim selain Procurement tidak bisa memutuskan apa pun di sini, tetapi perlu
+// tahu bahwa ada perubahan yang mungkin menyentuh bagiannya sebentar lagi —
+// menunggu ringkasan harian terlalu lambat untuk hal yang menahan pekerjaan.
+func EditRequestSubmitted(to string, v *model.Vendor, fields []model.EditRequestField, reason, decider string) {
+	body := fmt.Sprintf(`Halo tim JNE,
+
+Ada supplier yang mengajukan perubahan data pada registrasi yang sudah disetujui.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+Alasan supplier  : %s
+
+Perubahan yang diusulkan (%d data):
+
+%s
+Status: MENUNGGU PERSETUJUAN %s.
+
+Perubahan ini BELUM berlaku. Data yang sekarang masih dipakai sampai
+%s menyetujuinya. Bila disetujui, bagian yang berubah akan masuk
+antrean verifikasi tim pemiliknya dan Anda akan menerima email lanjutan.
+
+Buka dashboard untuk melihat rinciannya:
+%s%s`,
+		v.RegistrationNo, v.VendorName, reason, len(fields), changeList(fields),
+		strings.ToUpper(decider), decider,
+		config.Get().Server.FrontendURL, signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Ubah Data %s — menunggu %s",
+		v.RegistrationNo, decider), body)
+}
+
+// EditRequestReviewNeeded mengajak satu tim meninjau perubahan yang sudah
+// diterapkan.
+func EditRequestReviewNeeded(to string, v *model.Vendor, roleLabel string, fields []model.EditRequestField, decidedBy string) {
+	body := fmt.Sprintf(`Halo tim %s,
+
+Permintaan perubahan data dari supplier sudah DISETUJUI oleh Procurement (%s),
+dan perubahannya sudah diterapkan. Registrasi ini kembali menunggu verifikasi —
+termasuk bagian Anda.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Perubahan yang diterapkan (%d data):
+
+%s
+Yang perlu Anda periksa hanya data yang berubah. Bagian yang sudah Anda setujui
+sebelumnya dan tidak tersentuh perubahan ini tetap berlaku.
+
+Buka dashboard untuk memverifikasi:
+%s%s`,
+		roleLabel, decidedBy, v.RegistrationNo, v.VendorName, len(fields),
+		changeList(fields), config.Get().Server.FrontendURL, signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Silakan tinjau perubahan data %s", v.RegistrationNo), body)
+}
+
+// EditRequestCancelled mengabari tim internal bahwa permintaannya ditolak,
+// jadi tidak ada yang perlu ditinjau.
+func EditRequestCancelled(to string, v *model.Vendor, note, decidedBy string) {
+	body := fmt.Sprintf(`Halo tim JNE,
+
+Permintaan perubahan data dari supplier DITOLAK oleh Procurement (%s).
+Tidak ada yang perlu Anda tinjau.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Alasan penolakan:
+%s
+
+Data supplier tidak berubah sama sekali. Supplier boleh mengajukan permintaan
+baru kapan saja.%s`,
+		decidedBy, v.RegistrationNo, v.VendorName, note, signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Ubah Data %s Ditolak — tidak perlu ditinjau",
+		v.RegistrationNo), body)
+}
+
+// EditRequestApplied dikirim ke supplier setelah perubahannya diterapkan.
+func EditRequestApplied(to string, v *model.Vendor, fields []model.EditRequestField) {
+	body := fmt.Sprintf(`Halo %s,
+
+Permintaan perubahan data Anda DISETUJUI dan sudah diterapkan.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Perubahan yang diterapkan (%d data):
+
+%s
+Registrasi Anda sekarang kembali menunggu verifikasi tim JNE untuk bagian yang
+berubah saja. Data yang tidak Anda ubah tidak perlu diverifikasi ulang.
+
+Pantau statusnya di:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, len(fields),
+		changeList(fields), portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perubahan Data %s Disetujui", v.RegistrationNo), body)
+}
+
+// EditRequestRejected dikirim ke supplier saat Procurement menolak permintaan.
+func EditRequestRejected(to string, v *model.Vendor, note string) {
+	body := fmt.Sprintf(`Halo %s,
+
+Permintaan perubahan data Anda BELUM DAPAT DISETUJUI.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Alasan dari tim Procurement:
+%s
+
+Data Anda yang sudah disetujui tetap berlaku dan tidak berubah. Anda boleh
+mengajukan permintaan baru kapan saja lewat portal supplier:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, note, portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Perubahan Data %s Ditolak", v.RegistrationNo), body)
+}
+
 // ================= Ringkasan harian untuk tim internal =================
 
 // DigestData adalah isi satu email ringkasan harian.

@@ -76,15 +76,17 @@ func Create(c *gin.Context) {
 
 	var vendorID int
 	err = tx.QueryRow(`INSERT INTO vendors
-		(vendor_name, record_type, vendor_tax_category, address_type, address, province, city, postal_code,
+		(vendor_name, record_type, vendor_tax_category, address_type, address, province, city,
+		 district, village, postal_code,
 		 contact_name, contact_type, email, phone, mobile, fax, primary_contact,
 		 npwp_name, npwp_address, npwp_nitku, pkp_status,
 		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_group,
 		 owner_user_id, status, review_stage)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,0)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,0)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
-		in.Province, in.City, in.PostalCode, in.ContactName, in.ContactType, in.Email,
+		in.Province, in.City, in.District, in.Village, in.PostalCode,
+		in.ContactName, in.ContactType, in.Email,
 		in.Phone, in.Mobile, in.Fax, in.PrimaryContact,
 		in.NpwpName, in.NpwpAddress, in.NpwpNitku, in.PkpStatus,
 		in.PaymentMethod, in.BankName, in.BankAccountName, in.BankAccountNumber, in.BankCurrency, in.BankGroup,

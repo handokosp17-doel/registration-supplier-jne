@@ -72,6 +72,8 @@ type Vendor struct {
 	Address           string `json:"address"`
 	Province          string `json:"province"`
 	City              string `json:"city"`
+	District          string `json:"district"`
+	Village           string `json:"village"`
 	PostalCode        string `json:"postal_code"`
 	ContactName       string `json:"contact_name"`
 	ContactType       string `json:"contact_type"`

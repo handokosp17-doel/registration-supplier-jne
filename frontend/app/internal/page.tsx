@@ -13,6 +13,7 @@ import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth"
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
 import ExportPanel from "./ExportPanel";
+import EditRequestsPanel from "./EditRequestsPanel";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -121,6 +122,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           <SummaryCard label="Perlu Perbaikan" value={countBy("rejected")} tone="red" />
           <SummaryCard label="Disetujui" value={countBy("approved")} tone="emerald" />
         </div>
+
+        <EditRequestsPanel onSessionExpired={onLogout} />
 
         <ExportPanel onSessionExpired={onLogout} />
 

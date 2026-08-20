@@ -4,6 +4,8 @@ package vendor
 // ditolak, dan mengirim (ulang) registrasi untuk diverifikasi.
 
 import (
+	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,10 +64,17 @@ func ListMine(c *gin.Context) {
 		return
 	}
 
-	// RejectedCount dipakai dashboard untuk menampilkan badge "n data perlu diperbaiki".
+	// RejectedCount dipakai portal untuk badge "n data perlu diperbaiki".
+	// EditRequestStatus dipakai untuk memberi tahu supplier bahwa permintaan
+	// perubahannya masih menunggu keputusan — tanpa itu, registrasi tetap
+	// terlihat "Disetujui" seolah tidak ada apa-apa yang sedang berjalan.
 	type listItem struct {
 		model.Vendor
-		RejectedCount int `json:"rejected_count"`
+		RejectedCount     int    `json:"rejected_count"`
+		EditRequestStatus string `json:"edit_request_status,omitempty"`
+		// TotalParts = jumlah tim verifikator. Portal memakainya untuk menulis
+		// "2 dari 3 tim selesai" pada linimasa status.
+		TotalParts int `json:"total_parts"`
 	}
 
 	items := make([]listItem, 0, len(mine))
@@ -76,7 +85,22 @@ func ListMine(c *gin.Context) {
 				WHERE vendor_id = $1 AND status = $2`,
 				mine[i].ID, workflow.DecisionRejected).Scan(&count)
 		}
-		items = append(items, listItem{Vendor: mine[i], RejectedCount: count})
+
+		// Hanya permintaan yang masih menggantung yang ditandai. Yang sudah
+		// disetujui langsung diterapkan dan registrasinya berubah status,
+		// jadi menandainya terus-menerus justru menyesatkan.
+		requestStatus := ""
+		_ = database.DB.QueryRow(`SELECT status FROM vendor_edit_requests
+			WHERE vendor_id = $1 AND status = $2
+			ORDER BY id DESC LIMIT 1`,
+			mine[i].ID, model.EditRequestPending).Scan(&requestStatus)
+
+		items = append(items, listItem{
+			Vendor:            mine[i],
+			RejectedCount:     count,
+			EditRequestStatus: requestStatus,
+			TotalParts:        workflow.RoleCount(),
+		})
 	}
 	httpx.OK(c, items)
 }
@@ -108,11 +132,43 @@ func GetMine(c *gin.Context) {
 		return
 	}
 
+	unlocked, allOpen, err := EditableFields(v)
+	if err != nil {
+		httpx.Internal(c, "vendor.GetMine/unlocked", err)
+		return
+	}
+	touched, err := TouchedKeys(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.GetMine/touched", err)
+		return
+	}
+	openRequest, err := OpenEditRequest(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.GetMine/request", err)
+		return
+	}
+
 	httpx.OK(c, gin.H{
-		"vendor":   v,
-		"fields":   listFields(v),
-		"reviews":  reviews,
-		"editable": workflow.EditableByVendor(v.Status),
+		"vendor":  v,
+		"fields":  listFields(v),
+		"reviews": reviews,
+
+		// Field mana yang boleh disentuh sekarang. Dulu frontend menyimpulkannya
+		// sendiri dari status "rejected"; sekarang server yang menentukan, supaya
+		// isian tidak lagi menghilang begitu perubahannya disimpan.
+		"unlocked": unlocked,
+		"all_open": allOpen,
+		"touched":  touched,
+		"editable": allOpen || len(unlocked) > 0,
+
+		// Blok field yang saling bergantung, dipakai untuk menjelaskan kenapa
+		// sebuah kolom ikut terbuka padahal tidak diminta.
+		"blocks": workflow.Blocks,
+
+		"open_request":  openRequest,
+		"can_request":   v.Status == workflow.StatusApproved && openRequest == nil,
+		"request_owner": workflow.RoleLabel(RoleProcurement),
+
 		// Verifikasi berjalan paralel oleh beberapa bagian; angka ini dipakai
 		// portal supplier untuk menampilkan "n dari m bagian selesai".
 		"total_parts":     workflow.RoleCount(),
@@ -156,23 +212,60 @@ func SubmitMine(c *gin.Context) {
 		return
 	}
 
+	unlocked, allOpen, err := EditableFields(v)
+	if err != nil {
+		httpx.Internal(c, "vendor.SubmitMine/unlocked", err)
+		return
+	}
+
 	switch v.Status {
 	case workflow.StatusSubmitted:
 		httpx.Conflict(c, "Registrasi ini sedang dalam proses verifikasi")
 		return
 	case workflow.StatusApproved:
-		httpx.Conflict(c, "Registrasi ini sudah disetujui")
-		return
+		// Registrasi yang sudah disetujui hanya boleh dikirim ulang bila
+		// Procurement memang membuka field tertentu lewat permintaan ubah data.
+		if len(unlocked) == 0 {
+			httpx.Conflict(c, "Registrasi ini sudah disetujui. "+
+				"Ajukan permintaan ubah data bila ada yang perlu diperbarui.")
+			return
+		}
 	}
 	if len(v.Mappings) == 0 {
 		httpx.BadRequest(c, "Minimal satu objek pajak wajib diisi")
 		return
 	}
 
+	// Setiap field yang terbuka wajib sudah ditinjau. Inilah yang mencegah kota
+	// berubah sementara kecamatan dan kode posnya tertinggal — anggota satu blok
+	// dibuka bersama, jadi harus diperiksa bersama juga.
+	if !allOpen {
+		pending, err := UnreviewedKeys(id)
+		if err != nil {
+			httpx.Internal(c, "vendor.SubmitMine/pending", err)
+			return
+		}
+		if len(pending) > 0 {
+			labels := fieldLabels(v, pending)
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf(
+					"Masih ada %d data yang belum Anda periksa: %s. "+
+						"Data ini terbuka bersama karena isinya saling terkait, jadi harus diperiksa bersama juga.",
+					len(pending), strings.Join(labels, ", ")),
+				"pending_review": labels,
+			})
+			return
+		}
+
+		if err := requireSupportingDocuments(c, v, unlocked); err != nil {
+			return
+		}
+	}
+
 	// Kirim ulang setelah perbaikan: hanya keputusan yang sudah tidak berlaku
 	// yang dibuang. Bagian yang sudah disetujui dan tidak disentuh tetap sah,
 	// jadi reviewer tidak memeriksa ulang data yang sama (lihat resubmit.go).
-	isResubmission := v.Status == workflow.StatusRejected
+	isResubmission := v.Status == workflow.StatusRejected || v.Status == workflow.StatusApproved
 	signoffsKept, rolesToRedo := 0, []string{}
 	if isResubmission {
 		var err error
@@ -196,6 +289,20 @@ func SubmitMine(c *gin.Context) {
 		return
 	}
 
+	// Mulai sekarang datanya menjadi urusan reviewer lagi, jadi seluruh field
+	// yang tadi terbuka ditutup kembali.
+	if err := ClearUnlocks(database.DB, id); err != nil {
+		httpx.Internal(c, "vendor.SubmitMine/clear-unlocks", err)
+		return
+	}
+
+	if isResubmission {
+		LogEvent(database.DB, id, v.Revision+1, "Dikirim ulang untuk diverifikasi",
+			resubmitMessage(rolesToRedo), ActorSupplier)
+	} else {
+		LogEvent(database.DB, id, v.Revision, "Registrasi dikirim untuk diverifikasi", "", ActorSupplier)
+	}
+
 	v.Status = workflow.StatusSubmitted
 	mailer.RegistrationSubmitted(NotifyEmail(v), v)
 
@@ -206,6 +313,48 @@ func SubmitMine(c *gin.Context) {
 		response["message"] = resubmitMessage(rolesToRedo)
 	}
 	httpx.OK(c, response)
+}
+
+// requireSupportingDocuments menahan pengiriman bila blok data sensitif diubah
+// tanpa bukti terbaru.
+//
+// Nomor rekening dan NPWP adalah dua data yang paling merugikan bila salah:
+// pembayaran bisa masuk ke rekening orang lain, dan potongan pajak bisa
+// dihitung atas nama yang keliru. Keduanya wajib disertai dokumen yang diunggah
+// SETELAH field-nya dibuka — dokumen lama tidak membuktikan apa-apa tentang
+// nilai yang baru.
+//
+// Error sudah ditulis ke response; pemanggil cukup return.
+func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[string]string) error {
+	keys := make([]string, 0, len(unlocked))
+	for k := range unlocked {
+		keys = append(keys, k)
+	}
+
+	for _, block := range workflow.RequiredDocsFor(keys) {
+		var fresh int
+		if err := database.DB.QueryRow(`
+			SELECT COUNT(*) FROM vendor_documents d
+			WHERE d.vendor_id = $1 AND d.doc_type = $2
+			  AND d.uploaded_at >= COALESCE(
+			      (SELECT MIN(u.created_at) FROM vendor_edit_unlocks u WHERE u.vendor_id = $1),
+			      d.uploaded_at)`,
+			v.ID, block.RequiredDoc).Scan(&fresh); err != nil {
+			httpx.Internal(c, "vendor.SubmitMine/docs", err)
+			return err
+		}
+		if fresh == 0 {
+			err := fmt.Errorf("dokumen %q belum diunggah ulang", block.RequiredDoc)
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf(
+					"Perubahan %s wajib disertai dokumen %q yang terbaru. %s",
+					block.Label, block.RequiredDoc, block.DocHint),
+				"required_doc": block.RequiredDoc,
+			})
+			return err
+		}
+	}
+	return nil
 }
 
 // resubmitMessage menjelaskan ke supplier bagian mana saja yang akan diperiksa
@@ -243,8 +392,19 @@ func UpdateMine(c *gin.Context) {
 	if v == nil {
 		return
 	}
-	if !workflow.EditableByVendor(v.Status) {
-		httpx.Conflict(c, "Registrasi hanya bisa diubah saat berstatus draft atau perlu perbaikan")
+
+	// Yang menentukan boleh-tidaknya sebuah field diubah adalah daftar field yang
+	// terbuka, bukan status keputusan reviewer. Daftar itu bertahan sampai
+	// registrasi dikirim ulang, jadi supplier yang salah pencet bisa membetulkan
+	// isiannya berkali-kali tanpa kehilangan kolomnya.
+	unlocked, allOpen, err := EditableFields(v)
+	if err != nil {
+		httpx.Internal(c, "vendor.UpdateMine/unlocked", err)
+		return
+	}
+	if !allOpen && len(unlocked) == 0 {
+		httpx.Conflict(c, "Tidak ada data yang sedang terbuka untuk diubah. "+
+			"Ajukan permintaan perubahan lebih dulu bila registrasi Anda sudah disetujui.")
 		return
 	}
 
@@ -257,7 +417,11 @@ func UpdateMine(c *gin.Context) {
 
 	updated := 0
 	for key, value := range in.Fields {
-		if err := applyFieldFix(tx, id, key, value); err != nil {
+		if !CanEditField(unlocked, allOpen, key) {
+			httpx.Forbidden(c, "Data ini tidak sedang terbuka untuk diubah: "+labelOfFix(v, key))
+			return
+		}
+		if err := applyFieldFix(tx, id, v.Revision, key, value, labelOfFix(v, key)); err != nil {
 			httpx.BadRequest(c, err.Error())
 			return
 		}
@@ -273,7 +437,34 @@ func UpdateMine(c *gin.Context) {
 		return
 	}
 
-	httpx.OK(c, gin.H{"ok": true, "updated": updated})
+	pending, err := UnreviewedKeys(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.UpdateMine/pending", err)
+		return
+	}
+
+	httpx.OK(c, gin.H{
+		"ok":      true,
+		"updated": updated,
+		// Sisa field yang masih harus ditinjau — supaya frontend bisa berkata
+		// "tinggal 2 lagi" alih-alih membiarkan supplier menebak.
+		"pending_review": fieldLabels(v, pending),
+		"message":        savedMessage(updated, len(pending)),
+	})
+}
+
+// savedMessage menegaskan bahwa menyimpan tidak mengunci apa pun.
+func savedMessage(updated, pending int) string {
+	base := fmt.Sprintf("%d perubahan tersimpan dan masih bisa Anda ubah lagi.", updated)
+	if pending > 0 {
+		return fmt.Sprintf("%s Masih ada %d data yang perlu Anda periksa sebelum bisa dikirim.", base, pending)
+	}
+	return base + " Silakan kirim bila sudah yakin."
+}
+
+// labelOfFix menerjemahkan key perbaikan menjadi label yang dikenal supplier.
+func labelOfFix(v *model.Vendor, fixKey string) string {
+	return FieldLabel(v, reviewKeyOf(fixKey))
 }
 
 // DELETE /api/vendor/registrations/:id — hapus registrasi yang masih draft.

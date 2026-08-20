@@ -17,6 +17,7 @@ func Migrate() {
 		{"registrasi vendor", schemaVendors},
 		{"dokumen & kontak", schemaDocumentsContacts},
 		{"alur persetujuan", schemaApproval},
+		{"perubahan data setelah disetujui", schemaEditRequests},
 		{"ringkasan harian", schemaDigest},
 	}
 	for _, s := range steps {
@@ -125,6 +126,11 @@ CREATE TABLE IF NOT EXISTS vendors (
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS primary_contact TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS fax TEXT NOT NULL DEFAULT '';
 
+-- Kecamatan & kelurahan. Sejak awal keduanya diisi dan divalidasi di form
+-- registrasi, tetapi tidak punya kolom sehingga nilainya terbuang saat disimpan.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS district TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS village TEXT NOT NULL DEFAULT '';
+
 -- Kolom master-only: tidak ada di form registrasi, diisi manual saat staging ke ERP.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS vendor_code TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS vendor_group TEXT NOT NULL DEFAULT '';
@@ -231,6 +237,111 @@ CREATE TABLE IF NOT EXISTS vendor_review_signoffs (
 	UNIQUE (vendor_id, role)
 );
 CREATE INDEX IF NOT EXISTS idx_signoffs_vendor ON vendor_review_signoffs(vendor_id);`
+
+// ---------- Perubahan data setelah disetujui ----------
+
+const schemaEditRequests = `
+-- Field yang sedang terbuka untuk diedit supplier.
+--
+-- Tabel ini yang menentukan boleh-tidaknya sebuah field disentuh, menggantikan
+-- kesimpulan lama "boleh diedit selama keputusannya masih ditolak". Isinya
+-- bertahan sampai registrasi dikirim ulang, sehingga supplier boleh menyimpan
+-- berkali-kali tanpa kehilangan akses ke kolom yang sama.
+CREATE TABLE IF NOT EXISTS vendor_edit_unlocks (
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	field_key TEXT NOT NULL,
+	-- rejected | requested | block
+	reason TEXT NOT NULL DEFAULT 'rejected',
+	request_id INT,
+	-- touched = supplier sudah meninjau field ini pada putaran perbaikan ini.
+	-- Registrasi tidak boleh dikirim selama masih ada yang belum ditinjau; inilah
+	-- yang mencegah kota berubah sementara kode posnya tertinggal.
+	touched BOOLEAN NOT NULL DEFAULT FALSE,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (vendor_id, field_key)
+);
+ALTER TABLE vendor_edit_unlocks ADD COLUMN IF NOT EXISTS touched BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Permintaan supplier untuk mengubah data yang sudah disetujui.
+--
+-- Hanya Procurement yang memutuskan. Supplier boleh mengajukan lagi tanpa batas
+-- bila permintaannya ditolak.
+CREATE TABLE IF NOT EXISTS vendor_edit_requests (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	requested_by INT REFERENCES vendor_users(id) ON DELETE SET NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	-- pending | approved | rejected | applied
+	status TEXT NOT NULL DEFAULT 'pending',
+	decided_by TEXT NOT NULL DEFAULT '',
+	decision_note TEXT NOT NULL DEFAULT '',
+	decided_at TIMESTAMPTZ,
+	applied_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_edit_requests_vendor ON vendor_edit_requests(vendor_id, status);
+CREATE INDEX IF NOT EXISTS idx_edit_requests_status ON vendor_edit_requests(status);
+
+-- Field yang diminta pada satu permintaan, beserta nilai usulannya.
+--
+-- requested = false berarti field ini ikut karena satu blok dengan yang diminta.
+--
+-- Sejak pengajuan disatukan menjadi satu langkah, supplier langsung mengisi
+-- nilai barunya di sini. Nilainya belum menyentuh data asli — baru diterapkan
+-- kalau Procurement menyetujui, sehingga data yang berlaku tetap utuh selama
+-- permintaannya masih dipertimbangkan.
+CREATE TABLE IF NOT EXISTS vendor_edit_request_fields (
+	request_id INT NOT NULL REFERENCES vendor_edit_requests(id) ON DELETE CASCADE,
+	field_key TEXT NOT NULL,
+	requested BOOLEAN NOT NULL DEFAULT TRUE,
+	PRIMARY KEY (request_id, field_key)
+);
+
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS old_value TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_value TEXT NOT NULL DEFAULT '';
+-- Berkas pengganti untuk field dokumen. Disimpan di direktori unggahan sejak
+-- diajukan, tetapi belum menggantikan berkas yang berlaku; kalau permintaannya
+-- ditolak, berkas ini dihapus.
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_file_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_stored_name TEXT NOT NULL DEFAULT '';
+
+-- Hanya boleh ada satu permintaan yang MENUNGGU KEPUTUSAN per registrasi, supaya
+-- Procurement tidak menerima antrean permintaan kembar dari supplier yang sama.
+--
+-- Indeks lama ikut menghitung status 'approved' sebagai "menggantung", karena
+-- dulu disetujui berarti "field dibuka, supplier belum mengirim". Sejak alurnya
+-- disatukan, disetujui berarti perubahannya sudah diterapkan dan selesai — jadi
+-- aturan lama membuat supplier tidak pernah bisa mengajukan permintaan kedua.
+DROP INDEX IF EXISTS idx_edit_requests_one_open;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_edit_requests_one_pending
+	ON vendor_edit_requests(vendor_id)
+	WHERE status = 'pending';
+
+-- Riwayat perubahan satu registrasi.
+--
+-- Isinya dua macam baris:
+--
+--	field — nilai sebuah data berubah, lengkap dengan isi lama dan barunya
+--	event — tonggak alur, mis. dikirim ulang atau permintaan ubah disetujui
+--
+-- Hanya perubahan yang benar-benar mengubah nilai yang dicatat. Supplier yang
+-- menekan "sudah sesuai" tanpa mengganti apa pun tidak menghasilkan baris,
+-- supaya riwayatnya tetap bisa dibaca.
+CREATE TABLE IF NOT EXISTS vendor_change_log (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	revision INT NOT NULL DEFAULT 0,
+	kind TEXT NOT NULL DEFAULT 'field',
+	field_key TEXT NOT NULL DEFAULT '',
+	label TEXT NOT NULL DEFAULT '',
+	old_value TEXT NOT NULL DEFAULT '',
+	new_value TEXT NOT NULL DEFAULT '',
+	note TEXT NOT NULL DEFAULT '',
+	actor TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_change_log_vendor ON vendor_change_log(vendor_id, id DESC);`
 
 // ---------- Ringkasan harian ----------
 

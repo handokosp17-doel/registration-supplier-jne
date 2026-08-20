@@ -53,6 +53,11 @@ func registerPublicRoutes(r *gin.Engine) {
 	// Referensi tarif PPh dibutuhkan form registrasi sebelum apa pun tersimpan.
 	r.GET("/api/reference/pph", vendor.GetPphReference)
 
+	// Aturan pengisian tiap field beserta blok data yang saling bergantung.
+	// Dipakai form registrasi maupun form perbaikan supaya keduanya memakai
+	// batasan yang sama persis.
+	r.GET("/api/reference/field-rules", vendor.GetFieldRules)
+
 	// Login staf JNE
 	r.POST("/api/auth/login", auth.StaffLogin)
 
@@ -89,6 +94,16 @@ func registerVendorRoutes(r *gin.Engine) {
 	g.POST("/vendor/registrations/:id/submit", vendor.SubmitMine)
 	g.DELETE("/vendor/registrations/:id", vendor.DeleteMine)
 	g.GET("/vendor/files/:name", vendor.ServeOwnedFile)
+
+	// Permintaan ubah data untuk registrasi yang sudah disetujui.
+	// Keputusannya ada di tangan Procurement (lihat rute staf di bawah).
+	g.POST("/vendor/registrations/:id/edit-requests", vendor.CreateEditRequest)
+	g.GET("/vendor/registrations/:id/edit-requests", vendor.ListMyEditRequests)
+
+	// Riwayat perubahan: satu registrasi, dan gabungan seluruh registrasi milik
+	// akun ini untuk ditampilkan di portal.
+	g.GET("/vendor/registrations/:id/history", vendor.GetMyHistory)
+	g.GET("/vendor/history", vendor.GetMyCombinedHistory)
 }
 
 // ---------- Staf JNE ----------
@@ -106,6 +121,16 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 
 	g.GET("/vendors/:id/review", review.Get)
 	g.POST("/vendors/:id/review", review.Submit)
+
+	// Riwayat perubahan data — dipakai verifikator untuk melihat apa yang
+	// benar-benar berubah sejak kiriman sebelumnya.
+	g.GET("/vendors/:id/history", vendor.GetHistory)
+
+	// Permintaan ubah data dari supplier. Semua staf boleh melihat daftarnya
+	// supaya tahu ada perubahan yang sedang berjalan, tetapi hanya Procurement
+	// yang boleh memutuskan — pemeriksaannya ada di dalam handler.
+	g.GET("/edit-requests", vendor.ListEditRequests)
+	g.POST("/edit-requests/:id/decision", vendor.DecideEditRequest)
 
 	g.StaticFS("/files", http.Dir(cfg.Server.UploadDir))
 

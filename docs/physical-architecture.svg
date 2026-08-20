@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 880" width="900" height="880"
+     font-family="Arial, Helvetica, sans-serif">
+  <!--
+    Physical Architecture — Sistem Registrasi Supplier & Tax Mapping JNE.
+
+    Gaya gambarnya mengikuti acuan: garis hitam, konektor putus-putus kotak.
+    Seluruh atribut ditulis langsung pada elemen (bukan lewat <style> CSS)
+    supaya ikonnya tetap berupa outline saat dibuka di Word, PowerPoint, atau
+    pengubah SVG-ke-PNG yang tidak mendukung CSS.
+  -->
+  <rect width="900" height="880" fill="#ffffff"/>
+
+  <defs>
+    <!-- Ponsel -->
+    <g id="phone" fill="none" stroke="#111" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="-32" y="-64" width="64" height="128" rx="9" stroke-width="3.5"/>
+      <rect x="-24" y="-54" width="48" height="92" rx="3" stroke-width="2.5"/>
+      <line x1="-12" y1="24" x2="14" y2="-40" stroke-width="2.5"/>
+      <circle cx="0" cy="51" r="7" stroke-width="2.5"/>
+    </g>
+
+    <!-- Laptop -->
+    <g id="laptop" fill="none" stroke="#111" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="-62" y="-48" width="124" height="82" rx="6" stroke-width="3.5"/>
+      <rect x="-53" y="-39" width="106" height="64" rx="2" stroke-width="2.5"/>
+      <path d="M-80 34 L80 34 L92 50 L-92 50 Z" stroke-width="3.5"/>
+    </g>
+
+    <!-- Server 3U -->
+    <g id="server" fill="none" stroke="#111" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="-52" y="-52" width="104" height="32" rx="4" stroke-width="3.5"/>
+      <rect x="-52" y="-16" width="104" height="32" rx="4" stroke-width="3.5"/>
+      <rect x="-52" y="20"  width="104" height="32" rx="4" stroke-width="3.5"/>
+      <line x1="-40" y1="-36" x2="-16" y2="-36" stroke-width="2.5"/>
+      <line x1="-40" y1="0"   x2="-16" y2="0"   stroke-width="2.5"/>
+      <line x1="-40" y1="36"  x2="-16" y2="36"  stroke-width="2.5"/>
+      <circle cx="28" cy="-36" r="3.5" fill="#111" stroke="none"/>
+      <circle cx="40" cy="-36" r="3.5" fill="#111" stroke="none"/>
+      <circle cx="28" cy="0"   r="3.5" fill="#111" stroke="none"/>
+      <circle cx="40" cy="0"   r="3.5" fill="#111" stroke="none"/>
+      <circle cx="28" cy="36"  r="3.5" fill="#111" stroke="none"/>
+      <circle cx="40" cy="36"  r="3.5" fill="#111" stroke="none"/>
+    </g>
+
+    <!-- Basis data -->
+    <g id="db" fill="none" stroke="#111" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="0" cy="-34" rx="46" ry="15" stroke-width="3.5"/>
+      <line x1="-46" y1="-34" x2="-46" y2="34" stroke-width="3.5"/>
+      <line x1="46"  y1="-34" x2="46"  y2="34" stroke-width="3.5"/>
+      <path d="M-46 34 A46 15 0 0 0 46 34" stroke-width="3.5"/>
+      <path d="M-46 -6 A46 15 0 0 0 46 -6" stroke-width="2.5"/>
+      <path d="M-46 14 A46 15 0 0 0 46 14" stroke-width="2.5"/>
+    </g>
+
+    <!-- Perisai = firewall / WAF -->
+    <g id="shield" fill="none" stroke="#111" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 -58 L52 -34 L52 6 C52 40 0 58 0 58 C0 58 -52 40 -52 6 L-52 -34 Z" stroke-width="3.5"/>
+      <path d="M-19 0 L-6 14 L20 -16" stroke-width="3.5"/>
+    </g>
+  </defs>
+
+  <!-- ================= Pengguna & pintu masuk ================= -->
+
+  <use href="#phone" x="110" y="140"/>
+  <text x="110" y="240" font-size="17" font-weight="700" fill="#111" text-anchor="middle">HP</text>
+  <text x="110" y="260" font-size="13" fill="#555" text-anchor="middle">Supplier</text>
+
+  <use href="#laptop" x="790" y="140"/>
+  <text x="790" y="240" font-size="17" font-weight="700" fill="#111" text-anchor="middle">Laptop</text>
+  <text x="790" y="260" font-size="13" fill="#555" text-anchor="middle">Supplier &amp; Staf JNE</text>
+
+  <text x="450" y="52" font-size="17" font-weight="700" fill="#111" text-anchor="middle">Firewall / WAF</text>
+  <text x="450" y="71" font-size="13" fill="#555" text-anchor="middle">Perimeter jaringan JNE</text>
+  <use href="#shield" x="450" y="147"/>
+
+  <line x1="152" y1="140" x2="392" y2="140" stroke="#111" stroke-width="9" stroke-dasharray="9 13" fill="none"/>
+  <line x1="508" y1="140" x2="724" y2="140" stroke="#111" stroke-width="9" stroke-dasharray="9 13" fill="none"/>
+  <line x1="450" y1="210" x2="450" y2="298" stroke="#111" stroke-width="9" stroke-dasharray="9 13" fill="none"/>
+
+  <!-- ================= Server on-premise ================= -->
+
+  <rect x="90" y="300" width="720" height="482" rx="18"
+        fill="none" stroke="#111" stroke-width="2.5" stroke-dasharray="10 8"/>
+
+  <text x="118" y="338" font-size="15" font-weight="700" fill="#111" letter-spacing="0.6">SERVER ON-PREMISE JNE</text>
+  <text x="118" y="358" font-size="13" fill="#555">Docker Compose · satu host</text>
+
+  <!-- Frontend -->
+  <use href="#server" x="400" y="424"/>
+  <text x="474" y="416" font-size="17" font-weight="700" fill="#111">Frontend</text>
+  <text x="474" y="436" font-size="13" fill="#555">Next.js · container web</text>
+
+  <line x1="400" y1="482" x2="400" y2="530" stroke="#111" stroke-width="9" stroke-dasharray="9 13" fill="none"/>
+
+  <!-- Backend -->
+  <use href="#server" x="400" y="584"/>
+  <text x="474" y="576" font-size="17" font-weight="700" fill="#111">Backend</text>
+  <text x="474" y="596" font-size="13" fill="#555">Go + Gin · container api</text>
+
+  <line x1="400" y1="642" x2="400" y2="690" stroke="#111" stroke-width="9" stroke-dasharray="9 13" fill="none"/>
+
+  <!-- Database -->
+  <use href="#db" x="400" y="724"/>
+  <text x="474" y="716" font-size="17" font-weight="700" fill="#111">Database</text>
+  <text x="474" y="736" font-size="13" fill="#555">PostgreSQL · volume persisten</text>
+
+  <!-- ================= Keterangan ================= -->
+  <text x="450" y="830" font-size="18" fill="#111" text-anchor="middle">Gambar 8. Physical Architecture</text>
+  <text x="450" y="856" font-size="13" fill="#555" text-anchor="middle">Sistem Registrasi Supplier &amp; Tax Mapping — PT Jalur Nugraha Ekakurir (JNE)</text>
+</svg>

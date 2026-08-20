@@ -50,6 +50,8 @@ func Fields(v *model.Vendor) []model.FieldRef {
 	b.add("address", "Alamat", v.Address)
 	b.add("province", "Provinsi", v.Province)
 	b.add("city", "Kota/Kabupaten", v.City)
+	b.add("district", "Kecamatan", v.District)
+	b.add("village", "Kelurahan/Desa", v.Village)
 	b.add("postal_code", "Kode Pos", v.PostalCode)
 	b.add("email", "Email Supplier", v.Email)
 	b.add("fax", "Fax", v.Fax)
