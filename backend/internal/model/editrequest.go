@@ -40,7 +40,12 @@ type EditRequestField struct {
 	// NewFileName terisi untuk field dokumen: nama berkas pengganti yang
 	// diunggah supplier bersama permintaannya.
 	NewFileName string `json:"new_file_name,omitempty"`
-	Requested   bool   `json:"requested"`
+	// Reason = alasan untuk paket yang memuat data ini. Anggota satu blok
+	// berbagi alasan yang sama karena memang satu peristiwa.
+	Reason string `json:"reason"`
+	// GroupKey = id blok, atau key datanya sendiri bila berdiri sendiri.
+	GroupKey  string `json:"group_key"`
+	Requested bool   `json:"requested"`
 }
 
 // EditRequest = satu permintaan ubah data.
@@ -69,6 +74,9 @@ type EditRequest struct {
 type EditRequestFieldInput struct {
 	Key      string `json:"key"`
 	NewValue string `json:"new_value"`
+	// Reason diisi per paket: seluruh anggota satu blok mengirim alasan yang
+	// sama, sedangkan data yang berdiri sendiri punya alasannya masing-masing.
+	Reason string `json:"reason"`
 }
 
 // EditRequestInput = pengajuan dari supplier.
@@ -77,7 +85,9 @@ type EditRequestFieldInput struct {
 // supplier tidak lagi menunggu persetujuan hanya untuk bisa mulai mengetik.
 type EditRequestInput struct {
 	Fields []EditRequestFieldInput `json:"fields" binding:"required"`
-	Reason string                  `json:"reason"`
+	// Reason lama (satu untuk seluruh permintaan) masih diterima sebagai
+	// cadangan bagi pemanggil yang belum mengirim alasan per paket.
+	Reason string `json:"reason"`
 }
 
 // EditDecisionInput = keputusan Procurement atas sebuah permintaan.

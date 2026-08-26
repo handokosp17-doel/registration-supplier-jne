@@ -24,6 +24,23 @@ interface ListResponse {
   decider: string;
 }
 
+/** Mengelompokkan usulan per paket, mempertahankan urutan kedatangannya. */
+function groupFields(req: EditRequest) {
+  const order: string[] = [];
+  const byKey: Record<string, { key: string; reason: string; fields: EditRequest["fields"] }> = {};
+
+  req.fields.forEach((f) => {
+    const key = f.group_key || f.field_key;
+    if (!byKey[key]) {
+      byKey[key] = { key, reason: f.reason, fields: [] };
+      order.push(key);
+    }
+    byKey[key].fields.push(f);
+  });
+
+  return order.map((k) => byKey[k]);
+}
+
 export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState("");
@@ -103,45 +120,53 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
               <span className="ml-auto text-[11px] text-zinc-400">Diajukan {req.created_at}</span>
             </div>
 
-            <p className="mt-2 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs leading-relaxed text-zinc-700">
-              <span className="font-semibold">Alasan supplier: </span>
-              {req.reason || "—"}
-            </p>
-
             <div className="mt-2.5">
               <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-400">
                 Perubahan yang diusulkan ({req.fields.length})
               </p>
 
-              {/* Isi lama dan usulan barunya ditampilkan berdampingan.
-                  Procurement memutuskan di atas isi yang sebenarnya, bukan
-                  sekadar daftar nama data. */}
-              <ul className="mt-1.5 divide-y divide-jne-border/40 overflow-hidden rounded-lg border border-jne-border">
-                {req.fields.map((f) => (
-                  <li
-                    key={f.field_key}
-                    className={`px-3 py-2 ${f.requested ? "bg-sky-50/50" : "bg-amber-50/50"}`}
-                  >
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
-                      {!f.requested && (
-                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                          ikut terkait
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
-                        {f.old_value || "(kosong)"}
-                      </span>
-                      <span className="text-zinc-300">→</span>
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
-                        {f.new_file_name ? `berkas baru: ${f.new_file_name}` : f.new_value || "(kosong)"}
-                      </span>
-                    </div>
-                  </li>
+              {/* Dikelompokkan per paket, masing-masing dengan alasannya sendiri.
+                  Satu permintaan bisa memuat dua peristiwa yang tidak
+                  berhubungan — pindah kantor sekaligus ganti bank — dan satu
+                  alasan gabungan membuat keduanya tidak bisa dinilai terpisah. */}
+              <div className="mt-1.5 flex flex-col gap-2">
+                {groupFields(req).map((g) => (
+                  <div key={g.key} className="overflow-hidden rounded-lg border border-jne-border">
+                    <p className="border-b border-jne-border bg-jne-bg/60 px-3 py-1.5 text-[11px] leading-relaxed text-zinc-700">
+                      <span className="font-semibold">Alasan: </span>
+                      {g.reason || "—"}
+                    </p>
+                    <ul className="divide-y divide-jne-border/40">
+                      {g.fields.map((f) => (
+                        <li
+                          key={f.field_key}
+                          className={`px-3 py-2 ${f.requested ? "bg-sky-50/50" : "bg-amber-50/50"}`}
+                        >
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
+                            {!f.requested && (
+                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                ikut terkait
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
+                              {f.old_value || "(kosong)"}
+                            </span>
+                            <span className="text-zinc-300">→</span>
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                              {f.new_file_name
+                                ? `berkas baru: ${f.new_file_name}`
+                                : f.new_value || "(kosong)"}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
               {req.required_docs && req.required_docs.length > 0 && (
                 <p className="mt-2 text-[11px] leading-relaxed text-amber-900">
                   Perubahan ini menyentuh data sensitif — pastikan berkas pendukungnya ikut

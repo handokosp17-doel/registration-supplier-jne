@@ -4,6 +4,12 @@
 //
 // Form masuk ada di /admin/login. Detail dan verifikasi di
 // /admin/registrations/<id>.
+//
+// Kendali tabel sengaja dirampingkan: kartu ringkasan sekaligus menjadi filter
+// status, dan sisa kendali (cari, filter tim, export, refresh) berkumpul di satu
+// baris tepat di atas tabel. Sebelumnya angka dan filternya terpisah — kartu
+// "Menunggu Review: 12" berdiri sendiri, lalu ada tombol "Menunggu Review (12)"
+// di bawahnya. Dua elemen, satu maksud.
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
@@ -82,13 +88,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
     return matchSearch && matchStatus && matchTeam;
   });
 
-  const filterTabs: [StatusFilter, string][] = [
-    ["all", `Semua (${vendors.length})`],
-    ["submitted", `Menunggu Review (${countBy("submitted")})`],
-    ["rejected", `Perlu Perbaikan (${countBy("rejected")})`],
-    ["approved", `Disetujui (${countBy("approved")})`],
-    ["draft", `Draft (${countBy("draft")})`],
-  ];
+  const draftCount = countBy("draft");
 
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
@@ -116,83 +116,79 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       </header>
 
       <main className="mx-auto mt-6 max-w-6xl px-4">
+        {/* Kartu ringkasan = filter status. Angka dan tombolnya jadi satu benda,
+            jadi "12 menunggu review" dan "lihat yang 12 itu" tidak lagi terpisah. */}
         <div className="mb-5 grid animate-fade-in grid-cols-2 gap-3 lg:grid-cols-4">
-          <SummaryCard label="Total Vendor" value={vendors.length} tone="navy" />
-          <SummaryCard label="Menunggu Review" value={countBy("submitted")} tone="amber" />
-          <SummaryCard label="Perlu Perbaikan" value={countBy("rejected")} tone="red" />
-          <SummaryCard label="Disetujui" value={countBy("approved")} tone="emerald" />
+          <SummaryCard
+            label="Total Vendor"
+            value={vendors.length}
+            tone="navy"
+            note={draftCount > 0 ? `termasuk ${draftCount} draft` : undefined}
+            active={statusFilter === "all"}
+            onClick={() => setStatusFilter("all")}
+          />
+          <SummaryCard
+            label="Menunggu Review"
+            value={countBy("submitted")}
+            tone="amber"
+            active={statusFilter === "submitted"}
+            onClick={() => setStatusFilter("submitted")}
+          />
+          <SummaryCard
+            label="Perlu Perbaikan"
+            value={countBy("rejected")}
+            tone="red"
+            active={statusFilter === "rejected"}
+            onClick={() => setStatusFilter("rejected")}
+          />
+          <SummaryCard
+            label="Disetujui"
+            value={countBy("approved")}
+            tone="emerald"
+            active={statusFilter === "approved"}
+            onClick={() => setStatusFilter("approved")}
+          />
         </div>
 
         <EditRequestsPanel onSessionExpired={onLogout} />
-
-        <ExportPanel onSessionExpired={onLogout} />
-
-        <div className="mb-4 flex flex-wrap gap-2">
-          {filterTabs.map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setStatusFilter(key)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${statusFilter === key
-                  ? "bg-jne-navy text-white shadow-sm"
-                  : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
-                }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {teams.length > 1 && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-              Menunggu tim
-            </span>
-            <button
-              onClick={() => setTeamFilter("")}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                teamFilter === ""
-                  ? "bg-jne-navy text-white shadow-sm"
-                  : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
-              }`}
-            >
-              Semua tim
-            </button>
-            {teams.map((t) => (
-              <button
-                key={t.role}
-                onClick={() => setTeamFilter(t.role)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                  teamFilter === t.role
-                    ? "bg-jne-red text-white shadow-sm"
-                    : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg"
-                }`}
-              >
-                {t.role_label} ({waitingCount(t.role)})
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <input
-            className="w-full max-w-sm rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400"
-            placeholder="Cari vendor / no. registrasi / kategori…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button
-            onClick={load}
-            className="rounded-lg border border-jne-border bg-white px-4 py-2.5 text-sm font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:bg-jne-bg"
-          >
-            ↻ Refresh
-          </button>
-        </div>
 
         {error && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
             {error}
           </div>
         )}
+
+        {/* Baris aksi: cari — spacer — filter tim — export — refresh. */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input
+            className="min-w-0 flex-1 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400 sm:max-w-sm"
+            placeholder="Cari vendor / no. registrasi / kategori…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <div className="ml-auto flex items-center gap-2">
+            {teams.length > 1 && (
+              <TeamFilterMenu
+                teams={teams}
+                value={teamFilter}
+                onChange={setTeamFilter}
+                countOf={waitingCount}
+              />
+            )}
+
+            <ExportPanel onSessionExpired={onLogout} />
+
+            <button
+              onClick={load}
+              title="Muat ulang daftar"
+              className="flex items-center gap-1.5 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:bg-jne-bg"
+            >
+              <RefreshIcon spinning={loading} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          </div>
+        </div>
 
         <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
           <div className="overflow-x-auto">
@@ -235,75 +231,206 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function SummaryCard({ label, value, tone }: { label: string; value: number; tone: "navy" | "amber" | "red" | "emerald" }) {
+/**
+ * Filter tim.
+ *
+ * Bukan <select> bawaan: menu native digambar oleh sistem operasi, jadi
+ * warnanya mengikuti tema OS dan tidak bisa disamakan dengan tombol Export
+ * maupun panel di sebelahnya. Satu-satunya cara membuatnya konsisten adalah
+ * menggambar menunya sendiri.
+ */
+function TeamFilterMenu({
+  teams,
+  value,
+  onChange,
+  countOf,
+}: {
+  teams: TeamStatus[];
+  value: string;
+  onChange: (role: string) => void;
+  countOf: (role: string) => number;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = teams.find((t) => t.role === value);
+  const label = selected ? selected.role_label : "Semua Tim";
+
+  const pick = (role: string) => {
+    onChange(role);
+    setOpen(false);
+  };
+
+  const itemCls = (activeItem: boolean) =>
+    `flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+      activeItem ? "bg-jne-bg font-bold text-jne-navy" : "font-medium text-zinc-600 hover:bg-jne-bg/60"
+    }`;
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        title="Tampilkan hanya yang bagiannya belum diselesaikan tim ini"
+        aria-expanded={open}
+        className={`flex items-center gap-1.5 rounded-lg border bg-white px-3 py-2.5 text-sm font-semibold shadow-sm transition-all duration-200 hover:bg-jne-bg ${
+          value ? "border-jne-red text-jne-red" : "border-jne-border text-jne-navy"
+        }`}
+      >
+        <span className="max-w-[9rem] truncate">{label}</span>
+        <ChevronIcon open={open} />
+      </button>
+
+      {open && (
+        <>
+          {/* Klik di luar menu menutupnya. */}
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
+
+          <div className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-jne-border bg-white p-1.5 shadow-lg">
+            <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+              Menunggu tim
+            </p>
+
+            <button onClick={() => pick("")} className={itemCls(value === "")}>
+              <CheckMark shown={value === ""} />
+              Semua Tim
+            </button>
+
+            {teams.map((t) => (
+              <button key={t.role} onClick={() => pick(t.role)} className={itemCls(value === t.role)}>
+                <CheckMark shown={value === t.role} />
+                <span className="min-w-0 flex-1 truncate">{t.role_label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    countOf(t.role) > 0 ? "bg-amber-100 text-amber-800" : "bg-jne-bg text-zinc-400"
+                  }`}
+                >
+                  {countOf(t.role)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Ruang centangnya selalu disediakan, supaya label tidak bergeser saat dipilih. */
+function CheckMark({ shown }: { shown: boolean }) {
+  return (
+    <span className="w-3.5 shrink-0 text-jne-red" aria-hidden>
+      {shown && (
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5">
+          <path
+            fillRule="evenodd"
+            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+            clipRule="evenodd"
+          />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+      aria-hidden
+    >
+      <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function RefreshIcon({ spinning }: { spinning?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      className={`h-4 w-4 ${spinning ? "animate-spin" : ""}`}
+      aria-hidden
+    >
+      <path d="M16.5 10a6.5 6.5 0 11-1.9-4.6" strokeLinecap="round" />
+      <path d="M16.5 3v3.2h-3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  tone,
+  note,
+  active,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  tone: "navy" | "amber" | "red" | "emerald";
+  note?: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   const cls = {
     navy: "text-jne-navy",
     amber: "text-amber-700",
     red: "text-jne-red",
     emerald: "text-emerald-700",
   }[tone];
+
   return (
-    <div className="rounded-2xl border border-jne-border bg-white p-4 shadow-sm">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition-all duration-200 hover:border-jne-navy/40 hover:shadow ${
+        active ? "border-jne-navy ring-2 ring-jne-navy/15" : "border-jne-border"
+      }`}
+    >
       <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{label}</p>
       <p className={`mt-1 text-2xl font-bold ${cls}`}>{value}</p>
-    </div>
+      {/* Draft tidak punya kartunya sendiri — ia milik supplier yang belum
+          mengirim, bukan antrean kerja tim internal. Cukup disebut angkanya. */}
+      {note && <p className="mt-0.5 text-[10px] text-zinc-400">{note}</p>}
+    </button>
   );
 }
 
-
 /**
- * Ringkasan posisi tiap tim di kolom Status.
+ * Ringkasan posisi tiap tim, dijadikan satu tooltip pada lencana status.
  *
- * Tim yang sudah selesai menampilkan username penyelesainya lewat tooltip —
- * pertanyaan "siapa yang sudah approve" paling sering muncul di sini, sebelum
- * orang membuka halaman detail.
+ * Sebelumnya tiga lencana tim ikut tercetak di setiap baris, jadi satu kolom
+ * memuat empat lencana sekaligus dan tabel terbaca seperti dinding warna.
+ * Pertanyaan "siapa yang sudah approve" tetap terjawab — hanya saat ditanya,
+ * lewat hover, dan selengkapnya tetap ada di halaman detail.
  */
-function TeamChips({ teams, status }: { teams: TeamStatus[]; status: RegistrationStatus }) {
-  if (teams.length === 0 || status === "draft") return null;
+function teamSummary(teams: TeamStatus[], status: RegistrationStatus): string {
+  if (teams.length === 0 || status === "draft") return "";
 
   // Registrasi lama yang sudah final tapi tak punya jejak sign-off sama sekali:
-  // ini data dari sebelum pembagian tim ada. Menampilkan ketiganya sebagai
-  // "belum diperiksa" justru bertentangan dengan status "Disetujui".
+  // ini data dari sebelum pembagian tim ada.
   const anyDone = teams.some((t) => t.done);
-  if (!anyDone && status !== "submitted") {
-    return (
-      <p className="mt-1.5 text-[10px] text-zinc-400">Diverifikasi sebelum pembagian tim berlaku</p>
-    );
-  }
+  if (!anyDone && status !== "submitted") return "Diverifikasi sebelum pembagian tim berlaku";
 
-  return (
-    <div className="mt-1.5 flex flex-wrap gap-1">
-      {teams.map((t) => {
-        const title = t.done
-          ? `${t.role_label} — selesai oleh ${t.reviewer || "?"}${t.signed_at ? ` (${t.signed_at})` : ""}` +
-            (t.has_rejection ? ", ada penolakan" : "")
-          : `${t.role_label} — belum diperiksa`;
-
-        return (
-          <span
-            key={t.role}
-            title={title}
-            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-              !t.done
-                ? "bg-zinc-100 text-zinc-500"
-                : t.has_rejection
-                  ? "bg-red-100 text-jne-red"
-                  : "bg-emerald-100 text-emerald-800"
-            }`}
-          >
-            {t.done ? (t.has_rejection ? "✕" : "✓") : "○"} {t.role_label}
-            {t.done && t.reviewer && (
-              <span className="ml-1 font-normal opacity-75">{t.reviewer}</span>
-            )}
-          </span>
-        );
-      })}
-    </div>
-  );
+  return teams
+    .map((t) => {
+      if (!t.done) return `○ ${t.role_label} — belum diperiksa`;
+      const who = `selesai oleh ${t.reviewer || "?"}${t.signed_at ? ` (${t.signed_at})` : ""}`;
+      return `${t.has_rejection ? "✕" : "✓"} ${t.role_label} — ${who}${t.has_rejection ? ", ada penolakan" : ""}`;
+    })
+    .join("\n");
 }
 
 function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
   const status = (v.status ?? "submitted") as RegistrationStatus;
+  const teams = v.teams ?? [];
+  const summary = teamSummary(teams, status);
+  const doneCount = teams.filter((t) => t.done).length;
 
   return (
     <tr className="cursor-pointer transition-colors hover:bg-jne-bg/70" onClick={onOpen}>
@@ -314,11 +441,20 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
         <p className="text-xs text-zinc-400">{v.npwp_nitku || "NPWP belum diisi"}</p>
       </td>
-      <td className="px-4 py-3">
-        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}>
+      <td className="whitespace-nowrap px-4 py-3">
+        <span
+          title={summary || undefined}
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}
+        >
           {STATUS_LABEL[status]}
+          {/* Satu angka menggantikan tiga lencana: cukup untuk tahu ada yang
+              tertinggal, rinciannya menyusul lewat tooltip. */}
+          {status === "submitted" && teams.length > 0 && (
+            <span className="font-semibold opacity-70">
+              {doneCount}/{teams.length}
+            </span>
+          )}
         </span>
-        <TeamChips teams={v.teams ?? []} status={status} />
       </td>
       <td className="px-4 py-3">
         <span className="rounded-full bg-jne-bg px-2.5 py-1 text-xs font-semibold text-jne-navy">

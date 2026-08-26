@@ -40,7 +40,15 @@ import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
-import { ADDRESS_KEYS, CONTACT_COLUMNS, changedProposals, currentValue, fixKeysOf } from "./fieldKeys";
+import {
+  ADDRESS_KEYS,
+  CONTACT_COLUMNS,
+  changedProposals,
+  currentValue,
+  fixKeysOf,
+  groupKeyOf,
+  groupTitle,
+} from "./fieldKeys";
 
 interface DetailResponse {
   vendor: Vendor;
@@ -82,7 +90,8 @@ export default function VendorRegistrationDetailPage() {
   const [proposals, setProposals] = useState<Record<string, string>>({});
   // Berkas pengganti untuk field dokumen, dikunci pada key dokumennya.
   const [files, setFiles] = useState<Record<string, File>>({});
-  const [reason, setReason] = useState("");
+  // Alasan per paket: kunci = id blok, atau key data bila berdiri sendiri.
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [requesting, setRequesting] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState(false);
 
@@ -224,8 +233,7 @@ export default function VendorRegistrationDetailPage() {
       fd.append(
         "payload",
         JSON.stringify({
-          reason,
-          fields: changedProposals(data.vendor, proposals, files),
+          fields: changedProposals(data.vendor, proposals, files, data.blocks ?? [], reasons),
         })
       );
       Object.entries(files).forEach(([key, file]) => fd.append(`file.${key}`, file));
@@ -242,7 +250,7 @@ export default function VendorRegistrationDetailPage() {
       setPicked([]);
       setProposals({});
       setFiles({});
-      setReason("");
+      setReasons({});
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mengirim permintaan");
@@ -332,7 +340,19 @@ export default function VendorRegistrationDetailPage() {
     });
 
   // Usulan yang benar-benar berbeda dari isi sekarang.
-  const pendingChanges = changedProposals(v, proposals, files);
+  const pendingChanges = changedProposals(v, proposals, files, data.blocks ?? [], reasons);
+  // Paket yang benar-benar berubah — hanya itu yang perlu dijelaskan.
+  const activeGroups = Array.from(
+    new Set(pendingChanges.map((p) => groupKeyOf(p.key, data.blocks ?? [])))
+  );
+  const missingReasons = activeGroups.filter((g) => !(reasons[g] ?? "").trim());
+
+  const setReason = (group: string, value: string) =>
+    setReasons((s) => ({ ...s, [group]: value }));
+
+  /** Anggota satu paket yang isinya benar-benar berubah. */
+  const changedInGroup = (group: string) =>
+    pendingChanges.filter((p) => groupKeyOf(p.key, data.blocks ?? []) === group);
 
   return (
     <div className="min-h-screen bg-jne-bg pb-32">
@@ -436,6 +456,18 @@ export default function VendorRegistrationDetailPage() {
                   edits={edits}
                   proposals={proposals}
                   files={files}
+                  groupKey={groupKeyOf(f.key, data.blocks ?? [])}
+                  groupTitle={groupTitle(f.key, data.blocks ?? [], f.label)}
+                  isGroupLead={
+                    picked.filter((k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? []))[0] ===
+                    f.key
+                  }
+                  groupReason={reasons[groupKeyOf(f.key, data.blocks ?? [])] ?? ""}
+                  groupChanged={changedInGroup(groupKeyOf(f.key, data.blocks ?? [])).length}
+                  groupSize={
+                    picked.filter((k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? [])).length
+                  }
+                  onReason={setReason}
                   ruleFor={ruleFor}
                   onEdit={setEdit}
                   onProposal={setProposal}
@@ -466,18 +498,24 @@ export default function VendorRegistrationDetailPage() {
               )}
             </p>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <label className="min-w-0 flex-1">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
-                  Alasan perubahan <span className="text-jne-red">*</span>
-                </span>
-                <input
-                  className={fixInputCls}
-                  value={reason}
-                  maxLength={500}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="mis. Kantor pindah ke alamat baru sejak 1 Oktober 2026"
-                />
-              </label>
+              <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-600">
+                {pendingChanges.length === 0 ? (
+                  <>Belum ada isi yang berbeda dari data sekarang.</>
+                ) : missingReasons.length > 0 ? (
+                  <>
+                    <strong className="text-jne-red">
+                      {missingReasons.length} alasan belum diisi.
+                    </strong>{" "}
+                    Setiap paket dijelaskan sendiri-sendiri — kotak alasannya ada di baris
+                    pertama tiap paket di atas.
+                  </>
+                ) : (
+                  <>
+                    <strong>{pendingChanges.length} perubahan</strong> dalam {activeGroups.length}{" "}
+                    paket, semuanya sudah ada alasannya.
+                  </>
+                )}
+              </p>
               <div className="flex shrink-0 gap-2">
                 <button
                   onClick={() => {
@@ -485,6 +523,7 @@ export default function VendorRegistrationDetailPage() {
                     setPicked([]);
                     setProposals({});
                     setFiles({});
+                    setReasons({});
                   }}
                   className="rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
                 >
@@ -492,9 +531,13 @@ export default function VendorRegistrationDetailPage() {
                 </button>
                 <button
                   onClick={() => setConfirmRequest(true)}
-                  disabled={pendingChanges.length === 0 || reason.trim() === "" || requesting}
+                  disabled={pendingChanges.length === 0 || missingReasons.length > 0 || requesting}
                   title={
-                    pendingChanges.length === 0 ? "Belum ada isi yang berbeda dari data sekarang" : ""
+                    pendingChanges.length === 0
+                      ? "Belum ada isi yang berbeda dari data sekarang"
+                      : missingReasons.length > 0
+                        ? "Masih ada paket yang belum diberi alasan"
+                        : ""
                   }
                   className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
                 >
@@ -570,8 +613,9 @@ export default function VendorRegistrationDetailPage() {
         title="Kirim permintaan perubahan?"
         description={
           <>
-            <strong>{pendingChanges.length} perubahan</strong> akan diajukan ke tim{" "}
-            {data.request_owner}, lengkap dengan isi barunya.
+            <strong>{pendingChanges.length} perubahan</strong> dalam {activeGroups.length} paket
+            akan diajukan ke tim {data.request_owner}, lengkap dengan isi baru dan alasan
+            masing-masing.
           </>
         }
         highlight="Data Anda yang sekarang tetap berlaku sampai Procurement menyetujui. Setelah disetujui, perubahannya langsung diterapkan dan diverifikasi tim pemilik data."
@@ -617,6 +661,13 @@ function FieldRow({
   edits,
   proposals,
   files,
+  groupKey,
+  groupTitle: groupName,
+  isGroupLead,
+  groupReason,
+  groupChanged,
+  groupSize,
+  onReason,
   ruleFor,
   onEdit,
   onProposal,
@@ -643,6 +694,16 @@ function FieldRow({
   /** Nilai usulan saat mode pengajuan; terpisah dari edits agar tidak tercampur. */
   proposals: Record<string, string>;
   files: Record<string, File>;
+  /** Paket tempat data ini bernaung: id blok, atau key-nya sendiri. */
+  groupKey: string;
+  groupTitle: string;
+  /** true = baris pertama paket ini; di sinilah kotak alasan dipasang. */
+  isGroupLead: boolean;
+  groupReason: string;
+  /** Berapa anggota paket yang benar-benar berubah, dan berapa yang terbuka. */
+  groupChanged: number;
+  groupSize: number;
+  onReason: (group: string, value: string) => void;
   ruleFor: (fixKey: string) => FieldRule | undefined;
   onEdit: (fixKey: string, value: string) => void;
   onProposal: (fixKey: string, value: string) => void;
@@ -803,6 +864,37 @@ function FieldRow({
                   dirty={fixKeysOf(field.key).some((fk) => fk in store)}
                   onEdit={write}
                 />
+              )}
+
+              {/* Alasan dan mitigasi paket, hanya di baris pertamanya. */}
+              {proposing && isGroupLead && (
+                <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50/60 p-3">
+                  {groupSize > 1 && (
+                    <p className="mb-2 text-[11px] leading-relaxed text-sky-900">
+                      Paket <strong>{groupName}</strong> membuka {groupSize} data.{" "}
+                      <strong>
+                        {groupChanged === 0
+                          ? "Belum ada yang berubah"
+                          : `${groupChanged} di antaranya berubah`}
+                      </strong>{" "}
+                      — yang isinya Anda biarkan sama tidak ikut diajukan. Pindah alamat di
+                      kecamatan yang sama? Cukup ubah Alamat Lengkap; Provinsi dan Kota tidak
+                      perlu disentuh.
+                    </p>
+                  )}
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold text-sky-900">
+                      Alasan perubahan {groupName} <span className="text-jne-red">*</span>
+                    </span>
+                    <input
+                      className={fixInputCls}
+                      value={groupReason}
+                      maxLength={500}
+                      onChange={(e) => onReason(groupKey, e.target.value)}
+                      placeholder="mis. Kantor pindah sejak 1 Oktober 2026"
+                    />
+                  </label>
+                </div>
               )}
 
               {Boolean(reason) && !ready && !isDocument && !isAddressFollower && (

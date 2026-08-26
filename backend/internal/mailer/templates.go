@@ -127,20 +127,41 @@ Data yang sudah disetujui tidak perlu diubah.%s`,
 
 // ================= Permintaan ubah data setelah disetujui =================
 
-// changeList menyusun daftar "sebelum → sesudah" yang dipakai beberapa email.
+// changeList menyusun daftar "sebelum → sesudah", dikelompokkan per paket.
+//
+// Satu permintaan bisa memuat dua peristiwa yang tidak berhubungan — pindah
+// kantor sekaligus ganti bank. Mengelompokkannya membuat alasan masing-masing
+// menempel pada perubahan yang dijelaskannya.
 func changeList(fields []model.EditRequestField) string {
 	var sb strings.Builder
+
+	order := []string{}
+	byGroup := map[string][]model.EditRequestField{}
 	for _, f := range fields {
-		sb.WriteString("  - " + f.Label + "\n")
-		sb.WriteString("      sebelum : " + orDash(f.OldValue) + "\n")
-		if f.NewFileName != "" {
-			sb.WriteString("      sesudah : berkas baru \"" + f.NewFileName + "\"\n")
-		} else {
-			sb.WriteString("      sesudah : " + orDash(f.NewValue) + "\n")
+		if _, seen := byGroup[f.GroupKey]; !seen {
+			order = append(order, f.GroupKey)
 		}
-		if !f.Requested {
-			sb.WriteString("      (ikut berubah karena terkait dengan data di atas)\n")
+		byGroup[f.GroupKey] = append(byGroup[f.GroupKey], f)
+	}
+
+	for _, g := range order {
+		group := byGroup[g]
+		if reason := strings.TrimSpace(group[0].Reason); reason != "" {
+			sb.WriteString("  Alasan: " + reason + "\n")
 		}
+		for _, f := range group {
+			sb.WriteString("  - " + f.Label + "\n")
+			sb.WriteString("      sebelum : " + orDash(f.OldValue) + "\n")
+			if f.NewFileName != "" {
+				sb.WriteString("      sesudah : berkas baru \"" + f.NewFileName + "\"\n")
+			} else {
+				sb.WriteString("      sesudah : " + orDash(f.NewValue) + "\n")
+			}
+			if !f.Requested {
+				sb.WriteString("      (ikut berubah karena terkait dengan data di atas)\n")
+			}
+		}
+		sb.WriteString("\n")
 	}
 	return sb.String()
 }
@@ -158,16 +179,15 @@ func orDash(s string) string {
 // Tim selain Procurement tidak bisa memutuskan apa pun di sini, tetapi perlu
 // tahu bahwa ada perubahan yang mungkin menyentuh bagiannya sebentar lagi —
 // menunggu ringkasan harian terlalu lambat untuk hal yang menahan pekerjaan.
-func EditRequestSubmitted(to string, v *model.Vendor, fields []model.EditRequestField, reason, decider string) {
+func EditRequestSubmitted(to string, v *model.Vendor, fields []model.EditRequestField, decider string) {
 	body := fmt.Sprintf(`Halo tim JNE,
 
 Ada supplier yang mengajukan perubahan data pada registrasi yang sudah disetujui.
 
 Nomor Registrasi : %s
 Nama Supplier    : %s
-Alasan supplier  : %s
 
-Perubahan yang diusulkan (%d data):
+Perubahan yang diusulkan (%d data), beserta alasan tiap paketnya:
 
 %s
 Status: MENUNGGU PERSETUJUAN %s.
@@ -178,7 +198,7 @@ antrean verifikasi tim pemiliknya dan Anda akan menerima email lanjutan.
 
 Buka dashboard untuk melihat rinciannya:
 %s%s`,
-		v.RegistrationNo, v.VendorName, reason, len(fields), changeList(fields),
+		v.RegistrationNo, v.VendorName, len(fields), changeList(fields),
 		strings.ToUpper(decider), decider,
 		config.Get().Server.FrontendURL, signature)
 

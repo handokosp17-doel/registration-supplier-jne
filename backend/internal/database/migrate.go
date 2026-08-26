@@ -305,6 +305,17 @@ ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_value TEXT N
 ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_file_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS new_stored_name TEXT NOT NULL DEFAULT '';
 
+-- Alasan disimpan PER DATA, bukan satu untuk seluruh permintaan.
+--
+-- Satu permintaan bisa memuat hal-hal yang tidak berhubungan — pindah kantor
+-- sekaligus ganti bank. Satu kotak alasan memaksa keduanya dijelaskan dalam
+-- satu kalimat, dan Procurement kehilangan dasar untuk menilai masing-masing.
+-- Anggota satu blok berbagi alasan yang sama karena memang satu peristiwa.
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS reason TEXT NOT NULL DEFAULT '';
+-- group_key = id blok (mis. "alamat") atau key datanya sendiri bila berdiri
+-- sendiri. Dipakai untuk mengelompokkan kembali saat ditampilkan.
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS group_key TEXT NOT NULL DEFAULT '';
+
 -- Hanya boleh ada satu permintaan yang MENUNGGU KEPUTUSAN per registrasi, supaya
 -- Procurement tidak menerima antrean permintaan kembar dari supplier yang sama.
 --

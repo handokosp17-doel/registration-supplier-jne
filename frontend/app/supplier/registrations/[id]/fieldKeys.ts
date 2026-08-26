@@ -6,7 +6,7 @@
 // Satu contact person diwakili satu key review, tetapi punya beberapa kolom
 // yang bisa diubah — itulah kenapa keduanya tidak selalu satu lawan satu.
 
-import { Contact, Vendor } from "@/lib/types";
+import { Contact, FieldBlock, Vendor } from "@/lib/types";
 
 export const CONTACT_COLUMNS: { col: keyof Contact; label: string }[] = [
   { col: "name", label: "Nama Kontak" },
@@ -71,18 +71,40 @@ export const ADDRESS_KEYS = ["vendor.province", "vendor.city", "vendor.district"
 export function changedProposals(
   v: Vendor,
   proposals: Record<string, string>,
-  files: Record<string, File>
-): { key: string; new_value: string }[] {
-  const out: { key: string; new_value: string }[] = [];
+  files: Record<string, File>,
+  blocks: FieldBlock[] = [],
+  reasons: Record<string, string> = {}
+): { key: string; new_value: string; reason: string }[] {
+  const out: { key: string; new_value: string; reason: string }[] = [];
+  const reasonFor = (key: string) => reasons[groupKeyOf(key, blocks)] ?? "";
 
   Object.entries(proposals).forEach(([key, value]) => {
     const next = value.trim();
     if (!next || next === currentValue(v, key)) return;
-    out.push({ key, new_value: next });
+    out.push({ key, new_value: next, reason: reasonFor(key) });
   });
 
   // Dokumen tidak punya nilai teks; berkasnya menyusul di bagian multipart.
-  Object.keys(files).forEach((key) => out.push({ key, new_value: "" }));
+  Object.keys(files).forEach((key) =>
+    out.push({ key, new_value: "", reason: reasonFor(key) })
+  );
 
   return out;
+}
+
+/**
+ * Paket sebuah data: id blok bila ia anggota blok, atau key datanya sendiri.
+ *
+ * Dipakai untuk mengelompokkan alasan — satu peristiwa (pindah kantor) cukup
+ * dijelaskan sekali, meski menyentuh enam kolom alamat.
+ */
+export function groupKeyOf(key: string, blocks: FieldBlock[]): string {
+  const review = reviewKeyOfFix(key) || key;
+  return blocks.find((b) => b.fields.includes(review))?.id ?? key;
+}
+
+/** Nama paket untuk ditampilkan di label alasan. */
+export function groupTitle(key: string, blocks: FieldBlock[], fallback: string): string {
+  const review = reviewKeyOfFix(key) || key;
+  return blocks.find((b) => b.fields.includes(review))?.label ?? fallback;
 }

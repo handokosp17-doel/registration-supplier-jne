@@ -107,7 +107,8 @@ func scanEditRequests(rows *sql.Rows) ([]model.EditRequest, error) {
 		byID[out[i].ID] = &out[i]
 	}
 	frows, err := database.DB.Query(`
-		SELECT request_id, field_key, requested, old_value, new_value, new_file_name
+		SELECT request_id, field_key, requested, old_value, new_value, new_file_name,
+		       reason, group_key
 		FROM vendor_edit_request_fields
 		WHERE request_id = ANY($1::int[])
 		ORDER BY requested DESC, field_key`, intArray(ids))
@@ -120,7 +121,7 @@ func scanEditRequests(rows *sql.Rows) ([]model.EditRequest, error) {
 		var reqID int
 		var f model.EditRequestField
 		if err := frows.Scan(&reqID, &f.FieldKey, &f.Requested,
-			&f.OldValue, &f.NewValue, &f.NewFileName); err != nil {
+			&f.OldValue, &f.NewValue, &f.NewFileName, &f.Reason, &f.GroupKey); err != nil {
 			return nil, err
 		}
 		if r, ok := byID[reqID]; ok {
@@ -202,8 +203,11 @@ func OpenEditRequest(vendorID int) (*model.EditRequest, error) {
 // Dikirim sebagai multipart karena satu permintaan bisa memuat nilai teks dan
 // berkas pengganti sekaligus:
 //
-//	payload            → JSON { "reason": "...", "fields": [{key, new_value}] }
+//	payload            → JSON { "fields": [{key, new_value, reason}] }
 //	file.<document.9>  → berkas pengganti untuk dokumen tersebut
+//
+// Alasan dikirim per data, dan seluruh anggota satu paket mengirim alasan yang
+// sama — pengelompokannya dikerjakan di sini, bukan dipercayakan ke pemanggil.
 func CreateEditRequest(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -230,11 +234,6 @@ func CreateEditRequest(c *gin.Context) {
 			"Registrasi ini masih bisa Anda ubah langsung.")
 		return
 	}
-	if strings.TrimSpace(in.Reason) == "" {
-		httpx.BadRequest(c, "Alasan perubahan wajib diisi — Procurement memakainya untuk menilai permintaan Anda")
-		return
-	}
-
 	open, err := OpenEditRequest(id)
 	if err != nil {
 		httpx.Internal(c, "vendor.CreateEditRequest/open", err)
@@ -252,6 +251,10 @@ func CreateEditRequest(c *gin.Context) {
 		return
 	}
 
+	// Kolom reason pada permintaan diisi rangkuman alasan tiap paket, supaya
+	// daftar ringkas dan email tetap punya satu baris yang bisa dibaca sekilas.
+	reason := reasonSummary(proposals)
+
 	tx, err := database.DB.Begin()
 	if err != nil {
 		httpx.Internal(c, "vendor.CreateEditRequest/begin", err)
@@ -263,7 +266,7 @@ func CreateEditRequest(c *gin.Context) {
 	if err := tx.QueryRow(`
 		INSERT INTO vendor_edit_requests (vendor_id, requested_by, reason, status)
 		VALUES ($1, $2, $3, $4) RETURNING id`,
-		id, auth.VendorID(c), strings.TrimSpace(in.Reason), model.EditRequestPending,
+		id, auth.VendorID(c), reason, model.EditRequestPending,
 	).Scan(&requestID); err != nil {
 		httpx.Internal(c, "vendor.CreateEditRequest/insert", err)
 		return
@@ -272,9 +275,11 @@ func CreateEditRequest(c *gin.Context) {
 	for _, p := range proposals {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_edit_request_fields
-				(request_id, field_key, requested, old_value, new_value, new_file_name, new_stored_name)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			requestID, p.Key, p.Requested, p.OldValue, p.NewValue, p.FileName, p.StoredName); err != nil {
+				(request_id, field_key, requested, old_value, new_value,
+				 new_file_name, new_stored_name, reason, group_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			requestID, p.Key, p.Requested, p.OldValue, p.NewValue,
+			p.FileName, p.StoredName, p.Reason, p.GroupKey); err != nil {
 			httpx.Internal(c, "vendor.CreateEditRequest/fields", err)
 			return
 		}
@@ -284,7 +289,6 @@ func CreateEditRequest(c *gin.Context) {
 		return
 	}
 
-	reason := strings.TrimSpace(in.Reason)
 	summary := proposalSummary(proposals)
 
 	LogEvent(database.DB, id, v.Revision, "Permintaan ubah data diajukan",
@@ -293,7 +297,7 @@ func CreateEditRequest(c *gin.Context) {
 	// Seluruh tim internal dikabari, bukan hanya Procurement: tim lain perlu
 	// tahu ada perubahan yang mungkin menyentuh bagiannya sebentar lagi.
 	notifyInternal(func(to string) {
-		mailer.EditRequestSubmitted(to, v, summary, reason, workflow.RoleLabel(RoleProcurement))
+		mailer.EditRequestSubmitted(to, v, summary, workflow.RoleLabel(RoleProcurement))
 	})
 
 	log.Printf("permintaan ubah data: vendor=%d request=%d, %d data diusulkan", id, requestID, len(proposals))
@@ -320,6 +324,8 @@ type proposal struct {
 	NewValue   string
 	FileName   string // nama asli berkas pengganti (dokumen)
 	StoredName string // nama berkas di direktori unggahan
+	Reason     string // alasan paket yang memuat data ini
+	GroupKey   string // id blok, atau key datanya sendiri
 }
 
 // collectProposals memvalidasi seluruh data yang diajukan beserta isinya.
@@ -343,6 +349,12 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	askedReview := []string{}
 	seenReview := map[string]bool{}
 
+	// Alasan dikumpulkan per paket, bukan satu untuk seluruh permintaan.
+	// in.Reason lama dipakai sebagai cadangan bagi pemanggil yang belum
+	// dibarui — tanpa itu, permintaan lama akan ditolak tanpa sebab jelas.
+	fallbackReason := strings.TrimSpace(in.Reason)
+	reasons := map[string]string{}
+
 	for _, f := range in.Fields {
 		key := strings.TrimSpace(f.Key)
 		reviewKey := reviewKeyOfRequest(key)
@@ -356,6 +368,9 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		}
 
 		sent[key] = f.NewValue
+		if r := strings.TrimSpace(f.Reason); r != "" {
+			reasons[groupKeyOf(key)] = r
+		}
 		if !seenReview[reviewKey] {
 			seenReview[reviewKey] = true
 			askedReview = append(askedReview, reviewKey)
@@ -419,11 +434,19 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 				maxRequestFields)
 		}
 
+		group := groupKeyOf(key)
+		reason := reasons[group]
+		if reason == "" {
+			reason = fallbackReason
+		}
+
 		p := proposal{
 			Key:       key,
 			Label:     FieldLabel(v, key),
 			Requested: !fromBlock[key],
 			OldValue:  currentValueOf(v, key),
+			Reason:    reason,
+			GroupKey:  group,
 		}
 
 
@@ -460,7 +483,27 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	if len(out) == 0 {
 		return nil, errors.New("Tidak ada data yang bisa diubah dari pilihan Anda")
 	}
+
+	// Setiap paket yang benar-benar berubah harus punya alasannya sendiri.
+	// Diperiksa setelah penyaringan, supaya paket yang ternyata tidak jadi
+	// berubah tidak menuntut alasan untuk sesuatu yang tidak diajukan.
+	for _, p := range out {
+		if strings.TrimSpace(p.Reason) == "" {
+			return nil, fmt.Errorf(
+				"Alasan perubahan %s belum diisi — Procurement memakainya untuk menilai permintaan Anda",
+				groupTitle(p))
+		}
+	}
 	return out, nil
+}
+
+// groupKeyOf menentukan paket sebuah data: id blok bila ia anggota blok, atau
+// key datanya sendiri bila berdiri sendiri.
+func groupKeyOf(key string) string {
+	if b := workflow.BlockOf(reviewKeyOfRequest(key)); b != nil {
+		return b.ID
+	}
+	return key
 }
 
 // sortStrings mengurutkan tanpa menarik package sort hanya untuk satu tempat.
@@ -556,10 +599,40 @@ func proposalSummary(ps []proposal) []model.EditRequestField {
 			OldValue:    p.OldValue,
 			NewValue:    p.NewValue,
 			NewFileName: p.FileName,
+			Reason:      p.Reason,
+			GroupKey:    p.GroupKey,
 			Requested:   p.Requested,
 		})
 	}
 	return out
+}
+
+// reasonSummary merangkai alasan tiap paket menjadi satu kalimat.
+//
+// Kolom reason pada tabel permintaan tetap diisi supaya email dan daftar
+// ringkas punya satu baris yang bisa dibaca sekilas; rinciannya per paket ada
+// pada tiap barisnya.
+func reasonSummary(ps []proposal) string {
+	seen := map[string]bool{}
+	parts := []string{}
+	for _, p := range ps {
+		if p.Reason == "" || seen[p.GroupKey] {
+			continue
+		}
+		seen[p.GroupKey] = true
+		parts = append(parts, groupTitle(p) + ": " + p.Reason)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// groupTitle menamai paket sebuah usulan: nama blok, atau label datanya sendiri.
+func groupTitle(p proposal) string {
+	for _, b := range workflow.Blocks {
+		if b.ID == p.GroupKey {
+			return b.Label
+		}
+	}
+	return p.Label
 }
 
 // GET /api/vendor/registrations/:id/edit-requests — riwayat permintaan supplier.

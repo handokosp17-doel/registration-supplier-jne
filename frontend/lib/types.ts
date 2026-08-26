@@ -286,6 +286,10 @@ export interface EditRequestField {
   new_value: string;
   /** Nama berkas pengganti, untuk field dokumen. */
   new_file_name?: string;
+  /** Alasan paket yang memuat data ini; anggota satu paket berbagi alasan. */
+  reason: string;
+  /** id blok, atau key datanya sendiri bila berdiri sendiri. */
+  group_key: string;
   /** false = ikut berubah karena satu blok dengan data yang diminta. */
   requested: boolean;
 }

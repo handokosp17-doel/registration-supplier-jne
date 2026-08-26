@@ -1,6 +1,10 @@
 "use client";
 
-// Panel export Excel.
+// Export Excel — tombol ringkas di baris aksi tabel, panelnya muncul saat ditekan.
+//
+// Dulu ini kartu selebar halaman yang selalu terbuka di atas tabel. Padahal
+// export dipakai sesekali (akhir bulan), sementara tabelnya dibaca setiap hari:
+// ruang vertikalnya lebih berharga untuk daftar registrasi.
 //
 // Yang diekspor hanya registrasi berstatus "Disetujui" — data yang masih
 // diverifikasi atau perlu diperbaiki belum final, jadi tidak boleh ikut ke
@@ -52,6 +56,16 @@ function iso(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4" aria-hidden>
+      <path d="M10 3v9" strokeLinecap="round" />
+      <path d="M6.5 9L10 12.5 13.5 9" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 14.5V16a1 1 0 001 1h10a1 1 0 001-1v-1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function ExportPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
@@ -94,85 +108,100 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
   )}`;
 
   return (
-    <div className="mb-5 overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
+    <div className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between px-5 py-3 text-left transition-colors hover:bg-jne-bg/60"
+        title="Export registrasi yang sudah disetujui ke Excel"
+        aria-expanded={open}
+        className={`flex items-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-semibold shadow-sm transition-all duration-200 ${
+          open
+            ? "border-jne-navy bg-jne-navy text-white"
+            : "border-jne-border bg-white text-jne-navy hover:bg-jne-bg"
+        }`}
       >
-        <div>
-          <h2 className="text-sm font-bold text-jne-navy">Export Excel</h2>
-          <p className="text-[11px] text-zinc-400">
-            Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan
-          </p>
-        </div>
-        <span className="text-zinc-400">{open ? "▲" : "▼"}</span>
+        <DownloadIcon />
+        <span className="hidden sm:inline">Export</span>
       </button>
 
       {open && (
-        <div className="border-t border-jne-border px-5 py-4">
-          <div className="mb-3 flex flex-wrap gap-2">
-            {PRESETS.map((p) => (
-              <button
-                key={p.label}
-                onClick={() => {
-                  const [f, t] = p.range();
-                  setFrom(f);
-                  setTo(t);
-                }}
-                className="rounded-full border border-jne-border px-3 py-1 text-xs font-semibold text-zinc-500 transition-all hover:bg-jne-bg hover:text-jne-navy"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        <>
+          {/* Klik di luar panel menutupnya. */}
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
 
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-zinc-500">Disetujui dari</span>
-              <input type="date" className={dateCls} value={from} onChange={(e) => setFrom(e.target.value)} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-zinc-500">Sampai</span>
-              <input type="date" className={dateCls} value={to} onChange={(e) => setTo(e.target.value)} />
-            </label>
+          <div className="absolute right-0 top-full z-40 mt-2 w-[20rem] rounded-2xl border border-jne-border bg-white p-4 shadow-lg sm:w-[22rem]">
+            <p className="text-sm font-bold text-jne-navy">Export Excel</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+              Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan.
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  onClick={() => {
+                    const [f, t] = p.range();
+                    setFrom(f);
+                    setTo(t);
+                  }}
+                  className="rounded-full border border-jne-border px-2.5 py-1 text-[11px] font-semibold text-zinc-500 transition-all hover:bg-jne-bg hover:text-jne-navy"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">Disetujui dari</span>
+                <input type="date" className={dateCls} value={from} onChange={(e) => setFrom(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">Sampai</span>
+                <input type="date" className={dateCls} value={to} onChange={(e) => setTo(e.target.value)} />
+              </label>
+            </div>
+
+            <div className="mt-3 min-h-[2rem] text-[11px] leading-relaxed">
+              {error ? (
+                <p className="font-medium text-jne-red">{error}</p>
+              ) : checking ? (
+                <p className="text-zinc-400">Menghitung…</p>
+              ) : preview ? (
+                nothingToExport ? (
+                  <p className="font-medium text-amber-700">
+                    Tidak ada registrasi disetujui pada rentang ini ({preview.range}).
+                  </p>
+                ) : (
+                  <p className="text-zinc-600">
+                    <span className="font-bold text-jne-navy">{preview.count}</span> registrasi disetujui akan
+                    diekspor <span className="text-zinc-400">({preview.range})</span>.
+                  </p>
+                )
+              ) : null}
+            </div>
 
             <a
               href={downloadHref}
               aria-disabled={nothingToExport}
-              onClick={(e) => nothingToExport && e.preventDefault()}
-              className={`ml-auto rounded-lg px-5 py-2.5 text-sm font-bold shadow-sm transition-all duration-200 ${
+              onClick={(e) => {
+                if (nothingToExport) return e.preventDefault();
+                setOpen(false);
+              }}
+              className={`mt-1 flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-bold shadow-sm transition-all duration-200 ${
                 nothingToExport
                   ? "pointer-events-none bg-zinc-200 text-zinc-400"
                   : "bg-jne-red text-white hover:bg-jne-red-dark hover:shadow"
               }`}
             >
-              ⬇ Unduh Excel
+              <DownloadIcon />
+              Unduh Excel
             </a>
           </div>
-
-          <div className="mt-3 text-xs">
-            {error ? (
-              <p className="font-medium text-jne-red">{error}</p>
-            ) : checking ? (
-              <p className="text-zinc-400">Menghitung…</p>
-            ) : preview ? (
-              nothingToExport ? (
-                <p className="font-medium text-amber-700">
-                  Tidak ada registrasi disetujui pada rentang ini ({preview.range}).
-                </p>
-              ) : (
-                <p className="text-zinc-600">
-                  <span className="font-bold text-jne-navy">{preview.count}</span> registrasi disetujui akan
-                  diekspor <span className="text-zinc-400">({preview.range})</span>.
-                </p>
-              )
-            ) : null}
-          </div>
-        </div>
+        </>
       )}
     </div>
   );
 }
 
 const dateCls =
-  "rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
+  "w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
