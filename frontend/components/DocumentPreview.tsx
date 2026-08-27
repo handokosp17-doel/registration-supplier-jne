@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { FileKind, extensionLabel, kindOf } from "../lib/documents";
+import { useI18n } from "@/lib/i18n";
 
 export default function DocumentPreview({
   fileName,
@@ -27,6 +28,7 @@ export default function DocumentPreview({
   /** compact = pratinjau lebih kecil, untuk daftar yang padat. */
   compact?: boolean;
 }) {
+  const { t } = useI18n();
   const kind: FileKind = kindOf(fileName);
 
   if (kind === "image") return <ImagePreview url={url} label={label} compact={compact} />;
@@ -38,9 +40,9 @@ export default function DocumentPreview({
         {extensionLabel(fileName)}
       </span>
       <a href={url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-jne-red hover:underline">
-        Unduh berkas →
+        {t("Unduh berkas →")}
       </a>
-      <span className="text-[11px] text-zinc-400">(tidak bisa dipratinjau di browser)</span>
+      <span className="text-[11px] text-zinc-400">{t("(tidak bisa dipratinjau di browser)")}</span>
     </div>
   );
 }
@@ -48,6 +50,7 @@ export default function DocumentPreview({
 // ================= Gambar =================
 
 function ImagePreview({ url, label, compact }: { url: string; label: string; compact: boolean }) {
+  const { t } = useI18n();
   const [zoomed, setZoomed] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -55,9 +58,9 @@ function ImagePreview({ url, label, compact }: { url: string; label: string; com
     return (
       <div className="mt-2">
         <a href={url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-jne-red hover:underline">
-          Buka gambar →
+          {t("Buka gambar →")}
         </a>
-        <span className="ml-2 text-[11px] text-zinc-400">(pratinjau gagal dimuat)</span>
+        <span className="ml-2 text-[11px] text-zinc-400">{t("(pratinjau gagal dimuat)")}</span>
       </div>
     );
   }
@@ -66,7 +69,7 @@ function ImagePreview({ url, label, compact }: { url: string; label: string; com
     <>
       <button
         onClick={() => setZoomed(true)}
-        title="Klik untuk memperbesar"
+        title={t("Klik untuk memperbesar")}
         className="group mt-2 block overflow-hidden rounded-lg border border-jne-border bg-jne-bg/40 transition-all hover:border-jne-red/40 hover:shadow-sm"
       >
         {/* Memakai <img> biasa, bukan next/image: berkas ini butuh token pada
@@ -81,7 +84,7 @@ function ImagePreview({ url, label, compact }: { url: string; label: string; com
           }`}
         />
         <span className="block bg-white px-2 py-1 text-left text-[10px] font-semibold text-zinc-400">
-          Klik untuk memperbesar
+          {t("Klik untuk memperbesar")}
         </span>
       </button>
 
@@ -92,6 +95,7 @@ function ImagePreview({ url, label, compact }: { url: string; label: string; com
 
 /** Lightbox menampilkan gambar seukuran layar di atas seluruh halaman. */
 function Lightbox({ url, label, onClose }: { url: string; label: string; onClose: () => void }) {
+  const { t } = useI18n();
   // Escape untuk menutup, dan cegah halaman di belakang ikut tergulir.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -119,13 +123,13 @@ function Lightbox({ url, label, onClose }: { url: string; label: string; onClose
             onClick={(e) => e.stopPropagation()}
             className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
           >
-            Buka di tab baru
+            {t("Buka di tab baru")}
           </a>
           <button
             onClick={onClose}
             className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
           >
-            Tutup ✕
+            {t("Tutup ✕")}
           </button>
         </div>
       </div>
@@ -137,7 +141,7 @@ function Lightbox({ url, label, onClose }: { url: string; label: string; onClose
         onClick={(e) => e.stopPropagation()}
         className="max-h-[80vh] max-w-full rounded-lg bg-white object-contain shadow-2xl"
       />
-      <p className="mt-3 text-xs text-white/50">Klik di luar gambar atau tekan Esc untuk menutup</p>
+      <p className="mt-3 text-xs text-white/50">{t("Klik di luar gambar atau tekan Esc untuk menutup")}</p>
     </div>
   );
 }
@@ -145,6 +149,7 @@ function Lightbox({ url, label, onClose }: { url: string; label: string; onClose
 // ================= PDF =================
 
 function PdfPreview({ url, label, compact }: { url: string; label: string; compact: boolean }) {
+  const { t } = useI18n();
   // PDF tidak dimuat otomatis: satu halaman verifikasi bisa berisi banyak
   // dokumen, dan memuat semuanya sekaligus membuat halaman berat.
   const [open, setOpen] = useState(false);
@@ -157,10 +162,10 @@ function PdfPreview({ url, label, compact }: { url: string; label: string; compa
           onClick={() => setOpen((v) => !v)}
           className="text-xs font-semibold text-jne-red hover:underline"
         >
-          {open ? "Sembunyikan isi" : "Lihat isi dokumen"}
+          {open ? t("Sembunyikan isi") : t("Lihat isi dokumen")}
         </button>
         <a href={url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-zinc-500 hover:underline">
-          Buka di tab baru →
+          {t("Buka di tab baru →")}
         </a>
       </div>
 

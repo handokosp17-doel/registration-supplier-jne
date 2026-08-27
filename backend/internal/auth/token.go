@@ -3,6 +3,17 @@ package auth
 // Token sesi: payload JSON ber-base64 yang ditandatangani HMAC-SHA256.
 // Formatnya "<payload>.<signature>" — cukup untuk kebutuhan aplikasi ini dan
 // tidak menambah dependency JWT.
+//
+// Sesi staf dan sesi supplier ditandatangani dengan kunci yang BERBEDA, masing-
+// masing diturunkan dari satu secret induk. Sebelumnya keduanya memakai kunci
+// yang sama dan hanya dibedakan oleh field "kind" di dalam payload — artinya
+// satu-satunya yang memisahkan akun supplier dari dashboard staf adalah satu
+// baris perbandingan string. Dengan kunci terpisah, token supplier bahkan tidak
+// berbentuk token yang sah di jalur staf: tanda tangannya gagal lebih dulu,
+// sebelum isinya sempat dibaca.
+//
+// Konsekuensinya token yang terbit sebelum perubahan ini tidak lagi berlaku.
+// Semua orang perlu masuk sekali lagi — sekali saja, bukan gangguan berulang.
 
 import (
 	"crypto/hmac"
@@ -14,7 +25,6 @@ import (
 	"time"
 
 	"backend/internal/config"
-	"backend/internal/workflow"
 )
 
 // Jenis pemilik token.
@@ -32,7 +42,28 @@ type Claims struct {
 	Exp  int64  `json:"exp"`
 }
 
-func secret() []byte { return []byte(config.Get().Auth.Secret) }
+// Label domain kunci. Ikut ditandatangani agar kunci staf dan kunci supplier
+// tidak pernah bisa sama, apa pun isi secret induknya.
+const keyDomain = "jne-vendor-portal/session/v1/"
+
+// realmKey menurunkan kunci penandatangan satu jenis sesi dari secret induk.
+//
+// Turunan, bukan dua secret terpisah di environment: satu nilai yang harus
+// dijaga lebih mudah dijaga benar daripada dua, dan pemisahannya tetap kuat
+// karena HMAC dengan label berbeda menghasilkan kunci yang tak berhubungan.
+func realmKey(kind string) []byte {
+	mac := hmac.New(sha256.New, []byte(config.Get().Auth.Secret))
+	mac.Write([]byte(keyDomain + kind))
+	return mac.Sum(nil)
+}
+
+// ttlFor: masa berlaku sesi menurut jenis pemiliknya.
+func ttlFor(kind string) time.Duration {
+	if kind == KindStaff {
+		return config.Get().Auth.StaffSessionTTL
+	}
+	return config.Get().Auth.SessionTTL
+}
 
 // IssueStaffToken membuat token untuk admin/reviewer.
 func IssueStaffToken(username, role string) string {
@@ -45,18 +76,23 @@ func IssueVendorToken(email string, userID int) string {
 }
 
 func sign(c Claims) string {
-	c.Exp = time.Now().Add(config.Get().Auth.SessionTTL).Unix()
+	c.Exp = time.Now().Add(ttlFor(c.Kind)).Unix()
 
 	payload, _ := json.Marshal(c)
 	encoded := base64.RawURLEncoding.EncodeToString(payload)
 
-	mac := hmac.New(sha256.New, secret())
+	mac := hmac.New(sha256.New, realmKey(c.Kind))
 	mac.Write([]byte(encoded))
 	return encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// Verify memeriksa tanda tangan dan masa berlaku token.
-func Verify(token string) (Claims, bool) {
+// Verify memeriksa tanda tangan dan masa berlaku token untuk satu jenis sesi.
+//
+// Jenisnya wajib disebutkan pemanggil, bukan dibaca dari token: kalau diambil
+// dari isi token, penyerang tinggal menulis jenis mana pun yang ia mau, dan
+// pemeriksaannya jadi memutar. Di sini token yang lolos memang ditandatangani
+// dengan kunci milik jalur yang sedang diminta.
+func Verify(token, kind string) (Claims, bool) {
 	var c Claims
 
 	encoded, signature, found := strings.Cut(token, ".")
@@ -64,7 +100,7 @@ func Verify(token string) (Claims, bool) {
 		return c, false
 	}
 
-	mac := hmac.New(sha256.New, secret())
+	mac := hmac.New(sha256.New, realmKey(kind))
 	mac.Write([]byte(encoded))
 	expected := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(signature)) != 1 {
@@ -81,13 +117,10 @@ func Verify(token string) (Claims, bool) {
 	if time.Now().Unix() > c.Exp {
 		return c, false
 	}
-
-	// Token lama (sebelum ada multi-role) tidak punya kind/role.
-	if c.Kind == "" {
-		c.Kind = KindStaff
-	}
-	if c.Kind == KindStaff && c.Role == "" {
-		c.Role = workflow.RoleAdmin
+	// Isi token harus mengaku jenis yang sama dengan kunci yang memvalidasinya.
+	// Tanda tangan sudah menjamin ini, tapi murah untuk dinyatakan.
+	if c.Kind != kind {
+		return c, false
 	}
 	return c, true
 }

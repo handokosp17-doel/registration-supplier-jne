@@ -32,8 +32,21 @@ type Database struct {
 }
 
 type Auth struct {
-	Secret     string        // kunci HMAC untuk menandatangani token
-	SessionTTL time.Duration // masa berlaku token login
+	Secret     string        // kunci HMAC induk; kunci per jenis sesi diturunkan darinya
+	SessionTTL time.Duration // masa berlaku sesi supplier
+	// Sesi staf lebih pendek: satu akun staf bisa membaca dan memutuskan data
+	// seluruh supplier, dan komputernya dipakai bergantian di kantor. Sesi
+	// supplier justru sebaliknya — dipakai sendiri, dan mengisi formulir
+	// registrasi bisa memakan waktu berjam-jam.
+	StaffSessionTTL time.Duration
+}
+
+type Clamav struct {
+	// Dimatikan hanya untuk pengembangan lokal tanpa container pemindai.
+	// Di produksi ini harus true — lihat catatan di .env.production.example.
+	Enabled bool
+	Addr    string        // host:port clamd, mis. clamav:3310
+	Timeout time.Duration // batas satu percakapan pemindaian
 }
 
 type Accounts struct {
@@ -87,6 +100,7 @@ type Config struct {
 	Google        Google
 	VendorAccount VendorAccount
 	SMTP          SMTP
+	Clamav        Clamav
 }
 
 var current Config
@@ -117,8 +131,16 @@ func Load() Config {
 			URL: envOr("DATABASE_URL", "postgres://admin:secretpassword@localhost:5432/mydatabase?sslmode=disable"),
 		},
 		Auth: Auth{
-			Secret:     envOr("AUTH_SECRET", ""),
-			SessionTTL: envDuration("SESSION_TTL_HOURS", 12*time.Hour),
+			Secret:          envOr("AUTH_SECRET", ""),
+			SessionTTL:      envDuration("SESSION_TTL_HOURS", 12*time.Hour),
+			StaffSessionTTL: envDuration("STAFF_SESSION_TTL_HOURS", 4*time.Hour),
+		},
+		Clamav: Clamav{
+			Enabled: envBool("CLAMAV_ENABLED", true),
+			Addr:    envOr("CLAMAV_ADDR", "clamav:3310"),
+			// Detik, bukan jam: pemindaian berkas 10 MB hitungan detik, dan
+			// envDuration di berkas ini memang bersatuan jam.
+			Timeout: time.Duration(envInt("CLAMAV_TIMEOUT_SECONDS", 30)) * time.Second,
 		},
 		Accounts: Accounts{
 			AdminUsername:    envOr("ADMIN_USERNAME", "jne_admin"),

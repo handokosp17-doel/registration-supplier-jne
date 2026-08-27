@@ -1,4 +1,9 @@
 // Helper token supplier (hasil login Google) untuk dipakai di halaman /vendor dan form registrasi.
+//
+// Tempat penyimpanannya diatur lib/session.ts — sesi supplier tinggal di
+// localStorage, terpisah dari sesi staf.
+
+import { claimBrowser, clearSession, readSession, writeSession } from "./session";
 
 export const VENDOR_TOKEN_KEY = "jne_vendor_token";
 export const VENDOR_PROFILE_KEY = "jne_vendor_profile";
@@ -9,13 +14,11 @@ export interface VendorProfile {
 }
 
 export function getVendorToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(VENDOR_TOKEN_KEY);
+  return readSession("supplier", VENDOR_TOKEN_KEY);
 }
 
 export function getVendorProfile(): VendorProfile | null {
-  if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(VENDOR_PROFILE_KEY);
+  const raw = readSession("supplier", VENDOR_PROFILE_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as VendorProfile;
@@ -25,13 +28,14 @@ export function getVendorProfile(): VendorProfile | null {
 }
 
 export function saveVendorSession(token: string, profile: VendorProfile) {
-  localStorage.setItem(VENDOR_TOKEN_KEY, token);
-  localStorage.setItem(VENDOR_PROFILE_KEY, JSON.stringify(profile));
+  // Masuk sebagai supplier mengakhiri sesi staf di peramban ini.
+  claimBrowser("supplier");
+  writeSession("supplier", VENDOR_TOKEN_KEY, token);
+  writeSession("supplier", VENDOR_PROFILE_KEY, JSON.stringify(profile));
 }
 
 export function clearVendorSession() {
-  localStorage.removeItem(VENDOR_TOKEN_KEY);
-  localStorage.removeItem(VENDOR_PROFILE_KEY);
+  clearSession("supplier");
 }
 
 /**

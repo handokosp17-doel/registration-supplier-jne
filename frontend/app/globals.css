@@ -6,6 +6,12 @@
 }
 
 @theme inline {
+  /* Breakpoint tambahan untuk ponsel besar.
+     Jarak sm (640px) ke layar 360-430px terlalu jauh untuk beberapa susunan:
+     ada tata letak yang sudah muat di 400px tetapi masih dipaksa menumpuk
+     sampai 640px. */
+  --breakpoint-xs: 25rem;
+
   --color-background: #F2F4F7;
   --color-foreground: #1B1464;
   --color-jne-navy: #1B1464;

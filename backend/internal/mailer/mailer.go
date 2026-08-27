@@ -3,6 +3,9 @@ package mailer
 // Pengiriman email. Kalau SMTP_HOST kosong, email tidak dikirim tetapi isinya
 // dicetak ke log — supaya seluruh alur (verifikasi akun, hasil review, reset
 // password) tetap bisa dites tanpa server SMTP.
+//
+// Berkas ini hanya tahu cara berbicara dengan SMTP. Kapan sebuah email dikirim,
+// berapa kali dicoba, dan apa yang terjadi kalau gagal — semuanya di outbox.go.
 
 import (
 	"fmt"
@@ -14,11 +17,12 @@ import (
 	"backend/internal/config"
 )
 
-// Send mengirim satu email teks biasa.
+// deliver mengirim satu email dan MENGEMBALIKAN kegagalannya.
 //
-// Kegagalan pengiriman tidak pernah dianggap fatal: keputusan review atau
-// pendaftaran akun yang sudah tersimpan tidak boleh dibatalkan gara-gara email.
-func Send(to, subject, body string) {
+// Ini perubahan penting dari versi sebelumnya, yang menelan error menjadi satu
+// baris log. Selama kegagalan tidak dikembalikan, tidak ada yang bisa
+// memutuskan untuk mencoba lagi.
+func deliver(to, subject, body string) error {
 	cfg := config.Get()
 
 	if !cfg.SMTPEnabled() {
@@ -29,7 +33,7 @@ func Send(to, subject, body string) {
 			"├─────────────────────────────────────────────────────\n"+
 			"%s\n"+
 			"└─────────────────────────────────────────────────────\n", to, subject, body)
-		return
+		return nil
 	}
 
 	msg := strings.Join([]string{
@@ -48,19 +52,20 @@ func Send(to, subject, body string) {
 	}
 
 	addr := net.JoinHostPort(cfg.SMTP.Host, cfg.SMTP.Port)
-	if err := smtp.SendMail(addr, auth, cfg.SMTP.From, []string{to}, []byte(msg)); err != nil {
-		log.Printf("mailer: gagal mengirim ke %s (%s): %v", to, subject, err)
-		return
-	}
-	log.Printf("mailer: terkirim ke %s — %s", to, subject)
+	return smtp.SendMail(addr, auth, cfg.SMTP.From, []string{to}, []byte(msg))
 }
 
-// SendAsync mengirim di goroutine terpisah supaya request HTTP tidak menunggu SMTP.
+// SendAsync menaruh email di antrean, lalu kembali seketika.
+//
+// Namanya dipertahankan karena maknanya bagi pemanggil tidak berubah: "kirim
+// ini, jangan tunggu saya". Yang berubah adalah janjinya — dulu sekali coba
+// lalu menyerah, sekarang dicoba sampai berhasil atau sampai jelas tidak akan
+// pernah berhasil.
 func SendAsync(to, subject, body string) {
-	if to == "" {
+	if strings.TrimSpace(to) == "" {
 		return
 	}
-	go Send(to, subject, body)
+	Enqueue(to, subject, body)
 }
 
 // signature adalah penutup seragam untuk semua email otomatis.

@@ -61,9 +61,9 @@ export default function VendorDetailPage() {
   return (
     <div className="min-h-screen bg-jne-bg pb-20">
       <header className="sticky top-0 z-40 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
+            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-9 w-auto shrink-0 sm:h-11" />
             <div className="hidden min-w-0 sm:block h-8 w-px bg-jne-border" />
             <div className="hidden min-w-0 sm:block">
               <h1 className="truncate text-sm font-bold text-jne-navy">{v.vendor_name}</h1>
@@ -90,7 +90,7 @@ export default function VendorDetailPage() {
         )}
 
         {/* Kepala: identitas registrasi + jejak waktunya */}
-        <div className="mb-5 rounded-2xl border border-jne-border bg-white p-5 shadow-sm">
+        <div className="mb-5 rounded-2xl border border-jne-border bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -118,7 +118,7 @@ export default function VendorDetailPage() {
               </p>
             </div>
 
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
+            <dl className="grid w-full grid-cols-1 gap-x-6 gap-y-1 text-xs xs:grid-cols-2 sm:w-auto sm:grid-cols-2">
               <Meta label="Akun supplier" value={v.owner_email || "—"} />
               <Meta label="Dikirim" value={v.submitted_at || "—"} />
               <Meta label="Diputuskan" value={v.reviewed_at || "—"} />
@@ -189,7 +189,7 @@ function Meta({ label, value }: { label: string; value: string }) {
 function CenterMessage({ text, showBack }: { text: string; showBack?: boolean }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4">
-      <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
+      <div className="rounded-2xl border border-jne-border bg-white p-6 text-center shadow-sm sm:p-8">
         <p className="text-sm text-zinc-500">{text}</p>
         {showBack && (
           <Link href={staffUrl()} className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">

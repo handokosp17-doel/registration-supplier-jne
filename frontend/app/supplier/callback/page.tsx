@@ -13,9 +13,11 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { saveVendorSession } from "@/lib/vendorAuth";
+import { useI18n } from "@/lib/i18n";
 
 export default function VendorCallbackPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,6 +33,9 @@ export default function VendorCallbackPage() {
 
     const token = params.get("token");
     if (!token) {
+      // Disimpan mentah, diterjemahkan saat render: efek ini hanya boleh
+      // berjalan sekali — fragment OAuth-nya dibersihkan setelah dibaca — jadi
+      // penerjemah tidak boleh menjadi dependensinya.
       setError("Token login tidak diterima. Silakan coba masuk lagi.");
       return;
     }
@@ -46,20 +51,20 @@ export default function VendorCallbackPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-jne-border bg-white p-8 text-center shadow-md">
+      <div className="w-full max-w-sm rounded-2xl border border-jne-border bg-white p-6 text-center shadow-md sm:p-8">
         <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="mx-auto h-11 w-auto" />
         {error ? (
           <>
-            <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-jne-red">{error}</p>
+            <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-jne-red">{t(error)}</p>
             <Link
               href="/supplier"
               className="mt-4 inline-block rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark"
             >
-              Kembali ke Halaman Masuk
+              {t("Kembali ke Halaman Masuk")}
             </Link>
           </>
         ) : (
-          <p className="mt-5 text-sm text-zinc-500">Menyelesaikan proses masuk…</p>
+          <p className="mt-5 text-sm text-zinc-500">{t("Menyelesaikan proses masuk…")}</p>
         )}
       </div>
     </div>

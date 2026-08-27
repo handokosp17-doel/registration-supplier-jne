@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminJson, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
+import { useI18n } from "@/lib/i18n";
 
 interface Preview {
   count: number;
@@ -67,6 +68,7 @@ function DownloadIcon() {
 }
 
 export default function ExportPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
+  const { t, tf } = useI18n();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -111,7 +113,7 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
     <div className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        title="Export registrasi yang sudah disetujui ke Excel"
+        title={t("Export registrasi yang sudah disetujui ke Excel")}
         aria-expanded={open}
         className={`flex items-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-semibold shadow-sm transition-all duration-200 ${
           open
@@ -120,7 +122,7 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
         }`}
       >
         <DownloadIcon />
-        <span className="hidden sm:inline">Export</span>
+        <span className="hidden sm:inline">{t("Export")}</span>
       </button>
 
       {open && (
@@ -128,10 +130,13 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
           {/* Klik di luar panel menutupnya. */}
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
 
-          <div className="absolute right-0 top-full z-40 mt-2 w-[20rem] rounded-2xl border border-jne-border bg-white p-4 shadow-lg sm:w-[22rem]">
-            <p className="text-sm font-bold text-jne-navy">Export Excel</p>
+          {/* Lebarnya dibatasi lebar layar dikurangi padding halaman: di ponsel
+              320px, panel 20rem yang ditambatkan ke kanan akan menjorok keluar
+              dan bagian kirinya terpotong. */}
+          <div className="absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-4 shadow-lg sm:w-[22rem]">
+            <p className="text-sm font-bold text-jne-navy">{t("Export Excel")}</p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-              Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan.
+              {t("Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan.")}
             </p>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -139,24 +144,27 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
                 <button
                   key={p.label}
                   onClick={() => {
-                    const [f, t] = p.range();
-                    setFrom(f);
-                    setTo(t);
+                    // Bukan [f, t]: t di sini adalah penerjemah.
+                    const [start, end] = p.range();
+                    setFrom(start);
+                    setTo(end);
                   }}
                   className="rounded-full border border-jne-border px-2.5 py-1 text-[11px] font-semibold text-zinc-500 transition-all hover:bg-jne-bg hover:text-jne-navy"
                 >
-                  {p.label}
+                  {t(p.label)}
                 </button>
               ))}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            {/* Dua kolom baru setelah 400px: input tanggal bawaan peramban
+                punya lebar minimum sendiri, dan di bawah itu isinya terpotong. */}
+            <div className="mt-3 grid grid-cols-1 gap-2 xs:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">Disetujui dari</span>
+                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("Disetujui dari")}</span>
                 <input type="date" className={dateCls} value={from} onChange={(e) => setFrom(e.target.value)} />
               </label>
               <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">Sampai</span>
+                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("Sampai")}</span>
                 <input type="date" className={dateCls} value={to} onChange={(e) => setTo(e.target.value)} />
               </label>
             </div>
@@ -165,16 +173,20 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
               {error ? (
                 <p className="font-medium text-jne-red">{error}</p>
               ) : checking ? (
-                <p className="text-zinc-400">Menghitung…</p>
+                <p className="text-zinc-400">{t("Menghitung…")}</p>
               ) : preview ? (
                 nothingToExport ? (
                   <p className="font-medium text-amber-700">
-                    Tidak ada registrasi disetujui pada rentang ini ({preview.range}).
+                    {tf("Tidak ada registrasi disetujui pada rentang ini ({range}).", {
+                      range: preview.range,
+                    })}
                   </p>
                 ) : (
                   <p className="text-zinc-600">
-                    <span className="font-bold text-jne-navy">{preview.count}</span> registrasi disetujui akan
-                    diekspor <span className="text-zinc-400">({preview.range})</span>.
+                    {tf("{n} registrasi disetujui akan diekspor ({range}).", {
+                      n: preview.count,
+                      range: preview.range,
+                    })}
                   </p>
                 )
               ) : null}
@@ -194,7 +206,7 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
               }`}
             >
               <DownloadIcon />
-              Unduh Excel
+              {t("Unduh Excel")}
             </a>
           </div>
         </>

@@ -8,12 +8,15 @@
 // dibaca baris per baris, bukan sebagai satu kalimat panjang dipisah titik.
 
 import { FieldRef } from "../lib/types";
+import { serverLabel, useI18n } from "@/lib/i18n";
 
 export function FieldValue({ field }: { field: FieldRef }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const details = field.details ?? [];
 
   if (details.length === 0) {
-    return <p className="mt-0.5 break-words text-sm text-jne-navy">{field.value || "-"}</p>;
+    return <p className="mt-0.5 break-words text-sm text-jne-navy">{field.value ? t(field.value) : "-"}</p>;
   }
 
   return (
@@ -21,9 +24,9 @@ export function FieldValue({ field }: { field: FieldRef }) {
       {details.map((d) => (
         <div key={d.label} className="contents">
           <dt className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 sm:pt-0.5">
-            {d.label}
+            {serverLabel(d.label, i18n)}
           </dt>
-          <dd className="mb-1 break-words text-sm text-jne-navy sm:mb-0">{d.value}</dd>
+          <dd className="mb-1 break-words text-sm text-jne-navy sm:mb-0">{t(d.value)}</dd>
         </div>
       ))}
     </dl>

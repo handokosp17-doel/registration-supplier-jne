@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import AuthShell, { Labeled, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, resendVerification, verifyAccountCode } from "@/lib/vendorAuth";
+import { useI18n } from "@/lib/i18n";
 
 const CODE_LENGTH = 6;
 
@@ -23,6 +24,7 @@ export default function SupplierActivatePage() {
 
 function ActivateForm() {
   const router = useRouter();
+  const { t, tf } = useI18n();
   const params = useSearchParams();
 
   const [email, setEmail] = useState(params.get("email") ?? "");
@@ -50,7 +52,7 @@ function ActivateForm() {
         router.replace(`/supplier/login?email=${encodeURIComponent(email)}&activated=1`);
         return;
       }
-      setError(err instanceof Error ? err.message : "Aktivasi gagal. Silakan coba lagi.");
+      setError(err instanceof Error ? err.message : t("Aktivasi gagal. Silakan coba lagi."));
       if (err instanceof AuthError && err.action === "resend") {
         setErrorAction(
           <button onClick={resend} className="mt-2 block font-bold text-jne-red underline">
@@ -71,7 +73,7 @@ function ActivateForm() {
       setNotice(result.message);
       setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengirim ulang kode");
+      setError(err instanceof Error ? err.message : t("Gagal mengirim ulang kode"));
     } finally {
       setBusy(false);
     }
@@ -79,42 +81,42 @@ function ActivateForm() {
 
   return (
     <AuthShell
-      title="Aktivasi Akun"
+      title={t("Aktivasi Akun")}
       subtitle={
-        <>
-          Masukkan {CODE_LENGTH} angka yang kami kirim ke{" "}
-          <span className="font-semibold text-zinc-500">{email || "email Anda"}</span>.
-        </>
+        tf("Masukkan {n} angka yang kami kirim ke {email}.", {
+          n: CODE_LENGTH,
+          email: email || t("email Anda"),
+        })
       }
-      notice={notice}
+      notice={notice && t(notice)}
       error={error}
       errorAction={errorAction}
       footer={
         <>
-          Sudah aktif?{" "}
+          {t("Sudah aktif?")}{" "}
           <Link href="/supplier/login" className="font-bold text-jne-red hover:underline">
-            Masuk di sini
+            {t("Masuk di sini")}
           </Link>
         </>
       }
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
         {/* Email bisa diubah supaya halaman ini tetap berguna kalau dibuka langsung. */}
-        <Labeled label="Email">
+        <Labeled label={t("Email")}>
           <input
             type="email"
             required
             className={authInputCls}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nama@perusahaan.co.id"
+            placeholder={t("nama@perusahaan.co.id")}
             autoComplete="email"
           />
         </Labeled>
 
         <Labeled
-          label={`Kode Aktivasi (${CODE_LENGTH} angka)`}
-          hint="Kode berlaku 24 jam. Salah 5 kali membuat kode hangus dan Anda perlu meminta yang baru."
+          label={tf("Kode Aktivasi ({n} angka)", { n: CODE_LENGTH })}
+          hint={t("Kode berlaku 24 jam. Salah 5 kali membuat kode hangus dan Anda perlu meminta yang baru.")}
         >
           <input
             required
@@ -129,7 +131,7 @@ function ActivateForm() {
         </Labeled>
 
         <SubmitButton busy={busy} disabled={code.length < CODE_LENGTH || !email}>
-          Aktifkan Akun
+          {t("Aktifkan Akun")}
         </SubmitButton>
       </form>
 
@@ -138,7 +140,7 @@ function ActivateForm() {
         disabled={busy || !email}
         className="mt-3 w-full text-center text-xs font-semibold text-zinc-500 hover:text-jne-navy disabled:opacity-50"
       >
-        Tidak menerima kode? Kirim ulang
+        {t("Tidak menerima kode? Kirim ulang")}
       </button>
     </AuthShell>
   );

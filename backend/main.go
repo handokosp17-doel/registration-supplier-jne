@@ -13,7 +13,9 @@ import (
 	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/digest"
+	"backend/internal/mailer"
 	"backend/internal/router"
+	"backend/internal/scanner"
 	"backend/internal/vendor"
 	"backend/internal/workflow"
 )
@@ -40,6 +42,16 @@ func main() {
 	// sendiri bergantung pada package vendor. Ketergantungannya disambung di sini
 	// supaya tidak terjadi import cycle.
 	vendor.SetFieldLister(router.ReviewFields)
+
+	// Keadaan pemindai virus dicatat sekali di awal, supaya salah konfigurasi
+	// ketahuan dari log startup — bukan dari supplier yang gagal mengunggah.
+	scanner.CheckAtStartup()
+
+	// Pengosong antrean email. Dijalankan SEBELUM server menerima request,
+	// supaya email yang tertinggal dari proses sebelumnya — termasuk kode
+	// aktivasi yang sudah telanjur dijanjikan ke supplier — langsung menyusul
+	// begitu backend menyala lagi.
+	mailer.StartWorker()
 
 	// Ringkasan harian ke tiap tim internal. Berjalan di latar belakang dan
 	// tidak menghalangi server menyala.

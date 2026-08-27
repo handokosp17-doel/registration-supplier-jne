@@ -8,6 +8,7 @@
 
 import Image from "next/image";
 import PublicNavbar from "@/components/PublicNavbar";
+import { useI18n } from "@/lib/i18n";
 
 export default function AuthShell({
   title,
@@ -37,7 +38,7 @@ export default function AuthShell({
 
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm animate-fade-in">
-          <div className="rounded-2xl border border-jne-border bg-white p-8 shadow-sm">
+          <div className="rounded-2xl border border-jne-border bg-white p-6 shadow-sm sm:p-8">
             <div className="mb-6 flex flex-col items-center text-center">
               <Image
                 src="/jne-logo.svg"
@@ -104,25 +105,27 @@ export function Labeled({
 }
 
 export function SubmitButton({ busy, disabled, children }: { busy: boolean; disabled?: boolean; children: string }) {
+  const { t } = useI18n();
   return (
     <button
       type="submit"
       disabled={busy || disabled}
       className="mt-2 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50"
     >
-      {busy ? "Memproses\u2026" : children}
+      {busy ? t("Memproses…") : children}
     </button>
   );
 }
 
 /** Tombol "Masuk dengan Google", hanya dirender bila Google aktif di server. */
 export function GoogleButton({ enabled }: { enabled: boolean }) {
+  const { t } = useI18n();
   if (!enabled) return null;
   return (
     <>
       <div className="my-5 flex items-center gap-3">
         <span className="h-px flex-1 bg-jne-border" />
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-300">atau</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-300">{t("atau")}</span>
         <span className="h-px flex-1 bg-jne-border" />
       </div>
       <a
@@ -135,7 +138,7 @@ export function GoogleButton({ enabled }: { enabled: boolean }) {
           <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
           <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
         </svg>
-        Masuk dengan Google
+        {t("Masuk dengan Google")}
       </a>
     </>
   );

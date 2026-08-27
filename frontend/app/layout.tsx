@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
+import { LanguageProvider } from "@/lib/i18n";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -24,7 +25,11 @@ export default function RootLayout({
       lang="id"
       className={`${poppins.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      {/* Pilihan bahasa dipegang satu provider di akar, supaya berpindah
+          halaman tidak mengembalikannya ke Bahasa Indonesia. */}
+      <body className="min-h-full flex flex-col">
+        <LanguageProvider>{children}</LanguageProvider>
+      </body>
     </html>
   );
 }

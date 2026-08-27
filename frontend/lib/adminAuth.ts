@@ -1,19 +1,25 @@
 // Helper sesi staf JNE (admin & reviewer), dipakai halaman di bawah /admin.
 // Bentuknya sengaja dibuat mirip vendorAuth.ts supaya keduanya mudah dibaca berdampingan.
+//
+// Tempat penyimpanannya diatur lib/session.ts — sesi staf tinggal di
+// sessionStorage, terpisah dari sesi supplier.
+
+import { claimBrowser, clearSession, readSession, writeSession } from "./session";
 
 export const ADMIN_TOKEN_KEY = "jne_admin_token";
 
 export function getAdminToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(ADMIN_TOKEN_KEY);
+  return readSession("staff", ADMIN_TOKEN_KEY);
 }
 
 export function saveAdminToken(token: string) {
-  localStorage.setItem(ADMIN_TOKEN_KEY, token);
+  // Masuk sebagai staf mengakhiri sesi supplier di peramban ini.
+  claimBrowser("staff");
+  writeSession("staff", ADMIN_TOKEN_KEY, token);
 }
 
 export function clearAdminSession() {
-  localStorage.removeItem(ADMIN_TOKEN_KEY);
+  clearSession("staff");
 }
 
 /**

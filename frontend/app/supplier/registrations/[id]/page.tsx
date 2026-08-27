@@ -38,6 +38,8 @@ import { vendorFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { serverLabel, useI18n } from "@/lib/i18n";
+import LanguageToggle from "@/components/LanguageToggle";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
 import {
@@ -67,6 +69,7 @@ interface DetailResponse {
 }
 
 export default function VendorRegistrationDetailPage() {
+  const { t, tf } = useI18n();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params?.id;
@@ -183,10 +186,10 @@ export default function VendorRegistrationDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fields: edits }),
       });
-      setNotice(res.message ?? "Perubahan tersimpan dan masih bisa Anda ubah lagi.");
+      setNotice(res.message ?? t("Perubahan tersimpan dan masih bisa Anda ubah lagi."));
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal menyimpan perubahan");
+      setError(e instanceof Error ? e.message : t("Gagal menyimpan perubahan"));
     } finally {
       setSaving(false);
     }
@@ -211,11 +214,11 @@ export default function VendorRegistrationDetailPage() {
       );
       setNotice(
         result.message ??
-          "Registrasi berhasil dikirim. Anda akan menerima email setelah verifikasi selesai."
+          t("Registrasi berhasil dikirim. Anda akan menerima email setelah verifikasi selesai.")
       );
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal mengirim registrasi");
+      setError(e instanceof Error ? e.message : t("Gagal mengirim registrasi"));
     } finally {
       setSubmitting(false);
     }
@@ -243,9 +246,9 @@ export default function VendorRegistrationDetailPage() {
         body: fd,
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Gagal mengirim permintaan");
+      if (!res.ok) throw new Error(body.error || t("Gagal mengirim permintaan"));
 
-      setNotice(body.message ?? "Permintaan terkirim.");
+      setNotice(body.message ?? t("Permintaan terkirim."));
       setSelecting(false);
       setPicked([]);
       setProposals({});
@@ -253,14 +256,14 @@ export default function VendorRegistrationDetailPage() {
       setReasons({});
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal mengirim permintaan");
+      setError(e instanceof Error ? e.message : t("Gagal mengirim permintaan"));
     } finally {
       setRequesting(false);
     }
   };
 
-  if (loading && !data) return <CenterMessage text="Memuat…" />;
-  if (!data) return <CenterMessage text={error || "Registrasi tidak ditemukan"} showBack />;
+  if (loading && !data) return <CenterMessage text={t("Memuat…")} />;
+  if (!data) return <CenterMessage text={error || t("Registrasi tidak ditemukan")} showBack />;
 
   const v = data.vendor;
   const status = (v.status ?? "submitted") as RegistrationStatus;
@@ -357,21 +360,24 @@ export default function VendorRegistrationDetailPage() {
   return (
     <div className="min-h-screen bg-jne-bg pb-32">
       <header className="sticky top-0 z-50 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
+            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-9 w-auto shrink-0 sm:h-11" />
             <div className="hidden h-8 w-px bg-jne-border sm:block" />
             <div className="hidden sm:block">
               <h1 className="text-sm font-bold text-jne-navy">{v.vendor_name}</h1>
               <p className="font-mono text-[11px] text-zinc-400">{v.registration_no}</p>
             </div>
           </div>
-          <Link
-            href="/supplier"
-            className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
-          >
-            ← Portal Supplier
-          </Link>
+          <div className="flex shrink-0 items-center gap-2">
+            <LanguageToggle />
+            <Link
+              href="/supplier"
+              className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
+            >
+              {t("← Portal Supplier")}
+            </Link>
+          </div>
         </div>
         <div className="jne-accent-line" />
       </header>
@@ -394,22 +400,22 @@ export default function VendorRegistrationDetailPage() {
 
           <p className="mt-4 border-t border-jne-border/60 pt-3 text-sm leading-relaxed text-zinc-600">
             {selecting &&
-              "Centang data yang ingin diubah, isi nilai barunya langsung di baris itu, lalu tulis alasannya."}
+              t("Centang data yang ingin diubah, isi nilai barunya langsung di baris itu, lalu tulis alasannya.")}
             {!selecting && data.open_request?.status === "pending" &&
-              `Permintaan perubahan Anda sedang menunggu keputusan tim ${data.request_owner}. Anda akan menerima email begitu ada hasilnya.`}
+              tf("Permintaan perubahan Anda sedang menunggu keputusan tim {team}. Anda akan menerima email begitu ada hasilnya.", { team: data.request_owner })}
             {!selecting && status === "approved" && openCount === 0 && !data.open_request &&
-              "Semua data Anda sudah diverifikasi dan disetujui. Bila ada yang perlu diperbarui, ajukan permintaan perubahan."}
+              t("Semua data Anda sudah diverifikasi dan disetujui. Bila ada yang perlu diperbarui, ajukan permintaan perubahan.")}
             {!selecting && status === "submitted" &&
-              "Registrasi Anda sedang diverifikasi. Anda akan menerima email begitu proses selesai."}
+              t("Registrasi Anda sedang diverifikasi. Anda akan menerima email begitu proses selesai.")}
             {!selecting && status === "rejected" &&
-              `Ada ${openCount} data yang perlu Anda periksa. Kolom isiannya ada langsung di baris datanya.`}
+              tf("Ada {n} data yang perlu Anda periksa. Kolom isiannya ada langsung di baris datanya.", { n: openCount })}
             {!selecting && status === "draft" &&
-              "Registrasi ini belum dikirim. Lengkapi data lalu kirim untuk diverifikasi."}
+              t("Registrasi ini belum dikirim. Lengkapi data lalu kirim untuk diverifikasi.")}
           </p>
 
           {data.open_request?.reason && !selecting && (
             <p className="mt-3 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-600">
-              <span className="font-semibold">Alasan yang Anda tulis: </span>
+              <span className="font-semibold">{t("Alasan yang Anda tulis:")} </span>
               {data.open_request.reason}
             </p>
           )}
@@ -430,7 +436,7 @@ export default function VendorRegistrationDetailPage() {
         {groups.map((g) => (
           <section key={g.name} className="mb-4 overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
             <h2 className="border-b border-jne-border bg-jne-bg/60 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wide text-jne-navy/70">
-              {g.name}
+              {t(g.name)}
             </h2>
             <ul className="divide-y divide-jne-border/50">
               {g.fields.map((f) => (
@@ -487,27 +493,26 @@ export default function VendorRegistrationDetailPage() {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-jne-border bg-white/95 p-4 shadow-lg backdrop-blur">
           <div className="mx-auto max-w-4xl">
             <p className="mb-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-900">
-              Centang data yang ingin diubah, lalu <strong>isi langsung nilai barunya</strong> di baris
-              itu. Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap
-              dipakai selama menunggu.
+              {t("Centang data yang ingin diubah, lalu")}{" "}
+              <strong>{t("isi langsung nilai barunya")}</strong>{" "}
+              {t("di baris itu. Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap dipakai selama menunggu.")}
               {requiredDocs.length > 0 && (
                 <>
-                  {" "}Baris <strong>{requiredDocs.join(", ")}</strong> ikut tercentang di atas —
-                  berkas terbarunya wajib dilampirkan karena perubahan ini harus bisa dibuktikan.
+                  {" "}
+                  {tf("Baris {docs} ikut tercentang di atas — berkas terbarunya wajib dilampirkan karena perubahan ini harus bisa dibuktikan.", { docs: requiredDocs.join(", ") })}
                 </>
               )}
             </p>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-600">
                 {pendingChanges.length === 0 ? (
-                  <>Belum ada isi yang berbeda dari data sekarang.</>
+                  <>{t("Belum ada isi yang berbeda dari data sekarang.")}</>
                 ) : missingReasons.length > 0 ? (
                   <>
                     <strong className="text-jne-red">
-                      {missingReasons.length} alasan belum diisi.
+                      {tf("{n} alasan belum diisi.", { n: missingReasons.length })}
                     </strong>{" "}
-                    Setiap paket dijelaskan sendiri-sendiri — kotak alasannya ada di baris
-                    pertama tiap paket di atas.
+                    {t("Setiap paket dijelaskan sendiri-sendiri — kotak alasannya ada di baris pertama tiap paket di atas.")}
                   </>
                 ) : (
                   <>
@@ -527,21 +532,21 @@ export default function VendorRegistrationDetailPage() {
                   }}
                   className="rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
                 >
-                  Batal
+                  {t("Batal")}
                 </button>
                 <button
                   onClick={() => setConfirmRequest(true)}
                   disabled={pendingChanges.length === 0 || missingReasons.length > 0 || requesting}
                   title={
                     pendingChanges.length === 0
-                      ? "Belum ada isi yang berbeda dari data sekarang"
+                      ? t("Belum ada isi yang berbeda dari data sekarang")
                       : missingReasons.length > 0
-                        ? "Masih ada paket yang belum diberi alasan"
+                        ? t("Masih ada paket yang belum diberi alasan")
                         : ""
                   }
                   className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
                 >
-                  {requesting ? "Mengirim…" : `Ajukan ${pendingChanges.length} Perubahan`}
+                  {requesting ? t("Mengirim…") : tf("Ajukan {n} Perubahan", { n: pendingChanges.length })}
                 </button>
               </div>
             </div>
@@ -552,25 +557,25 @@ export default function VendorRegistrationDetailPage() {
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-end gap-2">
             <p className="mr-auto text-xs text-zinc-500">
               {pendingReview > 0
-                ? `${pendingReview} data belum diperiksa`
+                ? tf("{n} data belum diperiksa", { n: pendingReview })
                 : Object.keys(edits).length > 0
-                  ? `${Object.keys(edits).length} perubahan belum disimpan`
-                  : "Semua data sudah diperiksa"}
+                  ? tf("{n} perubahan belum disimpan", { n: Object.keys(edits).length })
+                  : t("Semua data sudah diperiksa")}
             </p>
             <button
               onClick={saveFixes}
               disabled={saving || Object.keys(edits).length === 0}
               className="rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy hover:bg-jne-bg disabled:opacity-50"
             >
-              {saving ? "Menyimpan…" : "Simpan Perubahan"}
+              {saving ? t("Menyimpan…") : t("Simpan Perubahan")}
             </button>
             <button
               onClick={() => (Object.keys(edits).length > 0 ? setConfirmSubmit(true) : submitAgain())}
               disabled={submitting || !canSend}
-              title={canSend ? "" : "Periksa dulu seluruh data yang terbuka"}
+              title={canSend ? "" : t("Periksa dulu seluruh data yang terbuka")}
               className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
             >
-              {submitting ? "Mengirim…" : status === "draft" ? "Kirim untuk Verifikasi" : "Kirim Ulang Registrasi"}
+              {submitting ? t("Mengirim…") : status === "draft" ? t("Kirim untuk Verifikasi") : t("Kirim Ulang Registrasi")}
             </button>
           </div>
         </div>
@@ -578,14 +583,13 @@ export default function VendorRegistrationDetailPage() {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-jne-border bg-white/95 p-4 shadow-lg backdrop-blur">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-end gap-3">
             <p className="mr-auto text-xs leading-relaxed text-zinc-500">
-              Data yang sudah disetujui tidak bisa diubah langsung — tim {data.request_owner} yang
-              memutuskan.
+              {tf("Data yang sudah disetujui tidak bisa diubah langsung — tim {team} yang memutuskan.", { team: data.request_owner })}
             </p>
             <button
               onClick={() => setSelecting(true)}
               className="rounded-lg border border-jne-navy/30 px-5 py-2.5 text-sm font-bold text-jne-navy hover:bg-jne-navy/5"
             >
-              Pilih Data yang Ingin Diubah
+              {t("Pilih Data yang Ingin Diubah")}
             </button>
           </div>
         </div>
@@ -593,16 +597,13 @@ export default function VendorRegistrationDetailPage() {
 
       <ConfirmDialog
         open={confirmSubmit}
-        title={status === "draft" ? "Kirim untuk verifikasi?" : "Kirim ulang registrasi?"}
+        title={status === "draft" ? t("Kirim untuk verifikasi?") : t("Kirim ulang registrasi?")}
         description={
-          <>
-            Ada <strong>{Object.keys(edits).length} perubahan</strong> yang belum disimpan. Perubahan
-            itu akan disimpan lebih dulu, lalu registrasi Anda dikirim ke tim JNE untuk diverifikasi.
-          </>
+          tf("Ada {n} perubahan yang belum disimpan. Perubahan itu akan disimpan lebih dulu, lalu registrasi Anda dikirim ke tim JNE untuk diverifikasi.", { n: Object.keys(edits).length })
         }
-        highlight="Setelah dikirim, data tidak bisa diubah lagi sampai ada hasil verifikasi."
-        confirmLabel="Simpan & Kirim"
-        cancelLabel="Periksa Lagi"
+        highlight={t("Setelah dikirim, data tidak bisa diubah lagi sampai ada hasil verifikasi.")}
+        confirmLabel={t("Simpan & Kirim")}
+        cancelLabel={t("Periksa Lagi")}
         busy={submitting}
         onConfirm={submitAgain}
         onCancel={() => setConfirmSubmit(false)}
@@ -610,17 +611,17 @@ export default function VendorRegistrationDetailPage() {
 
       <ConfirmDialog
         open={confirmRequest}
-        title="Kirim permintaan perubahan?"
+        title={t("Kirim permintaan perubahan?")}
         description={
-          <>
-            <strong>{pendingChanges.length} perubahan</strong> dalam {activeGroups.length} paket
-            akan diajukan ke tim {data.request_owner}, lengkap dengan isi baru dan alasan
-            masing-masing.
-          </>
+          tf("{n} perubahan dalam {groups} paket akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.", {
+            n: pendingChanges.length,
+            groups: activeGroups.length,
+            team: data.request_owner,
+          })
         }
-        highlight="Data Anda yang sekarang tetap berlaku sampai Procurement menyetujui. Setelah disetujui, perubahannya langsung diterapkan dan diverifikasi tim pemilik data."
-        confirmLabel="Kirim Permintaan"
-        cancelLabel="Periksa Lagi"
+        highlight={t("Data Anda yang sekarang tetap berlaku sampai Procurement menyetujui. Setelah disetujui, perubahannya langsung diterapkan dan diverifikasi tim pemilik data.")}
+        confirmLabel={t("Kirim Permintaan")}
+        cancelLabel={t("Periksa Lagi")}
         busy={requesting}
         onConfirm={submitRequest}
         onCancel={() => setConfirmRequest(false)}
@@ -630,13 +631,14 @@ export default function VendorRegistrationDetailPage() {
 }
 
 function CenterMessage({ text, showBack }: { text: string; showBack?: boolean }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4">
-      <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
+      <div className="rounded-2xl border border-jne-border bg-white p-6 text-center shadow-sm sm:p-8">
         <p className="text-sm text-zinc-500">{text}</p>
         {showBack && (
           <Link href="/supplier" className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
-            ← Kembali ke Portal Supplier
+            {t("← Kembali ke Portal Supplier")}
           </Link>
         )}
       </div>
@@ -712,6 +714,7 @@ function FieldRow({
   onTogglePick: (reviewKey: string) => void;
   onDocumentReplaced: () => void;
 }) {
+  const { t, tf } = useI18n();
   const rejected = review?.status === "rejected";
   const approved = review?.status === "approved";
   const isDocument = field.key.startsWith("document.");
@@ -743,13 +746,13 @@ function FieldRow({
             className="mt-1 h-4 w-4 shrink-0 accent-jne-red"
             checked={picked}
             onChange={() => onTogglePick(field.key)}
-            aria-label={`Pilih ${field.label}`}
+            aria-label={tf("Pilih {label}", { label: serverLabel(field.label, { t, tf }) })}
           />
         )}
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-bold text-zinc-500">{field.label}</p>
+            <p className="text-xs font-bold text-zinc-500">{serverLabel(field.label, { t, tf })}</p>
             {reason && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -769,12 +772,12 @@ function FieldRow({
                   ready ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-500"
                 }`}
               >
-                {ready ? "Sudah diperiksa" : "Belum diperiksa"}
+                {ready ? t("Sudah diperiksa") : t("Belum diperiksa")}
               </span>
             )}
             {willOpen && !reason && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                Ikut terbuka
+                {t("Ikut terbuka")}
               </span>
             )}
           </div>
@@ -790,7 +793,7 @@ function FieldRow({
             <DocumentPreview
               fileName={field.file_name}
               url={vendorFileUrl(field.file_name, token)}
-              label={field.label}
+              label={serverLabel(field.label, { t, tf })}
               compact
             />
           )}
@@ -798,7 +801,7 @@ function FieldRow({
           {/* Alasan penolakan reviewer */}
           {rejected && review?.note && (
             <p className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-jne-red">
-              <span className="font-semibold">Catatan verifikator: </span>
+              <span className="font-semibold">{t("Catatan verifikator:")} </span>
               {review.note}
             </p>
           )}
@@ -806,13 +809,12 @@ function FieldRow({
           {/* Penjelasan kenapa ikut terbuka padahal tidak diminta */}
           {reason === "block" && block && (
             <p className="mt-1.5 text-[11px] leading-relaxed text-amber-800">
-              Ikut terbuka bersama {block.label} karena isinya saling terkait — harus diperiksa
-              bersama supaya datanya tidak bertentangan.
+              {tf("Ikut terbuka bersama {block} karena isinya saling terkait — harus diperiksa bersama supaya datanya tidak bertentangan.", { block: t(block.label) })}
             </p>
           )}
           {block?.required_doc && reason && (
             <p className="mt-1.5 text-[11px] leading-relaxed text-amber-900">
-              <strong>Wajib unggah ulang {block.required_doc}.</strong> {block.doc_hint}
+              <strong>{tf("Wajib unggah ulang {doc}.", { doc: t(block.required_doc) })}</strong> {t(block.doc_hint ?? "")}
             </p>
           )}
 
@@ -821,7 +823,7 @@ function FieldRow({
             <div className="mt-2.5">
               {isDocument && proposing ? (
                 <ProposedFileInput
-                  label={field.label}
+                  label={serverLabel(field.label, { t, tf })}
                   file={files[field.key]}
                   onPick={(f) => onFile(field.key, f)}
                 />
@@ -834,7 +836,7 @@ function FieldRow({
                 />
               ) : isAddressFollower ? (
                 <p className="text-[11px] text-zinc-500">
-                  Dipilih bersama wilayah di atas.
+                  {t("Dipilih bersama wilayah di atas.")}
                 </p>
               ) : isAddressLead ? (
                 <AddressEditor
@@ -846,7 +848,7 @@ function FieldRow({
                   {CONTACT_COLUMNS.map(({ col, label }) => {
                     const fk = `${field.key}.${String(col)}`;
                     const rule = ruleFor(fk);
-                    const err = fk in store ? validateValue(rule, valueOf(fk)) : null;
+                    const err = fk in store ? validateValue(rule, valueOf(fk), { t, tf }) : null;
                     return (
                       <label key={String(col)} className="block">
                         <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{label}</span>
@@ -871,27 +873,25 @@ function FieldRow({
                 <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50/60 p-3">
                   {groupSize > 1 && (
                     <p className="mb-2 text-[11px] leading-relaxed text-sky-900">
-                      Paket <strong>{groupName}</strong> membuka {groupSize} data.{" "}
+                      {tf("Paket {name} membuka {n} data.", { name: t(groupName), n: groupSize })}{" "}
                       <strong>
                         {groupChanged === 0
-                          ? "Belum ada yang berubah"
-                          : `${groupChanged} di antaranya berubah`}
+                          ? t("Belum ada yang berubah")
+                          : tf("{n} di antaranya berubah", { n: groupChanged })}
                       </strong>{" "}
-                      — yang isinya Anda biarkan sama tidak ikut diajukan. Pindah alamat di
-                      kecamatan yang sama? Cukup ubah Alamat Lengkap; Provinsi dan Kota tidak
-                      perlu disentuh.
+                      {t("— yang isinya Anda biarkan sama tidak ikut diajukan. Pindah alamat di kecamatan yang sama? Cukup ubah Alamat Lengkap; Provinsi dan Kota tidak perlu disentuh.")}
                     </p>
                   )}
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-sky-900">
-                      Alasan perubahan {groupName} <span className="text-jne-red">*</span>
+                      {tf("Alasan perubahan {name}", { name: t(groupName) })} <span className="text-jne-red">*</span>
                     </span>
                     <input
                       className={fixInputCls}
                       value={groupReason}
                       maxLength={500}
                       onChange={(e) => onReason(groupKey, e.target.value)}
-                      placeholder="mis. Kantor pindah sejak 1 Oktober 2026"
+                      placeholder={t("mis. Kantor pindah sejak 1 Oktober 2026")}
                     />
                   </label>
                 </div>
@@ -903,7 +903,7 @@ function FieldRow({
                   onClick={() => onConfirm(field.key)}
                   className="mt-1.5 text-[11px] font-semibold text-jne-navy underline-offset-2 hover:underline"
                 >
-                  Sudah sesuai, tidak perlu diubah
+                  {t("Sudah sesuai, tidak perlu diubah")}
                 </button>
               )}
             </div>
@@ -922,7 +922,7 @@ function FieldRow({
                     : "bg-zinc-100 text-zinc-500"
             }`}
           >
-            {field.system ? "Otomatis" : rejected ? "Perlu diperbaiki" : approved ? "Disetujui" : "Belum dicek"}
+            {field.system ? t("Otomatis") : rejected ? t("Perlu diperbaiki") : approved ? t("Disetujui") : t("Belum dicek")}
           </span>
         )}
       </div>
@@ -946,6 +946,7 @@ function ProposedFileInput({
   file?: File;
   onPick: (file: File | null) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="rounded-lg border border-jne-border bg-white p-3">
       <label className="block">
@@ -961,11 +962,11 @@ function ProposedFileInput({
       </label>
       {file ? (
         <p className="mt-1.5 text-[11px] text-emerald-700">
-          Akan diajukan: <span className="font-medium">{file.name}</span>
+          {t("Akan diajukan:")} <span className="font-medium">{file.name}</span>
         </p>
       ) : (
         <p className="mt-1.5 text-[11px] text-zinc-400">
-          Berkas lama tetap berlaku sampai permintaan Anda disetujui.
+          {t("Berkas lama tetap berlaku sampai permintaan Anda disetujui.")}
         </p>
       )}
     </div>
@@ -985,15 +986,16 @@ function SingleEditor({
   dirty: boolean;
   onEdit: (fixKey: string, value: string) => void;
 }) {
+  const { t, tf } = useI18n();
   const fixKey = fixKeysOf(fieldKey)[0];
   if (!fixKey) {
     return (
       <p className="text-[11px] text-zinc-500">
-        Data ini dihitung otomatis. Perbaiki data sumbernya, nilainya ikut menyesuaikan.
+        {t("Data ini dihitung otomatis. Perbaiki data sumbernya, nilainya ikut menyesuaikan.")}
       </p>
     );
   }
-  const error = dirty ? validateValue(rule, value) : null;
+  const error = dirty ? validateValue(rule, value, { t, tf }) : null;
   return (
     <>
       <FieldEditor rule={rule} value={value} onChange={(val) => onEdit(fixKey, val)} />
@@ -1014,6 +1016,7 @@ function DocumentReplacer({
   docType: string;
   onDone: () => void;
 }) {
+  const { t } = useI18n();
   const [file, setFile] = useState<File | null>(null);
   const [docNumber, setDocNumber] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1031,12 +1034,12 @@ function DocumentReplacer({
       fd.append("file", file);
       const res = await vendorFetch(`/api/vendors/${vendorId}/documents`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Gagal mengunggah dokumen");
+      if (!res.ok) throw new Error(d.error || t("Gagal mengunggah dokumen"));
       setFile(null);
       setDocNumber("");
       onDone();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal mengunggah dokumen");
+      setErr(e instanceof Error ? e.message : t("Gagal mengunggah dokumen"));
     } finally {
       setBusy(false);
     }
@@ -1046,7 +1049,7 @@ function DocumentReplacer({
     <div className="rounded-lg border border-jne-border bg-white p-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">File pengganti</span>
+          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("File pengganti")}</span>
           <input
             type="file"
             accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
@@ -1055,7 +1058,7 @@ function DocumentReplacer({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">Nomor dokumen</span>
+          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("Nomor dokumen")}</span>
           <input
             className={fixInputCls}
             value={docNumber}
@@ -1069,7 +1072,7 @@ function DocumentReplacer({
         disabled={!file || busy}
         className="mt-2 rounded-lg bg-jne-navy px-4 py-2 text-xs font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
       >
-        {busy ? "Mengunggah…" : "Ganti Dokumen"}
+        {busy ? t("Mengunggah…") : t("Ganti Dokumen")}
       </button>
     </div>
   );

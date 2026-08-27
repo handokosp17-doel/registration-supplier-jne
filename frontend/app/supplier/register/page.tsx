@@ -7,11 +7,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import AuthShell, { GoogleButton, Labeled, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, registerWithPassword } from "@/lib/vendorAuth";
 
 export default function SupplierRegisterPage() {
+  const { t, tf } = useI18n();
   const router = useRouter();
 
   const [options, setOptions] = useState<AuthOptions | null>(null);
@@ -40,8 +42,8 @@ export default function SupplierRegisterPage() {
       router.replace(target);
       return;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Pendaftaran gagal. Silakan coba lagi.");
-      if (err instanceof AuthError) setErrorAction(actionLink(err, email));
+      setError(err instanceof Error ? err.message : t("Pendaftaran gagal. Silakan coba lagi."));
+      if (err instanceof AuthError) setErrorAction(<ActionLink err={err} typedEmail={email} />);
       setBusy(false);
     }
   };
@@ -51,33 +53,33 @@ export default function SupplierRegisterPage() {
 
   return (
     <AuthShell
-      title="Daftar Akun Supplier"
-      subtitle="Buat akun untuk mulai mengisi formulir registrasi supplier."
+      title={t("Daftar Akun Supplier")}
+      subtitle={t("Buat akun untuk mulai mengisi formulir registrasi supplier.")}
       error={error}
       errorAction={errorAction}
       footer={
         <>
-          Sudah punya akun?{" "}
+          {t("Sudah punya akun?")}{" "}
           <Link href="/supplier/login" className="font-bold text-jne-red hover:underline">
-            Masuk di sini
+            {t("Masuk di sini")}
           </Link>
         </>
       }
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Labeled label="Nama / Nama Perusahaan">
+        <Labeled label={t("Nama / Nama Perusahaan")}>
           <input
             className={authInputCls}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="PT Contoh Sejahtera"
+            placeholder={t("PT Contoh Sejahtera")}
             autoComplete="organization"
             autoFocus
           />
         </Labeled>
 
         <Labeled
-          label="Email"
+          label={t("Email")}
           hint={domains.length > 0 ? `Domain yang diizinkan: ${domains.join(", ")}` : undefined}
         >
           <input
@@ -86,12 +88,12 @@ export default function SupplierRegisterPage() {
             className={authInputCls}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nama@perusahaan.co.id"
+            placeholder={t("nama@perusahaan.co.id")}
             autoComplete="email"
           />
         </Labeled>
 
-        <Labeled label="Password" hint={`Minimal ${minLength} karakter, mengandung huruf dan angka.`}>
+        <Labeled label={t("Password")} hint={tf("Minimal {n} karakter, mengandung huruf dan angka.", { n: minLength })}>
           <input
             type="password"
             required
@@ -102,7 +104,7 @@ export default function SupplierRegisterPage() {
           />
         </Labeled>
 
-        <SubmitButton busy={busy}>Daftar</SubmitButton>
+        <SubmitButton busy={busy}>{t("Daftar")}</SubmitButton>
       </form>
 
       <GoogleButton enabled={Boolean(options?.google)} />
@@ -110,27 +112,33 @@ export default function SupplierRegisterPage() {
   );
 }
 
-/** actionLink menerjemahkan saran dari server menjadi tautan yang bisa diklik. */
-function actionLink(err: AuthError, typedEmail: string): React.ReactNode {
+/**
+ * Menerjemahkan saran dari server menjadi tautan yang bisa diklik.
+ *
+ * Komponen, bukan fungsi biasa: teksnya perlu ikut berganti bahasa, dan hook
+ * penerjemah hanya boleh dipanggil dari dalam komponen.
+ */
+function ActionLink({ err, typedEmail }: { err: AuthError; typedEmail: string }) {
+  const { t } = useI18n();
   const email = encodeURIComponent(err.email ?? typedEmail);
 
   switch (err.action) {
     case "login":
       return (
         <Link href={`/supplier/login?email=${email}`} className="mt-2 block font-bold text-jne-red underline">
-          Masuk dengan email ini
+          {t("Masuk dengan email ini")}
         </Link>
       );
     case "verify":
       return (
         <Link href={`/supplier/activate?email=${email}`} className="mt-2 block font-bold text-jne-red underline">
-          Masukkan kode aktivasi
+          {t("Masukkan kode aktivasi")}
         </Link>
       );
     case "google":
       return (
         <a href="/api/auth/google/start" className="mt-2 block font-bold text-jne-red underline">
-          Masuk dengan Google
+          {t("Masuk dengan Google")}
         </a>
       );
     default:

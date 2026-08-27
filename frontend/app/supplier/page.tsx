@@ -14,6 +14,8 @@ import { clearVendorSession, getVendorProfile, vendorJson, VendorProfile } from 
 import { useVendorGuard } from "@/lib/useAuthGuard";
 import ChangeHistory from "@/components/ChangeHistory";
 import RegistrationTimeline from "./RegistrationTimeline";
+import LanguageToggle from "@/components/LanguageToggle";
+import { useI18n } from "@/lib/i18n";
 
 export default function SupplierDashboardPage() {
   const router = useRouter();
@@ -58,30 +60,33 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(load, [load]);
 
+  const { t } = useI18n();
+
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
       <header className="sticky top-0 z-50 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
+            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-9 w-auto shrink-0 sm:h-11" />
             <div className="hidden sm:block h-8 w-px bg-jne-border" />
             <div className="hidden sm:block">
-              <h1 className="text-sm font-bold text-jne-navy">Portal Supplier</h1>
-              <p className="text-[11px] text-zinc-400">{profile?.email || "Registrasi & status verifikasi"}</p>
+              <h1 className="text-sm font-bold text-jne-navy">{t("Portal Supplier")}</h1>
+              <p className="text-[11px] text-zinc-400">{profile?.email || t("Registrasi & status verifikasi")}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <LanguageToggle />
             <Link
               href="/supplier/registrations/new"
               className="rounded-lg bg-jne-red px-4 py-2 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
             >
-              + Registrasi Baru
+              {t("+ Registrasi Baru")}
             </Link>
             <button
               onClick={onLogout}
               className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
             >
-              Keluar
+              {t("Keluar")}
             </button>
           </div>
         </div>
@@ -91,7 +96,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
       <main className="mx-auto mt-6 max-w-5xl px-4">
         {profile?.name && (
           <p className="mb-4 text-sm text-zinc-500">
-            Halo, <span className="font-semibold text-jne-navy">{profile.name}</span>.
+            {t("Halo,")} <span className="font-semibold text-jne-navy">{profile.name}</span>.
           </p>
         )}
 
@@ -101,25 +106,25 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
 
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-bold text-jne-navy">
-            {items.length > 1 ? "Registrasi Saya" : "Registrasi"}
+            {items.length > 1 ? t("Registrasi Saya") : t("Registrasi")}
           </h2>
           <button onClick={load} className="text-xs font-semibold text-zinc-500 hover:text-jne-navy">
-            ↻ Refresh
+            ↻ {t("Refresh")}
           </button>
         </div>
 
         {loading ? (
           <p className="rounded-2xl border border-jne-border bg-white px-5 py-10 text-center text-sm text-zinc-400">
-            Memuat…
+            {t("Memuat…")}
           </p>
         ) : items.length === 0 ? (
           <div className="rounded-2xl border border-jne-border bg-white px-5 py-12 text-center shadow-sm">
-            <p className="text-sm text-zinc-500">Anda belum punya registrasi.</p>
+            <p className="text-sm text-zinc-500">{t("Anda belum punya registrasi.")}</p>
             <Link
               href="/supplier/registrations/new"
               className="mt-3 inline-block rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark"
             >
-              Mulai Registrasi
+              {t("Mulai Registrasi")}
             </Link>
           </div>
         ) : (
@@ -149,6 +154,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
  * — dan itu dijawab linimasa di bawah.
  */
 function RegistrationCard({ v }: { v: Vendor }) {
+  const { t, tf } = useI18n();
   const status = (v.status ?? "submitted") as RegistrationStatus;
   const pendingRequest = v.edit_request_status === "pending";
 
@@ -183,27 +189,27 @@ function RegistrationCard({ v }: { v: Vendor }) {
   const statusConfig = {
     draft: {
       icon: statusIcons.draft,
-      message: "Registrasi ini belum dikirim. Lanjutkan pengisiannya lalu kirim untuk diverifikasi.",
+      message: t("Registrasi ini belum dikirim. Lanjutkan pengisiannya lalu kirim untuk diverifikasi."),
       bg: "bg-amber-50/80 border-amber-200/60",
       text: "text-amber-800",
     },
     submitted: {
       icon: statusIcons.submitted,
-      message: "Tiga tim JNE memeriksa bagiannya masing-masing secara bersamaan. Anda akan menerima email begitu semuanya selesai.",
+      message: t("Tiga tim JNE memeriksa bagiannya masing-masing secara bersamaan. Anda akan menerima email begitu semuanya selesai."),
       bg: "bg-sky-50/80 border-sky-200/60",
       text: "text-sky-800",
     },
     rejected: {
       icon: statusIcons.rejected,
-      message: "Ada data yang perlu Anda perbaiki. Buka detail — kolom isiannya sudah tersedia langsung pada data yang bersangkutan.",
+      message: t("Ada data yang perlu Anda perbaiki. Buka detail — kolom isiannya sudah tersedia langsung pada data yang bersangkutan."),
       bg: "bg-red-50/80 border-red-200/60",
       text: "text-red-800",
     },
     approved: {
       icon: pendingRequest ? statusIcons.approved_pending : statusIcons.approved,
       message: pendingRequest
-        ? "Permintaan perubahan Anda sedang menunggu keputusan tim Procurement. Data yang sekarang tetap berlaku selama menunggu."
-        : "Data Anda sudah menjadi data master vendor JNE. Bila ada yang perlu diperbarui, ajukan permintaan perubahan.",
+        ? t("Permintaan perubahan Anda sedang menunggu keputusan tim Procurement. Data yang sekarang tetap berlaku selama menunggu.")
+        : t("Data Anda sudah menjadi data master vendor JNE. Bila ada yang perlu diperbarui, ajukan permintaan perubahan."),
       bg: pendingRequest ? "bg-amber-50/80 border-amber-200/60" : "bg-emerald-50/80 border-emerald-200/60",
       text: pendingRequest ? "text-amber-800" : "text-emerald-800",
     },
@@ -214,29 +220,29 @@ function RegistrationCard({ v }: { v: Vendor }) {
       {/* Header — gradient navy strip */}
       <div className="relative overflow-hidden bg-gradient-to-r from-jne-navy via-jne-navy-light to-jne-navy px-5 py-3">
         <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")" }} />
-        <div className="relative flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 backdrop-blur-sm">
               <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-white/90">
                 <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
               </svg>
             </span>
-            <div>
+            <div className="min-w-0">
               <span className="font-mono text-[11px] font-bold tracking-wider text-white/70">
                 {v.registration_no || "REG-DRAFT"}
               </span>
               <h3 className="truncate text-sm font-bold text-white leading-tight">{v.vendor_name}</h3>
             </div>
           </div>
-          <div className="hidden sm:flex items-center gap-1.5">
+          <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
               {v.vendor_tax_category || "-"}
             </span>
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
-              {v.mappings?.length ?? 0} objek pajak
+              {tf("{n} objek pajak", { n: v.mappings?.length ?? 0 })}
             </span>
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
-              {v.documents?.length ?? 0} dokumen
+              {tf("{n} dokumen", { n: v.documents?.length ?? 0 })}
             </span>
           </div>
         </div>
@@ -256,13 +262,13 @@ function RegistrationCard({ v }: { v: Vendor }) {
       </div>
 
       {/* Actions */}
-      <div className="flex items-center justify-end gap-2 border-t border-jne-border/50 px-5 py-3 bg-gradient-to-r from-transparent to-jne-bg/30">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-jne-border/50 bg-gradient-to-r from-transparent to-jne-bg/30 px-4 py-3 sm:px-5">
         {status === "approved" && !pendingRequest && (
           <Link
             href={`/supplier/registrations/${v.id}?ubah=1`}
             className="rounded-lg border border-jne-navy/20 bg-white px-4 py-2 text-xs font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:border-jne-navy/40 hover:shadow"
           >
-            Ajukan Perubahan
+            {t("Ajukan Perubahan")}
           </Link>
         )}
         <Link
@@ -273,7 +279,7 @@ function RegistrationCard({ v }: { v: Vendor }) {
               : "bg-jne-navy text-white hover:bg-jne-navy-light hover:shadow"
           }`}
         >
-          {status === "rejected" ? "Perbaiki Data" : status === "draft" ? "Lanjutkan" : "Lihat Detail"}
+          {status === "rejected" ? t("Perbaiki Data") : status === "draft" ? t("Lanjutkan") : t("Lihat Detail")}
         </Link>
       </div>
     </section>

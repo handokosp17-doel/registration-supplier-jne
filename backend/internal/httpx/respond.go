@@ -52,6 +52,13 @@ func ConflictWith(c *gin.Context, msg string, extra gin.H) {
 // TooManyRequests = 429.
 func TooManyRequests(c *gin.Context, msg string) { fail(c, http.StatusTooManyRequests, msg) }
 
+// ServiceUnavailable = 503, layanan pendukung sedang tidak bisa dihubungi.
+//
+// Dibedakan dari 400: tidak ada yang salah dengan permintaan pengguna, dan
+// mencoba lagi nanti memang masuk akal — pesan 400 justru membuat orang
+// memperbaiki sesuatu yang tidak rusak.
+func ServiceUnavailable(c *gin.Context, msg string) { fail(c, http.StatusServiceUnavailable, msg) }
+
 // Internal = 500. Detail error dicatat ke log, pesan ke klien tetap umum
 // supaya struktur internal tidak bocor.
 func Internal(c *gin.Context, where string, err error) {

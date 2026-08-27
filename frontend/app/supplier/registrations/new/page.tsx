@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +9,10 @@ import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from 
 import { BANKS, makeNamaBank } from "@/lib/banks";
 import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
+import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDraft } from "@/lib/formDraft";
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
+import LanguageToggle from "@/components/LanguageToggle";
+import { useI18n } from "@/lib/i18n";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
 const BOQ_DOC_TYPES = ["Surat PKS", "Surat Penawaran Harga"];
@@ -183,11 +186,99 @@ const STEPS = [
   "Kirim",
 ];
 
+// ===== Isian formulir =====
+
+const INITIAL_FORM = {
+  business_type: "", // Jenis Usaha Supplier (PT, CV, dst.)
+  vendor_name: "", // Nama Supplier (tanpa prefix jenis usaha)
+  record_type: "Corporate",
+  address_type: "Head Office",
+  address: "",
+  province: "",
+  city: "",
+  district: "",
+  village: "",
+  postal_code: "",
+  email: "", // satu email untuk supplier
+  fax: "",
+  npwp_name: "",
+  npwp_address: "",
+  npwp_nitku: "",
+  pkp_status: "Non-PKP",
+  payment_method: "Bank Transfer",
+  bank_group: "", // Bank Grup (bank terpilih)
+  bank_name: "", // "Nama Bank" auto: 3 huruf bank + "_" + 5 digit terakhir rekening
+  bank_account_name: "",
+  bank_account_number: "",
+  bank_currency: "IDR",
+};
+
+type FormState = typeof INITIAL_FORM;
+
+// ===== Bentuk draf =====
+//
+// Berkas tidak ikut. Yang tersimpan hanya apa yang bisa diketik ulang tanpa
+// membuka lemari arsip; berkasnya sendiri dicatat namanya saja, lalu diminta
+// ulang saat supplier kembali.
+
+type DraftRow = Omit<MappingRow, "docFile" | "doc2File">;
+type DraftDoc = Omit<DocEntry, "file">;
+
+interface DraftData {
+  step: number;
+  form: FormState;
+  contacts: Contact[];
+  rows: DraftRow[];
+  docs: Record<string, DraftDoc>;
+  provinceCode: string;
+  regencyCode: string;
+  districtCode: string;
+  btManual: boolean;
+  villageManual: boolean;
+}
+
+// Ditulis kolom per kolom, bukan destructuring sisa: kalau suatu hari ada field
+// baru yang memuat berkas, ia tidak ikut tersimpan diam-diam.
+const stripRow = (r: MappingRow): DraftRow => ({
+  taxCategory: r.taxCategory,
+  objectCategory: r.objectCategory,
+  objectType: r.objectType,
+  qualification: r.qualification,
+  kodeBoq: r.kodeBoq,
+  docType: r.docType,
+  docNumber: r.docNumber,
+  hasDoc2: r.hasDoc2,
+  doc2Type: r.doc2Type,
+  doc2Number: r.doc2Number,
+});
+
+const stripDoc = (d: DocEntry): DraftDoc => ({
+  checked: d.checked,
+  validFrom: d.validFrom,
+  validTo: d.validTo,
+  documentNumber: d.documentNumber,
+});
+
+/** Bentuk formulir yang belum disentuh sama sekali — tidak layak disimpan. */
+const PRISTINE_DRAFT = JSON.stringify({
+  step: 1,
+  form: INITIAL_FORM,
+  contacts: [emptyContact()],
+  rows: [stripRow(emptyRow("Badan"))],
+  docs: {},
+  provinceCode: "",
+  regencyCode: "",
+  districtCode: "",
+  btManual: false,
+  villageManual: false,
+} satisfies DraftData);
+
 export default function NewRegistrationPage() {
   const router = useRouter();
   // Form ini hanya untuk supplier yang sudah masuk, supaya setiap registrasi
   // punya pemilik dan statusnya bisa dipantau.
   const guard = useVendorGuard();
+  const { t, tf } = useI18n();
   const [profile, setProfile] = useState<VendorProfile | null>(null);
 
   useEffect(() => {
@@ -210,30 +301,7 @@ export default function NewRegistrationPage() {
     submitted: boolean;
   } | null>(null);
 
-  const [form, setForm] = useState({
-    business_type: "", // Jenis Usaha Supplier (PT, CV, dst.)
-    vendor_name: "", // Nama Supplier (tanpa prefix jenis usaha)
-    record_type: "Corporate",
-    address_type: "Head Office",
-    address: "",
-    province: "",
-    city: "",
-    district: "",
-    village: "",
-    postal_code: "",
-    email: "", // satu email untuk supplier
-    fax: "",
-    npwp_name: "",
-    npwp_address: "",
-    npwp_nitku: "",
-    pkp_status: "Non-PKP",
-    payment_method: "Bank Transfer",
-    bank_group: "", // Bank Grup (bank terpilih)
-    bank_name: "", // "Nama Bank" auto: 3 huruf bank + "_" + 5 digit terakhir rekening
-    bank_account_name: "",
-    bank_account_number: "",
-    bank_currency: "IDR",
-  });
+  const [form, setForm] = useState<FormState>(INITIAL_FORM);
 
   // Dropdown wilayah. Provinsi & Kota/Kabupaten offline; Kecamatan & Kelurahan dimuat on-demand.
   const [provinceCode, setProvinceCode] = useState("");
@@ -270,23 +338,23 @@ export default function NewRegistrationPage() {
   // Blok field untuk satu kontak (Tipe Kontak, Nama, Nomor Handphone).
   const contactFields = (i: number, primary: boolean) => (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label={primary ? "Tipe Kontak Utama" : "Tipe Kontak"} required>
+      <Field label={primary ? t("Tipe Kontak Utama") : t("Tipe Kontak")} required>
         <SearchableSelect
-          options={CONTACT_TYPES.map((t) => ({ value: t, label: t }))}
+          options={CONTACT_TYPES.map((v) => ({ value: v, label: t(v) }))}
           selected={contacts[i]?.type ?? ""}
           onSelect={(v) => setContact(i, { type: v })}
-          placeholder="Pilih tipe kontak"
+          placeholder={t("Pilih tipe kontak")}
         />
       </Field>
-      <Field label={primary ? "Nama Kontak Utama" : "Nama Kontak"} required>
-        <input className={inputCls} value={contacts[i]?.name ?? ""} onChange={(e) => setContact(i, { name: e.target.value })} placeholder="Budi Santoso" />
-        <p className="mt-1 text-xs text-zinc-500">Nama orang atau contact person</p>
+      <Field label={primary ? t("Nama Kontak Utama") : t("Nama Kontak")} required>
+        <input className={inputCls} value={contacts[i]?.name ?? ""} onChange={(e) => setContact(i, { name: e.target.value })} placeholder={t("Budi Santoso")} />
+        <p className="mt-1 text-xs text-zinc-500">{t("Nama orang atau contact person")}</p>
       </Field>
-      <Field label="Nomor Handphone 1" required>
-        <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone ?? ""} onChange={(e) => setContact(i, { phone: digitsOnly(e.target.value, 15) })} placeholder="mis. 081234567890" />
+      <Field label={t("Nomor Handphone 1")} required>
+        <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone ?? ""} onChange={(e) => setContact(i, { phone: digitsOnly(e.target.value, 15) })} placeholder={t("mis. 081234567890")} />
       </Field>
-      <Field label="Nomor Handphone 2">
-        <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone2 ?? ""} onChange={(e) => setContact(i, { phone2: digitsOnly(e.target.value, 15) })} placeholder="Opsional" />
+      <Field label={t("Nomor Handphone 2")}>
+        <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone2 ?? ""} onChange={(e) => setContact(i, { phone2: digitsOnly(e.target.value, 15) })} placeholder={t("Opsional")} />
       </Field>
     </div>
   );
@@ -297,10 +365,10 @@ export default function NewRegistrationPage() {
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-jne-navy/70">{label}</p>
       <div className="flex gap-5 text-sm text-zinc-700">
         <label className="flex cursor-pointer items-center gap-2">
-          <input type="radio" checked={!!yes} onChange={onYes} className="h-4 w-4 accent-jne-red" /> Iya
+          <input type="radio" checked={!!yes} onChange={onYes} className="h-4 w-4 accent-jne-red" /> {t("Iya")}
         </label>
         <label className="flex cursor-pointer items-center gap-2">
-          <input type="radio" checked={!yes} onChange={onNo} className="h-4 w-4 accent-jne-red" /> Tidak
+          <input type="radio" checked={!yes} onChange={onNo} className="h-4 w-4 accent-jne-red" /> {t("Tidak")}
         </label>
       </div>
     </div>
@@ -367,7 +435,7 @@ export default function NewRegistrationPage() {
     try {
       setDistricts(await fetchDistricts(code));
     } catch {
-      setMessage({ ok: false, text: "Gagal memuat data Kecamatan." });
+      setMessage({ ok: false, text: t("Gagal memuat data Kecamatan.") });
     } finally {
       setLoadingKec(false);
     }
@@ -388,7 +456,7 @@ export default function NewRegistrationPage() {
     try {
       setVillages(await fetchVillages(code));
     } catch {
-      setMessage({ ok: false, text: "Gagal memuat data Kelurahan/Desa." });
+      setMessage({ ok: false, text: t("Gagal memuat data Kelurahan/Desa.") });
     } finally {
       setLoadingKel(false);
     }
@@ -478,59 +546,59 @@ export default function NewRegistrationPage() {
   const isSuket = (t: string) => t === "SUKET PP 23 / PP 55 (Legalisir KPP)";
 
   // Satu baris dokumen upload level vendor — semuanya wajib sesuai logika di atas.
-  const renderDocRow = (t: string) => {
-    const entry = getDoc(t);
-    const numInfo = docNumberInfo(t);
+  const renderDocRow = (docType: string) => {
+    const entry = getDoc(docType);
+    const numInfo = docNumberInfo(docType);
     return (
-      <div key={t} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+      <div key={docType} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
         <div className="flex items-center gap-2 text-sm font-medium text-jne-navy">
-          {t}
-          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">Wajib</span>
+          {t(docType)}
+          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={`Upload ${t}`} required>
+          <Field label={tf("Upload {doc}", { doc: t(docType) })} required>
             <input
               type="file"
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-              onChange={(e) => setDoc(t, { file: e.target.files?.[0] ?? null })}
+              onChange={(e) => setDoc(docType, { file: e.target.files?.[0] ?? null })}
             />
           </Field>
-          <Field label={numInfo.label} required={numInfo.required}>
-            {isLockedDocNumber(t) ? (
+          <Field label={t(numInfo.label)} required={numInfo.required}>
+            {isLockedDocNumber(docType) ? (
               <>
                 <input
                   type="text"
                   className={`${inputCls} cursor-not-allowed bg-jne-bg text-zinc-500`}
-                  value={resolvedDocNumber(t)}
+                  value={resolvedDocNumber(docType)}
                   readOnly
                 />
                 <p className="mt-1 text-[11px] text-zinc-400">
-                  Otomatis dari data yang sudah diisi sebelumnya & tidak bisa diubah di sini.
+                  {t("Otomatis dari data yang sudah diisi sebelumnya & tidak bisa diubah di sini.")}
                 </p>
               </>
             ) : (
               <input
                 type="text"
                 className={inputCls}
-                placeholder={numInfo.placeholder}
-                value={resolvedDocNumber(t)}
-                onChange={(e) => setDoc(t, { documentNumber: e.target.value })}
+                placeholder={t(numInfo.placeholder)}
+                value={resolvedDocNumber(docType)}
+                onChange={(e) => setDoc(docType, { documentNumber: e.target.value })}
               />
             )}
           </Field>
-          {isIssuedDateOnlyDoc(t) && (
-            <Field label={`Tanggal Terbit ${t}`}>
-              <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(t, { validFrom: e.target.value })} />
+          {isIssuedDateOnlyDoc(docType) && (
+            <Field label={tf("Tanggal Terbit {doc}", { doc: t(docType) })}>
+              <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
             </Field>
           )}
-          {isExpiryDoc(t) && (
+          {isExpiryDoc(docType) && (
             <>
-              <Field label={isSuket(t) ? "Tanggal Berlaku SUKET" : "Berlaku Dari"}>
-                <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(t, { validFrom: e.target.value })} />
+              <Field label={isSuket(docType) ? t("Tanggal Berlaku SUKET") : t("Berlaku Dari")}>
+                <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
               </Field>
-              <Field label={isSuket(t) ? "Tanggal Berakhir SUKET" : "Berlaku Sampai"} required>
-                <input type="date" className={inputCls} required value={entry.validTo} onChange={(e) => setDoc(t, { validTo: e.target.value })} />
+              <Field label={isSuket(docType) ? t("Tanggal Berakhir SUKET") : t("Berlaku Sampai")} required>
+                <input type="date" className={inputCls} required value={entry.validTo} onChange={(e) => setDoc(docType, { validTo: e.target.value })} />
               </Field>
             </>
           )}
@@ -548,42 +616,42 @@ export default function NewRegistrationPage() {
   // ===== Validasi per langkah (ringan) sebelum lanjut =====
   const validateStep = (s: number): string | null => {
     if (s === 1) {
-      if (!form.business_type) return "Jenis Usaha Supplier wajib dipilih.";
-      if (!form.vendor_name.trim()) return "Nama Supplier wajib diisi.";
-      if (!form.record_type) return "Tipe Supplier wajib dipilih.";
-      if (!form.address_type) return "Jenis Alamat wajib dipilih.";
-      if (!form.province) return "Provinsi wajib dipilih.";
-      if (!form.city) return "Kota/Kabupaten wajib dipilih.";
-      if (!form.district) return "Kecamatan wajib diisi.";
-      if (!form.village) return "Kelurahan/Desa wajib diisi.";
-      if (!form.postal_code.trim()) return "Kode Pos wajib diisi.";
-      if (!form.address.trim()) return "Alamat Lengkap wajib diisi.";
+      if (!form.business_type) return t("Jenis Usaha Supplier wajib dipilih.");
+      if (!form.vendor_name.trim()) return tf("{label} wajib diisi.", { label: t("Nama Supplier") });
+      if (!form.record_type) return tf("{label} wajib dipilih.", { label: t("Tipe Supplier") });
+      if (!form.address_type) return tf("{label} wajib dipilih.", { label: t("Jenis Alamat") });
+      if (!form.province) return tf("{label} wajib dipilih.", { label: t("Provinsi") });
+      if (!form.city) return tf("{label} wajib dipilih.", { label: t("Kota/Kabupaten") });
+      if (!form.district) return tf("{label} wajib diisi.", { label: t("Kecamatan") });
+      if (!form.village) return tf("{label} wajib diisi.", { label: t("Kelurahan/Desa") });
+      if (!form.postal_code.trim()) return tf("{label} wajib diisi.", { label: t("Kode Pos") });
+      if (!form.address.trim()) return tf("{label} wajib diisi.", { label: t("Alamat Lengkap") });
     }
     if (s === 2) {
       for (let i = 0; i < contacts.length; i++) {
         const c = contacts[i];
-        const lbl = i === 0 ? " kontak utama" : ` kontak #${i + 1}`;
-        if (!c.type) return `Tipe${lbl} wajib dipilih.`;
-        if (!c.name.trim()) return `Nama${lbl} wajib diisi.`;
-        if (!c.phone.trim()) return `Nomor Handphone 1${lbl} wajib diisi.`;
+        const lbl = i === 0 ? " " + t("kontak utama") : " " + tf("kontak #{n}", { n: i + 1 });
+        if (!c.type) return tf("Tipe{suffix} wajib dipilih.", { suffix: lbl });
+        if (!c.name.trim()) return tf("Nama{suffix} wajib diisi.", { suffix: lbl });
+        if (!c.phone.trim()) return tf("Nomor Handphone 1{suffix} wajib diisi.", { suffix: lbl });
       }
-      if (!form.email.trim()) return "Email wajib diisi.";
+      if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email") });
     }
     if (s === 3) {
-      if (!form.npwp_name.trim()) return "Nama sesuai NPWP wajib diisi.";
-      if (!form.npwp_nitku.trim()) return "NPWP 16 / NITKU wajib diisi.";
-      if (!form.npwp_address.trim()) return "Alamat NPWP wajib diisi.";
-      if (!form.pkp_status) return "Status PKP wajib dipilih.";
+      if (!form.npwp_name.trim()) return tf("{label} wajib diisi.", { label: t("Nama sesuai NPWP") });
+      if (!form.npwp_nitku.trim()) return tf("{label} wajib diisi.", { label: t("NPWP 16 / NITKU") });
+      if (!form.npwp_address.trim()) return tf("{label} wajib diisi.", { label: t("Alamat NPWP") });
+      if (!form.pkp_status) return tf("{label} wajib dipilih.", { label: t("Status PKP") });
       for (let i = 0; i < rows.length; i++) {
-        if (!resolveRef(rows[i])) return `Objek Pajak #${i + 1} belum lengkap (pilih kategori & objek pajak).`;
+        if (!resolveRef(rows[i])) return tf("Objek Pajak #{n} belum lengkap (pilih kategori & objek pajak).", { n: i + 1 });
       }
       // Bila Kode BOQ diisi, Surat PKS / Surat Penawaran Harga wajib diupload (dicek saat submit).
     }
     if (s === 4) {
-      if (!form.payment_method) return "Metode Pembayaran wajib dipilih.";
-      if (!form.bank_group) return "Bank Grup wajib dipilih.";
-      if (!form.bank_account_name.trim()) return "Nama Pemilik Rekening wajib diisi.";
-      if (!form.bank_account_number.trim()) return "Nomor Rekening wajib diisi.";
+      if (!form.payment_method) return tf("{label} wajib dipilih.", { label: t("Metode Pembayaran") });
+      if (!form.bank_group) return tf("{label} wajib dipilih.", { label: t("Bank Grup") });
+      if (!form.bank_account_name.trim()) return tf("{label} wajib diisi.", { label: t("Nama Pemilik Rekening") });
+      if (!form.bank_account_number.trim()) return tf("{label} wajib diisi.", { label: t("Nomor Rekening") });
     }
     return null;
   };
@@ -621,7 +689,7 @@ export default function NewRegistrationPage() {
     for (let i = 0; i < rows.length; i++) {
       const ref = resolveRef(rows[i]);
       if (!ref) {
-        setMessage({ ok: false, text: `Kategori Pajak baris ${i + 1} belum lengkap.` });
+        setMessage({ ok: false, text: tf("Kategori Pajak baris {n} belum lengkap.", { n: i + 1 }) });
         return;
       }
       mappings.push({
@@ -633,9 +701,9 @@ export default function NewRegistrationPage() {
     }
 
     // Semua dokumen wajib (sesuai logika) harus terupload.
-    for (const t of requiredDocs) {
-      if (!getDoc(t).file) {
-        setMessage({ ok: false, text: `Dokumen "${t}" wajib diupload.` });
+    for (const docType of requiredDocs) {
+      if (!getDoc(docType).file) {
+        setMessage({ ok: false, text: tf('Dokumen "{doc}" wajib diupload.', { doc: t(docType) }) });
         return;
       }
     }
@@ -644,37 +712,37 @@ export default function NewRegistrationPage() {
     // pengadaan barang/jasa.
     for (const { row, index } of boqRows) {
       if (!row.docFile) {
-        setMessage({ ok: false, text: `Objek Pajak #${index + 1} (BOQ ${row.kodeBoq}) wajib mengupload ${row.docType || "Surat PKS / Surat Penawaran Harga"}.` });
+        setMessage({ ok: false, text: tf("Objek Pajak #{n} (BOQ {boq}) wajib mengupload {doc}.", { n: index + 1, boq: row.kodeBoq, doc: t(row.docType || "Surat PKS / Surat Penawaran Harga") }) });
         return;
       }
       if (!row.docNumber.trim()) {
-        setMessage({ ok: false, text: `Nomor Surat (${row.docType}) untuk Objek Pajak #${index + 1} (BOQ ${row.kodeBoq}) wajib diisi.` });
+        setMessage({ ok: false, text: tf("Nomor Surat ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) wajib diisi.", { doc: t(row.docType), n: index + 1, boq: row.kodeBoq }) });
         return;
       }
       if (row.hasDoc2 && !row.doc2File) {
-        setMessage({ ok: false, text: `Surat kedua (${row.doc2Type}) untuk Objek Pajak #${index + 1} (BOQ ${row.kodeBoq}) belum diupload.` });
+        setMessage({ ok: false, text: tf("Surat kedua ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) belum diupload.", { doc: t(row.doc2Type), n: index + 1, boq: row.kodeBoq }) });
         return;
       }
       if (row.hasDoc2 && row.doc2File && !row.doc2Number.trim()) {
-        setMessage({ ok: false, text: `Nomor Surat (${row.doc2Type}) untuk Objek Pajak #${index + 1} (BOQ ${row.kodeBoq}) wajib diisi.` });
+        setMessage({ ok: false, text: tf("Nomor Surat ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) wajib diisi.", { doc: t(row.doc2Type), n: index + 1, boq: row.kodeBoq }) });
         return;
       }
     }
     // Dokumen bermasa berlaku wajib mengisi tanggal berakhirnya.
-    for (const t of visibleDocs) {
-      const d = getDoc(t);
-      if (d.file && isExpiryDoc(t) && !d.validTo) {
-        setMessage({ ok: false, text: `Dokumen "${t}" wajib mengisi Tanggal Berakhir/Berlaku Sampai.` });
+    for (const docType of visibleDocs) {
+      const d = getDoc(docType);
+      if (d.file && isExpiryDoc(docType) && !d.validTo) {
+        setMessage({ ok: false, text: tf('Dokumen "{doc}" wajib mengisi Tanggal Berakhir/Berlaku Sampai.', { doc: t(docType) }) });
         return;
       }
     }
     // Nomor dokumen wajib diisi untuk semua jenis dokumen kecuali yang ditandai opsional
     // (mis. Surat Pernyataan Software License tanpa nomor surat resmi dari vendor kecil).
     // NPWP & Nomor Rekening otomatis terisi dari langkah 3/4 bila belum ditimpa manual.
-    for (const t of visibleDocs) {
-      const numInfo = docNumberInfo(t);
-      if (numInfo.required && !resolvedDocNumber(t).trim()) {
-        setMessage({ ok: false, text: `${numInfo.label} untuk dokumen "${t}" wajib diisi.` });
+    for (const docType of visibleDocs) {
+      const numInfo = docNumberInfo(docType);
+      if (numInfo.required && !resolvedDocNumber(docType).trim()) {
+        setMessage({ ok: false, text: tf('{label} untuk dokumen "{doc}" wajib diisi.', { label: t(numInfo.label), doc: t(docType) }) });
         return;
       }
     }
@@ -711,12 +779,12 @@ export default function NewRegistrationPage() {
       let uploaded = 0;
       let failed = 0;
       // Dokumen level vendor
-      for (const t of visibleDocs) {
-        const d = getDoc(t);
+      for (const docType of visibleDocs) {
+        const d = getDoc(docType);
         if (!d.file) continue;
         const fd = new FormData();
-        fd.append("doc_type", t);
-        fd.append("doc_number", resolvedDocNumber(t));
+        fd.append("doc_type", docType);
+        fd.append("doc_number", resolvedDocNumber(docType));
         fd.append("valid_from", d.validFrom);
         fd.append("valid_to", d.validTo);
         fd.append("file", d.file);
@@ -765,6 +833,8 @@ export default function NewRegistrationPage() {
         submitted = false;
       }
 
+      // Datanya sudah ada di server; draf di peramban tidak lagi mewakili apa pun.
+      retireDraft();
       setDone({ id: data.id, registration_no: data.registration_no, uploaded, failed, submitted });
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -773,7 +843,7 @@ export default function NewRegistrationPage() {
         router.replace("/supplier/login");
         return;
       }
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Gagal menyimpan" });
+      setMessage({ ok: false, text: err instanceof Error ? err.message : t("Gagal menyimpan") });
     } finally {
       setSubmitting(false);
     }
@@ -792,35 +862,168 @@ export default function NewRegistrationPage() {
     setBtManual(false);
     setVillageManual(false);
     setContacts([emptyContact()]);
-    setForm({
-      business_type: "",
-      vendor_name: "",
-      record_type: "Corporate",
-      address_type: "Head Office",
-      address: "",
-      province: "",
-      city: "",
-      district: "",
-      village: "",
-      postal_code: "",
-      email: "",
-      fax: "",
-      npwp_name: "",
-      npwp_address: "",
-      npwp_nitku: "",
-      pkp_status: "Non-PKP",
-      payment_method: "Bank Transfer",
-      bank_group: "",
-      bank_name: "",
-      bank_account_name: "",
-      bank_account_number: "",
-      bank_currency: "IDR",
-    });
+    setForm(INITIAL_FORM);
     resetRows("Badan");
+    // Mulai dari kosong berarti draf lama tidak boleh muncul lagi.
+    discardDraft();
   };
 
-  const section = "rounded-2xl border border-jne-border bg-white p-6 shadow-sm animate-fade-in";
-  const sectionTitle = "mb-5 border-b border-jne-border/50 pb-3 text-sm font-bold uppercase tracking-wider text-jne-navy flex items-center gap-2";
+  // ================= Auto-save draf =================
+  //
+  // Formulir ini panjang dan sering ditinggal di tengah — mencari nomor akta,
+  // menunggu nomor rekening dari bagian keuangan. Draf disimpan ke peramban
+  // setiap isian berubah (ditunda sesaat supaya tidak menulis tiap ketukan
+  // huruf), dan dipaksa tersimpan sekali lagi begitu halaman ditinggalkan.
+  //
+  // Tidak ada peringatan "yakin mau keluar?". Pertanyaan itu hanya masuk akal
+  // kalau keluar memang berarti kehilangan; di sini tidak.
+
+  /** Potret state yang bisa disimpan, plus penanda bahwa berkas tidak ikut. */
+  const takeSnapshot = (): { data: DraftData; hadFiles: boolean } => {
+    const hadFiles =
+      rows.some((r) => r.docFile || (r.hasDoc2 && r.doc2File)) ||
+      Object.values(docs).some((d) => d.file);
+
+    return {
+      hadFiles,
+      data: {
+        step,
+        form,
+        contacts,
+        rows: rows.map(stripRow),
+        docs: Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, stripDoc(v)])),
+        provinceCode,
+        regencyCode,
+        districtCode,
+        btManual,
+        villageManual,
+      },
+    };
+  };
+
+  const [restoring, setRestoring] = useState(true);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [restored, setRestored] = useState<{ at: string; hadFiles: boolean } | null>(null);
+
+  // Potret terakhir, dipakai penyimpanan darurat saat halaman ditinggalkan —
+  // di sana tidak ada kesempatan menunggu render berikutnya.
+  const snapshotRef = useRef<{ data: DraftData; hadFiles: boolean } | null>(null);
+  const keyRef = useRef("");
+  const stoppedRef = useRef(false);
+
+  /** Membuang draf tersimpan; pengisian berikutnya tetap ikut tersimpan lagi. */
+  const discardDraft = () => {
+    snapshotRef.current = null;
+    stoppedRef.current = false;
+    setRestored(null);
+    setSavedAt(null);
+    if (keyRef.current) clearDraft(keyRef.current);
+  };
+
+  /**
+   * Draf sudah tidak berguna lagi karena datanya sudah terkirim ke server.
+   *
+   * Berbeda dari discardDraft: di sini penyimpanan ikut dihentikan, supaya
+   * layar "Terima Kasih" tidak menuliskan kembali formulir yang baru saja
+   * dikosongkan.
+   */
+  const retireDraft = () => {
+    stoppedRef.current = true;
+    snapshotRef.current = null;
+    setRestored(null);
+    setSavedAt(null);
+    if (keyRef.current) clearDraft(keyRef.current);
+  };
+
+  // --- Pulihkan draf begitu identitas akun diketahui ---
+  useEffect(() => {
+    if (!profile) return;
+    const key = draftKey(profile.email);
+    keyRef.current = key;
+
+    const restore = async () => {
+      const saved = loadDraft<DraftData>(key);
+      if (!saved) {
+        setRestoring(false);
+        return;
+      }
+
+      const d = saved.data;
+      setStep(d.step);
+      setForm(d.form);
+      setContacts(d.contacts);
+      setRows(d.rows.map((r) => ({ ...r, docFile: null, doc2File: null })));
+      setDocs(Object.fromEntries(Object.entries(d.docs).map(([k, v]) => [k, { ...v, file: null }])));
+      setProvinceCode(d.provinceCode);
+      setRegencyCode(d.regencyCode);
+      setDistrictCode(d.districtCode);
+      setBtManual(d.btManual);
+      setVillageManual(d.villageManual);
+
+      // Daftar kecamatan & kelurahan dimuat on-demand, jadi ia tidak ikut
+      // tersimpan — dipanggil ulang di sini supaya pilihan yang dulu dibuat
+      // benar-benar terlihat terpilih, bukan sekadar tersimpan diam-diam.
+      try {
+        if (d.regencyCode && d.regencyCode !== OTHER) setDistricts(await fetchDistricts(d.regencyCode));
+        if (d.districtCode && d.districtCode !== OTHER) setVillages(await fetchVillages(d.districtCode));
+      } catch {
+        // Wilayah gagal dimuat bukan alasan membatalkan pemulihan draf.
+      }
+
+      setRestored({ at: saved.savedAt, hadFiles: saved.hadFiles });
+      setSavedAt(new Date(saved.savedAt));
+      setRestoring(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    void restore();
+  }, [profile]);
+
+  // --- Simpan setiap perubahan, ditunda sesaat ---
+  useEffect(() => {
+    if (restoring || done || stoppedRef.current || !keyRef.current) return;
+
+    const snapshot = takeSnapshot();
+    // Formulir yang belum disentuh tidak perlu meninggalkan jejak apa pun.
+    if (JSON.stringify(snapshot.data) === PRISTINE_DRAFT) return;
+    snapshotRef.current = snapshot;
+
+    const timer = setTimeout(() => {
+      setSavedAt(saveDraft(keyRef.current, snapshot.data, snapshot.hadFiles));
+    }, 600);
+    return () => clearTimeout(timer);
+    // takeSnapshot menutup seluruh state di bawah ini; menambahkannya sebagai
+    // dependency justru membuat efek ini berjalan tiap render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoring, done, step, form, contacts, rows, docs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
+
+  // --- Paksa simpan saat halaman ditinggalkan ---
+  //
+  // pagehide menangkap tab yang ditutup dan navigasi keluar; visibilitychange
+  // menangkap ponsel yang dikunci atau aplikasi yang berpindah — pada perangkat
+  // seluler kejadian itu kerap menjadi satu-satunya sinyal sebelum halaman
+  // dibekukan. Cleanup menangkap perpindahan halaman di dalam aplikasi.
+  useEffect(() => {
+    const flush = () => {
+      const snap = snapshotRef.current;
+      if (!snap || stoppedRef.current || !keyRef.current) return;
+      saveDraft(keyRef.current, snap.data, snap.hadFiles);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+      flush();
+    };
+  }, []);
+
+  const section = "rounded-2xl border border-jne-border bg-white p-4 shadow-sm animate-fade-in sm:p-6";
+  const sectionTitle = "mb-5 flex flex-wrap items-center gap-2 border-b border-jne-border/50 pb-3 text-sm font-bold uppercase tracking-wider text-jne-navy";
 
   // Tunggu pengecekan sesi selesai supaya form tidak sempat tampil untuk user yang belum masuk.
   if (guard === "checking") return null;
@@ -829,7 +1032,7 @@ export default function NewRegistrationPage() {
     <div className="min-h-screen bg-jne-bg pb-16">
       {/* ===== JNE-style Navbar ===== */}
       <header className="sticky top-0 z-50 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             {/* JNE Logo */}
             <Image
@@ -838,20 +1041,37 @@ export default function NewRegistrationPage() {
               width={120}
               height={44}
               priority
-              className="h-11 w-auto"
+              className="h-9 w-auto shrink-0 sm:h-11"
             />
             <div className="hidden sm:block h-8 w-px bg-jne-border"></div>
             <div className="hidden sm:block">
-              <h1 className="text-sm font-bold text-jne-navy">Pendaftaran Supplier</h1>
-              <p className="text-[11px] text-zinc-400">{profile?.email || "Formulir registrasi"}</p>
+              <h1 className="text-sm font-bold text-jne-navy">{t("Pendaftaran Supplier")}</h1>
+              <p className="text-[11px] text-zinc-400">{profile?.email || t("Formulir registrasi")}</p>
             </div>
           </div>
-          <Link
-            href="/supplier"
-            className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-bg"
-          >
-            ← Portal Supplier
-          </Link>
+          <div className="flex items-center gap-3">
+            <LanguageToggle />
+            {/* Penanda tersimpan. Ada supaya keluar dari halaman ini terasa
+                aman — bukan sekadar aman. */}
+            {!done && savedAt && (
+              <span className="hidden items-center gap-1.5 text-[11px] font-medium text-emerald-700 sm:flex">
+                <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5" aria-hidden>
+                  <path
+                    fillRule="evenodd"
+                    d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                {tf("Draf tersimpan {time}", { time: formatSavedAt(savedAt) })}
+              </span>
+            )}
+            <Link
+              href="/supplier"
+              className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-bg"
+            >
+              {t("← Portal Supplier")}
+            </Link>
+          </div>
         </div>
         <div className="jne-accent-line"></div>
       </header>
@@ -859,44 +1079,44 @@ export default function NewRegistrationPage() {
       {/* ===== Halaman Terima Kasih ===== */}
       {done ? (
         <div className="mx-auto mt-10 max-w-2xl px-4 animate-fade-in">
-          <div className="rounded-2xl border border-green-200 bg-white p-8 text-center shadow-md">
+          <div className="rounded-2xl border border-green-200 bg-white p-6 text-center shadow-md sm:p-8">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
               <svg className="h-9 w-9 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold text-jne-navy">Terima Kasih!</h2>
+            <h2 className="text-2xl font-bold text-jne-navy">{t("Terima Kasih!")}</h2>
             <p className="mt-2 text-sm text-zinc-600">
               {done.submitted
-                ? "Pendaftaran Anda sudah masuk antrean verifikasi. Hasilnya akan dikirim ke email Anda."
-                : "Data Anda tersimpan, tetapi belum berhasil dikirim untuk verifikasi. Buka Portal Supplier untuk mengirimnya."}
+                ? t("Pendaftaran Anda sudah masuk antrean verifikasi. Hasilnya akan dikirim ke email Anda.")
+                : t("Data Anda tersimpan, tetapi belum berhasil dikirim untuk verifikasi. Buka Portal Supplier untuk mengirimnya.")}
             </p>
             <div className="mx-auto mt-6 max-w-sm rounded-xl bg-jne-bg p-4 text-left text-sm">
               <div className="flex justify-between border-b border-jne-border/50 py-2">
-                <span className="text-zinc-500">Nomor Registrasi</span>
+                <span className="text-zinc-500">{t("Nomor Registrasi")}</span>
                 <span className="font-bold text-jne-navy">{done.registration_no}</span>
               </div>
               <div className="flex justify-between border-b border-jne-border/50 py-2">
-                <span className="text-zinc-500">Dokumen Terupload</span>
+                <span className="text-zinc-500">{t("Dokumen Terupload")}</span>
                 <span className="font-semibold text-jne-navy">{done.uploaded}</span>
               </div>
               {done.failed > 0 && (
                 <div className="flex justify-between py-2">
-                  <span className="text-zinc-500">Gagal Upload</span>
+                  <span className="text-zinc-500">{t("Gagal Upload")}</span>
                   <span className="font-semibold text-jne-red">{done.failed} — hubungi admin</span>
                 </div>
               )}
             </div>
-            <p className="mt-4 text-xs text-zinc-400">Vendor ID final akan di-generate oleh ERP.</p>
+            <p className="mt-4 text-xs text-zinc-400">{t("Vendor ID final akan di-generate oleh ERP.")}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link
                 href={`/supplier/registrations/${done.id}`}
                 className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
               >
-                Lihat Status Registrasi
+                {t("Lihat Status Registrasi")}
               </Link>
               <button onClick={resetAll} className="rounded-lg border border-jne-border px-5 py-2.5 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-bg">
-                Daftar Supplier Lain
+                {t("Daftar Supplier Lain")}
               </button>
             </div>
           </div>
@@ -927,13 +1147,45 @@ export default function NewRegistrationPage() {
                     >
                       {state === "done" ? "✓" : n}
                     </span>
-                    <span className="hidden sm:inline">{label}</span>
+                    <span className="hidden sm:inline">{t(label)}</span>
                   </button>
                   {n < STEPS.length && <span className="text-zinc-300">›</span>}
                 </li>
               );
             })}
           </ol>
+
+          {/* ===== Draf yang dipulihkan ===== */}
+          {restored && (
+            <div className="animate-fade-in rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                <p className="min-w-0 flex-1 text-sm text-sky-900">
+                  <span className="font-bold">{t("Isian Anda dipulihkan")}</span> —{" "}
+                  {tf("tersimpan otomatis {when}.", { when: describeSavedAt(restored.at) })}
+                </p>
+                <button
+                  type="button"
+                  onClick={discardDraft}
+                  className="shrink-0 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-900 transition-all hover:bg-sky-100"
+                >
+                  {t("Mulai dari kosong")}
+                </button>
+              </div>
+
+              {/* Tanpa menyebut nama berkas apa pun. Nama file di layar yang
+                  sedang menjelaskan bahwa berkasnya hilang justru terbaca
+                  sebagai tanda terima — persis kebalikan dari maksudnya. */}
+              {restored.hadFiles && (
+                <div className="mt-2 border-t border-sky-200 pt-2">
+                  <p className="text-xs font-semibold leading-relaxed text-sky-900">
+                    {t(
+                      "Berkas tidak ikut tersimpan. Buka kembali langkah Dokumen dan unggah ulang seluruh berkas sebelum mengirim — belum ada berkas yang tersimpan di sistem."
+                    )}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {message && (
             <div
@@ -947,26 +1199,26 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 1: Data Supplier ===== */}
           {step === 1 && (
             <section className={section}>
-              <h2 className={sectionTitle}>1. Data Supplier</h2>
+              <h2 className={sectionTitle}>{t("1. Data Supplier")}</h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {/* Jenis Usaha Supplier + Nama Supplier digabung dalam satu baris/kolom */}
                 <div className="sm:col-span-2">
-                  <Field label="Jenis Usaha & Nama Supplier" required>
+                  <Field label={t("Jenis Usaha & Nama Supplier")} required>
                     <div className="flex gap-2">
                       {btManual ? (
                         <input
                           className={`${inputBase} w-36 shrink-0 grow-0`}
                           value={form.business_type}
                           onChange={(e) => set("business_type", e.target.value)}
-                          placeholder="Jenis usaha"
+                          placeholder={t("Jenis usaha")}
                         />
                       ) : (
                         <div className="w-40 shrink-0">
                           <SearchableSelect
-                            options={BUSINESS_TYPES.map((b) => ({ value: b, label: b }))}
+                            options={BUSINESS_TYPES.map((b) => ({ value: b, label: t(b) }))}
                             selected={form.business_type}
                             onSelect={onBusinessType}
-                            placeholder="Jenis Usaha"
+                            placeholder={t("Jenis Usaha")}
                             allowOther
                           />
                         </div>
@@ -975,7 +1227,7 @@ export default function NewRegistrationPage() {
                         className={`${inputBase} min-w-0 flex-1`}
                         value={form.vendor_name}
                         onChange={(e) => set("vendor_name", e.target.value)}
-                        placeholder="Nama Supplier — mis. Maju Jaya Logistik"
+                        placeholder={t("Nama Supplier — mis. Maju Jaya Logistik")}
                       />
                     </div>
                     {btManual && (
@@ -984,53 +1236,53 @@ export default function NewRegistrationPage() {
                         onClick={() => { setBtManual(false); set("business_type", ""); }}
                         className="mt-1 text-xs font-medium text-jne-red hover:underline"
                       >
-                        ← pilih dari daftar
+                        {t("← pilih dari daftar")}
                       </button>
                     )}
                     {fullVendorName && (
                       <p className="mt-1 text-xs text-zinc-500">
-                        Nama tersimpan: <span className="font-semibold text-zinc-700">{fullVendorName}</span>
+                        {t("Nama tersimpan:")} <span className="font-semibold text-zinc-700">{fullVendorName}</span>
                       </p>
                     )}
                   </Field>
                 </div>
 
-                <Field label="Tipe Supplier" required>
+                <Field label={t("Tipe Supplier")} required>
                   <SearchableSelect
                     options={[
-                      { value: "Corporate", label: "Corporate" },
-                      { value: "Individual", label: "Individual" },
+                      { value: "Corporate", label: t("Corporate") },
+                      { value: "Individual", label: t("Individual") },
                     ]}
                     selected={form.record_type}
                     onSelect={onRecordType}
-                    placeholder="Pilih Tipe Supplier"
+                    placeholder={t("Pilih Tipe Supplier")}
                   />
                 </Field>
-                <Field label="Jenis Alamat" required>
+                <Field label={t("Jenis Alamat")} required>
                   <SearchableSelect
                     options={[
-                      { value: "Head Office", label: "Kantor Pusat" },
-                      { value: "Personal", label: "Personal" },
+                      { value: "Head Office", label: t("Kantor Pusat") },
+                      { value: "Personal", label: t("Personal") },
                     ]}
                     selected={form.address_type}
                     onSelect={(v) => set("address_type", v)}
-                    placeholder="Pilih Jenis Alamat"
+                    placeholder={t("Pilih Jenis Alamat")}
                   />
                 </Field>
-                <Field label="Provinsi" required>
+                <Field label={t("Provinsi")} required>
                   <SearchableSelect
                     options={PROVINCES.map((p) => ({ value: p.code, label: p.name }))}
                     selected={provinceCode}
                     displayLabel={form.province}
                     onSelect={onProvince}
-                    placeholder="Pilih Provinsi"
+                    placeholder={t("Pilih Provinsi")}
                   />
                 </Field>
-                <Field label="Kota/Kabupaten" required>
+                <Field label={t("Kota/Kabupaten")} required>
                   {cityManual ? (
                     <>
-                      <input className={inputCls} value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Ketik kota/kabupaten" />
-                      <button type="button" onClick={() => onCity("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">← pilih dari daftar</button>
+                      <input className={inputCls} value={form.city} onChange={(e) => set("city", e.target.value)} placeholder={t("Ketik kota/kabupaten")} />
+                      <button type="button" onClick={() => onCity("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">{t("← pilih dari daftar")}</button>
                     </>
                   ) : (
                     <SearchableSelect
@@ -1038,17 +1290,17 @@ export default function NewRegistrationPage() {
                       selected={regencyCode}
                       displayLabel={form.city}
                       onSelect={onCity}
-                      placeholder={!provinceCode ? "Pilih provinsi dulu" : "Pilih Kota/Kabupaten"}
+                      placeholder={!provinceCode ? t("Pilih provinsi dulu") : t("Pilih Kota/Kabupaten")}
                       disabled={!provinceCode}
                     />
                   )}
                 </Field>
-                <Field label="Kecamatan" required>
+                <Field label={t("Kecamatan")} required>
                   {distManual ? (
                     <>
-                      <input className={inputCls} value={form.district} onChange={(e) => set("district", e.target.value)} placeholder="Ketik kecamatan" />
+                      <input className={inputCls} value={form.district} onChange={(e) => set("district", e.target.value)} placeholder={t("Ketik kecamatan")} />
                       {!cityManual && (
-                        <button type="button" onClick={() => onDistrict("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">← pilih dari daftar</button>
+                        <button type="button" onClick={() => onDistrict("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">{t("← pilih dari daftar")}</button>
                       )}
                     </>
                   ) : (
@@ -1057,19 +1309,19 @@ export default function NewRegistrationPage() {
                       selected={districtCode}
                       displayLabel={form.district}
                       onSelect={onDistrict}
-                      placeholder={!regencyCode ? "Pilih kota/kabupaten dulu" : "Pilih Kecamatan"}
+                      placeholder={!regencyCode ? t("Pilih kota/kabupaten dulu") : t("Pilih Kecamatan")}
                       disabled={!regencyCode || loadingKec}
                       loading={loadingKec}
                       allowOther={!!regencyCode && !loadingKec}
                     />
                   )}
                 </Field>
-                <Field label="Kelurahan/Desa" required>
+                <Field label={t("Kelurahan/Desa")} required>
                   {distManual || villageManual ? (
                     <>
-                      <input className={inputCls} value={form.village} onChange={(e) => set("village", e.target.value)} placeholder="Ketik kelurahan/desa" />
+                      <input className={inputCls} value={form.village} onChange={(e) => set("village", e.target.value)} placeholder={t("Ketik kelurahan/desa")} />
                       {!distManual && (
-                        <button type="button" onClick={() => onVillage("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">← pilih dari daftar</button>
+                        <button type="button" onClick={() => onVillage("")} className="mt-1 text-xs font-medium text-jne-red hover:underline">{t("← pilih dari daftar")}</button>
                       )}
                     </>
                   ) : (
@@ -1078,19 +1330,19 @@ export default function NewRegistrationPage() {
                       selected={form.village}
                       displayLabel={form.village}
                       onSelect={onVillage}
-                      placeholder={!districtCode ? "Pilih kecamatan dulu" : "Pilih Kelurahan/Desa"}
+                      placeholder={!districtCode ? t("Pilih kecamatan dulu") : t("Pilih Kelurahan/Desa")}
                       disabled={!districtCode || loadingKel}
                       loading={loadingKel}
                       allowOther={!!districtCode && !loadingKel}
                     />
                   )}
                 </Field>
-                <Field label="Kode Pos" required>
-                  <input className={inputCls} inputMode="numeric" value={form.postal_code} onChange={(e) => set("postal_code", digitsOnly(e.target.value, 5))} placeholder="mis. 12930" />
+                <Field label={t("Kode Pos")} required>
+                  <input className={inputCls} inputMode="numeric" value={form.postal_code} onChange={(e) => set("postal_code", digitsOnly(e.target.value, 5))} placeholder={t("mis. 12930")} />
                 </Field>
                 <div className="sm:col-span-2">
-                  <Field label="Alamat Lengkap" required>
-                    <textarea className={`${inputCls} min-h-20`} value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="Jl. Gatot Subroto No. 88, RT/RW, Kelurahan, Kecamatan" />
+                  <Field label={t("Alamat Lengkap")} required>
+                    <textarea className={`${inputCls} min-h-20`} value={form.address} onChange={(e) => set("address", e.target.value)} placeholder={t("Jl. Gatot Subroto No. 88, RT/RW, Kelurahan, Kecamatan")} />
                   </Field>
                 </div>
               </div>
@@ -1100,7 +1352,7 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 2: Kontak Supplier ===== */}
           {step === 2 && (
             <section className={section}>
-              <h2 className={sectionTitle}>2. Kontak Supplier</h2>
+              <h2 className={sectionTitle}>{t("2. Kontak Supplier")}</h2>
               <p className="mb-4 text-xs text-zinc-500">
                 Isi kontak utama. Bila ada, tambahkan kontak kedua &amp; ketiga (maks. {MAX_CONTACTS} kontak).
               </p>
@@ -1109,18 +1361,18 @@ export default function NewRegistrationPage() {
                 <div className="rounded-xl border border-jne-border bg-white p-4 shadow-sm">
                   <div className="mb-3 flex items-center gap-2">
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-jne-red text-xs font-bold text-white">1</span>
-                    <span className="text-sm font-semibold text-jne-navy">Kontak Utama</span>
+                    <span className="text-sm font-semibold text-jne-navy">{t("Kontak Utama")}</span>
                   </div>
                   {contactFields(0, true)}
                 </div>
 
                 {/* Kontak kedua */}
-                {yesNo("Apakah ada kontak kedua?", contacts.length >= 2, () => ensureContacts(2), () => truncateContacts(1))}
+                {yesNo(t("Apakah ada kontak kedua?"), contacts.length >= 2, () => ensureContacts(2), () => truncateContacts(1))}
                 {contacts.length >= 2 && (
                   <div className="rounded-xl border border-jne-border bg-white p-4 shadow-sm">
                     <div className="mb-3 flex items-center gap-2">
                       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-jne-navy text-xs font-bold text-white">2</span>
-                      <span className="text-sm font-semibold text-jne-navy">Kontak Kedua</span>
+                      <span className="text-sm font-semibold text-jne-navy">{t("Kontak Kedua")}</span>
                     </div>
                     {contactFields(1, false)}
                   </div>
@@ -1128,12 +1380,12 @@ export default function NewRegistrationPage() {
 
                 {/* Kontak ketiga (hanya bila kontak kedua ada) */}
                 {contacts.length >= 2 &&
-                  yesNo("Apakah ada kontak ketiga?", contacts.length >= 3, () => ensureContacts(3), () => truncateContacts(2))}
+                  yesNo(t("Apakah ada kontak ketiga?"), contacts.length >= 3, () => ensureContacts(3), () => truncateContacts(2))}
                 {contacts.length >= 3 && (
                   <div className="rounded-xl border border-jne-border bg-white p-4 shadow-sm">
                     <div className="mb-3 flex items-center gap-2">
                       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-jne-navy text-xs font-bold text-white">3</span>
-                      <span className="text-sm font-semibold text-jne-navy">Kontak Ketiga</span>
+                      <span className="text-sm font-semibold text-jne-navy">{t("Kontak Ketiga")}</span>
                     </div>
                     {contactFields(2, false)}
                   </div>
@@ -1141,11 +1393,11 @@ export default function NewRegistrationPage() {
 
                 {/* Fax & Email (satu untuk seluruh supplier) */}
                 <div className="grid grid-cols-1 gap-4 border-t border-jne-border/50 pt-4 sm:grid-cols-2">
-                  <Field label="Fax">
-                    <input className={inputCls} value={form.fax} onChange={(e) => set("fax", e.target.value)} placeholder="Opsional" />
+                  <Field label={t("Fax")}>
+                    <input className={inputCls} value={form.fax} onChange={(e) => set("fax", e.target.value)} placeholder={t("Opsional")} />
                   </Field>
-                  <Field label="Email" required>
-                    <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="nama@supplier.co.id" />
+                  <Field label={t("Email")} required>
+                    <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder={t("nama@supplier.co.id")} />
                   </Field>
                 </div>
               </div>
@@ -1156,20 +1408,20 @@ export default function NewRegistrationPage() {
           {step === 3 && (
             <>
               <section className={`${section} relative z-20`}>
-                <h2 className={sectionTitle}>3. Nama & Kategori Pajak</h2>
+                <h2 className={sectionTitle}>{t("3. Nama & Kategori Pajak")}</h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Nama sesuai NPWP" required>
+                  <Field label={t("Nama sesuai NPWP")} required>
                     <input className={inputCls} value={form.npwp_name} onChange={(e) => set("npwp_name", e.target.value)} />
                   </Field>
-                  <Field label="NPWP 16 / NITKU Supplier" required>
+                  <Field label={t("NPWP 16 / NITKU Supplier")} required>
                     <input className={inputCls} inputMode="numeric" value={form.npwp_nitku} onChange={(e) => set("npwp_nitku", npwpSan(e.target.value))} placeholder="0000000000000000 / 0000000000000000-000000" />
                   </Field>
                   <div className="sm:col-span-2">
-                    <Field label="Alamat NPWP" required>
+                    <Field label={t("Alamat NPWP")} required>
                       <input className={inputCls} value={form.npwp_address} onChange={(e) => set("npwp_address", e.target.value)} />
                     </Field>
                   </div>
-                  <Field label="Status PKP" required>
+                  <Field label={t("Status PKP")} required>
                     <SearchableSelect
                       options={[
                         { value: "PKP", label: "PKP" },
@@ -1177,20 +1429,22 @@ export default function NewRegistrationPage() {
                       ]}
                       selected={form.pkp_status}
                       onSelect={(v) => set("pkp_status", v)}
-                      placeholder="Pilih Status PKP"
+                      placeholder={t("Pilih Status PKP")}
                     />
                   </Field>
                 </div>
               </section>
 
               <section className={`${section} relative z-10`}>
-                <h2 className={sectionTitle}>Kategori & Tarif Pajak</h2>
+                <h2 className={sectionTitle}>{t("Kategori & Tarif Pajak")}</h2>
                 <p className="mb-4 text-xs text-zinc-500">
-                  Pilih Kategori Pajak Supplier dan Kategori Objek Pajak yang sesuai — Tarif & kategori PPh akan terisi otomatis. Klik <span className="font-semibold text-zinc-600">&ldquo;Tambah Objek Pajak&rdquo;</span> bila supplier memiliki lebih dari satu objek pajak.
+                  {t("Pilih Kategori Pajak Supplier dan Kategori Objek Pajak yang sesuai — Tarif & kategori PPh akan terisi otomatis. Klik")}{" "}
+                  <span className="font-semibold text-zinc-600">&ldquo;{t("Tambah Objek Pajak")}&rdquo;</span>{" "}
+                  {t("bila supplier memiliki lebih dari satu objek pajak.")}
                 </p>
 
                 {loading ? (
-                  <p className="text-sm text-zinc-500">Memuat referensi PPh…</p>
+                  <p className="text-sm text-zinc-500">{t("Memuat referensi PPh…")}</p>
                 ) : (
                   <div className="flex flex-col gap-4">
                     {rows.map((row, i) => {
@@ -1217,13 +1471,13 @@ export default function NewRegistrationPage() {
                               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-jne-navy text-xs font-bold text-white">
                                 {i + 1}
                               </span>
-                              <span className="text-sm font-semibold text-jne-navy">Objek Pajak</span>
+                              <span className="text-sm font-semibold text-jne-navy">{t("Objek Pajak")}</span>
                             </div>
                             {rows.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => removeRow(i)}
-                                title="Hapus objek pajak"
+                                title={t("Hapus objek pajak")}
                                 className="rounded-full p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-jne-red"
                               >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1236,48 +1490,48 @@ export default function NewRegistrationPage() {
                           {/* Isi kartu */}
                           <div className="p-4">
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                              <Field label="Kategori Pajak Supplier" required>
+                              <Field label={t("Kategori Pajak Supplier")} required>
                                 <SearchableSelect
-                                  options={taxCategories.map((t) => ({ value: t, label: t }))}
+                                  options={taxCategories.map((v) => ({ value: v, label: t(v) }))}
                                   selected={row.taxCategory}
                                   onSelect={(v) => setRow(i, { taxCategory: v, objectCategory: "", objectType: "", qualification: "" })}
-                                  placeholder="Pilih kategori"
+                                  placeholder={t("Pilih kategori")}
                                 />
                               </Field>
-                              <Field label="Kategori Objek Pajak" required>
+                              <Field label={t("Kategori Objek Pajak")} required>
                                 <SearchableSelect
                                   options={cats.map((c) => ({ value: c, label: c }))}
                                   selected={row.objectCategory}
                                   onSelect={(v) => setRow(i, { objectCategory: v, objectType: "", qualification: "" })}
-                                  placeholder="— pilih —"
+                                  placeholder={t("— pilih —")}
                                 />
                               </Field>
                               {types.length > 0 && (
-                                <Field label="Jenis PPh" required>
+                                <Field label={t("Jenis PPh")} required>
                                   <SearchableSelect
-                                    options={types.map((t) => ({ value: t, label: t }))}
+                                    options={types.map((v) => ({ value: v, label: t(v) }))}
                                     selected={row.objectType}
                                     onSelect={(v) => setRow(i, { objectType: v, qualification: "" })}
-                                    placeholder="— pilih —"
+                                    placeholder={t("— pilih —")}
                                     disabled={!row.objectCategory}
                                   />
                                 </Field>
                               )}
                               {quals.length > 0 && (
-                                <Field label="Kualifikasi / Kondisi" required>
+                                <Field label={t("Kualifikasi / Kondisi")} required>
                                   <SearchableSelect
                                     options={quals.map((q) => ({ value: q, label: q }))}
                                     selected={row.qualification}
                                     onSelect={(v) => setRow(i, { qualification: v })}
-                                    placeholder="— pilih —"
+                                    placeholder={t("— pilih —")}
                                   />
                                 </Field>
                               )}
                               <div className="sm:col-span-2">
-                                <Field label="Kode Pajak dalam BOQ">
-                                  <input className={inputCls} value={row.kodeBoq} onChange={(e) => setRow(i, { kodeBoq: e.target.value })} placeholder="mis. 24-100-01" />
+                                <Field label={t("Kode Pajak dalam BOQ")}>
+                                  <input className={inputCls} value={row.kodeBoq} onChange={(e) => setRow(i, { kodeBoq: e.target.value })} placeholder={t("mis. 24-100-01")} />
                                   <p className="mt-1 text-xs text-zinc-500">
-                                    Kode objek pajak untuk penerbitan bukti potong. Bila diisi, wajib melampirkan Surat PKS atau Surat Penawaran Harga di langkah Dokumen.
+                                    {t("Kode objek pajak untuk penerbitan bukti potong. Bila diisi, wajib melampirkan Surat PKS atau Surat Penawaran Harga di langkah Dokumen.")}
                                   </p>
                                 </Field>
                               </div>
@@ -1287,12 +1541,12 @@ export default function NewRegistrationPage() {
                               <div className="mt-4 rounded-lg border border-jne-red/15 bg-red-50/30 p-3">
                                 <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
                                   <div>
-                                    <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">Tarif PPh</div>
+                                    <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t("Tarif PPh")}</div>
                                     <div className="text-lg font-bold leading-tight text-jne-red">{formatRate(ref.rate, ref.rate_note)}</div>
                                   </div>
                                   {ref.pph_category && (
                                     <div>
-                                      <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">Kategori</div>
+                                      <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t("Kategori")}</div>
                                       <div className="text-sm font-semibold leading-tight text-jne-navy">{ref.pph_category}</div>
                                     </div>
                                   )}
@@ -1303,7 +1557,7 @@ export default function NewRegistrationPage() {
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                                     </svg>
                                     <span>
-                                      <span className="font-semibold">Dokumen wajib:</span> {ref.required_doc}
+                                      <span className="font-semibold">{t("Dokumen wajib:")}</span> {t(ref.required_doc)}
                                       {ref.requires_validity && " (isi Berlaku Dari/Sampai saat upload di langkah Dokumen)"}
                                     </span>
                                   </div>
@@ -1327,7 +1581,7 @@ export default function NewRegistrationPage() {
                       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
                       </svg>
-                      Tambah Objek Pajak
+                      {t("Tambah Objek Pajak")}
                     </button>
                   </div>
                 )}
@@ -1338,35 +1592,35 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 4: Metode Pembayaran ===== */}
           {step === 4 && (
             <section className={section}>
-              <h2 className={sectionTitle}>4. Metode Pembayaran</h2>
+              <h2 className={sectionTitle}>{t("4. Metode Pembayaran")}</h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Metode Pembayaran" required>
+                <Field label={t("Metode Pembayaran")} required>
                   <SearchableSelect
                     options={[
-                      { value: "Bank Transfer", label: "Transfer Bank" },
-                      { value: "Cash", label: "Tunai" },
+                      { value: "Bank Transfer", label: t("Transfer Bank") },
+                      { value: "Cash", label: t("Tunai") },
                     ]}
                     selected={form.payment_method}
                     onSelect={(v) => set("payment_method", v)}
-                    placeholder="Pilih Metode Pembayaran"
+                    placeholder={t("Pilih Metode Pembayaran")}
                   />
                 </Field>
-                <Field label="Bank Grup" required>
+                <Field label={t("Bank Grup")} required>
                   <SearchableSelect
                     options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
                     selected={form.bank_group}
                     onSelect={(v) => set("bank_group", v)}
-                    placeholder="Pilih Bank"
+                    placeholder={t("Pilih Bank")}
                   />
                 </Field>
-                <Field label="Nama Pemilik Rekening" required>
-                  <input className={inputCls} value={form.bank_account_name} onChange={(e) => set("bank_account_name", e.target.value)} placeholder="Sesuai buku tabungan" />
+                <Field label={t("Nama Pemilik Rekening")} required>
+                  <input className={inputCls} value={form.bank_account_name} onChange={(e) => set("bank_account_name", e.target.value)} placeholder={t("Sesuai buku tabungan")} />
                 </Field>
-                <Field label="Nomor Rekening Bank" required>
+                <Field label={t("Nomor Rekening Bank")} required>
                   <input className={inputCls} inputMode="numeric" value={form.bank_account_number} onChange={(e) => set("bank_account_number", digitsOnly(e.target.value, 20))} placeholder="1234567890" />
                 </Field>
                 <div className="sm:col-span-2">
-                  <Field label="Nama Bank (otomatis)">
+                  <Field label={t("Nama Bank (otomatis)")}>
                     <input
                       className={`${inputCls} bg-jne-bg font-medium text-jne-navy`}
                       value={namaBankAuto}
@@ -1374,7 +1628,8 @@ export default function NewRegistrationPage() {
                       placeholder="@@@_#####"
                     />
                     <p className="mt-1 text-xs text-zinc-500">
-                      Terisi otomatis dari <span className="font-medium">Bank Grup</span> + <span className="font-medium">Nomor Rekening</span>: 3 huruf pertama bank
+                      {t("Terisi otomatis dari")} <span className="font-medium">{t("Bank Grup")}</span> +{" "}
+                      <span className="font-medium">{t("Nomor Rekening")}</span>{t(": 3 huruf pertama bank")}
                       {" + "}&ldquo;_&rdquo;{" + "}5 digit terakhir nomor rekening. Contoh:{" "}
                       <span className="font-semibold text-zinc-600">BCA_54321</span>.
                     </p>
@@ -1387,9 +1642,9 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 5: Dokumen ===== */}
           {step === 5 && (
             <section className={section}>
-              <h2 className={sectionTitle}>5. Dokumen yang Akan Diupload</h2>
+              <h2 className={sectionTitle}>{t("5. Dokumen yang Akan Diupload")}</h2>
               <p className="mb-4 text-xs text-zinc-500">
-                Semua dokumen di bawah <span className="font-bold text-red-600">wajib diupload</span>. Daftarnya menyesuaikan otomatis dengan
+                {t("Semua dokumen di bawah")} <span className="font-bold text-red-600">{t("wajib diupload")}</span>{t(". Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, dan Kode Pajak dalam BOQ yang Anda isi. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).")}
                 Tipe Supplier, Kategori Pajak, Status PKP, dan Kode Pajak dalam BOQ yang Anda isi.
                 Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).
               </p>
@@ -1400,11 +1655,11 @@ export default function NewRegistrationPage() {
               {boqRows.length > 0 && (
                 <div className="mt-5">
                   <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-navy">
-                    Surat PKS / Surat Penawaran Harga — per Objek Pajak (BOQ)
+                    {t("Surat PKS / Surat Penawaran Harga — per Objek Pajak (BOQ)")}
                   </div>
                   <p className="mb-2 text-xs text-zinc-500">
-                    Setiap objek pajak yang Kode BOQ-nya diisi wajib dilampiri Surat PKS <span className="font-semibold">atau</span> Surat
-                    Penawaran Harga miliknya sendiri. Dokumen akan ter-link ke objek pajak tersebut.
+                    {t("Setiap objek pajak yang Kode BOQ-nya diisi wajib dilampiri Surat PKS")} <span className="font-semibold">{t("atau")}</span>{" "}
+                    {t("Surat Penawaran Harga miliknya sendiri. Dokumen akan ter-link ke objek pajak tersebut.")}
                   </p>
                   <div className="flex flex-col gap-2">
                     {boqRows.map(({ row, index }) => (
@@ -1416,15 +1671,15 @@ export default function NewRegistrationPage() {
                           <span className="text-xs font-normal text-zinc-500">— {[row.objectCategory, row.objectType].filter(Boolean).join(" › ") || row.taxCategory}</span>
                         </div>
                         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <Field label="Jenis Surat" required>
+                          <Field label={t("Jenis Surat")} required>
                             <SearchableSelect
-                              options={BOQ_DOC_TYPES.map((t) => ({ value: t, label: t }))}
+                              options={BOQ_DOC_TYPES.map((v) => ({ value: v, label: t(v) }))}
                               selected={row.docType}
                               onSelect={(v) => setRow(index, { docType: v, doc2Type: otherBoqDoc(v) })}
-                              placeholder="Pilih jenis surat"
+                              placeholder={t("Pilih jenis surat")}
                             />
                           </Field>
-                          <Field label={`Upload ${row.docType}`} required>
+                          <Field label={tf("Upload {doc}", { doc: t(row.docType) })} required>
                             <input
                               type="file"
                               accept={FILE_ACCEPT}
@@ -1432,11 +1687,11 @@ export default function NewRegistrationPage() {
                               onChange={(e) => setRow(index, { docFile: e.target.files?.[0] ?? null })}
                             />
                           </Field>
-                          <Field label={`Nomor Surat (${row.docType})`} required>
+                          <Field label={tf("Nomor Surat ({doc})", { doc: t(row.docType) })} required>
                             <input
                               type="text"
                               className={inputCls}
-                              placeholder="Nomor surat PKS / Penawaran Harga"
+                              placeholder={t("Nomor surat PKS / Penawaran Harga")}
                               value={row.docNumber}
                               onChange={(e) => setRow(index, { docNumber: e.target.value })}
                             />
@@ -1446,14 +1701,14 @@ export default function NewRegistrationPage() {
                         {/* Surat kedua (jenis lawannya): PKS + Penawaran Harga bisa dilampirkan dua-duanya */}
                         <div className="mt-3 border-t border-jne-border/50 pt-3">
                           {yesNo(
-                            `Apakah ada surat kedua (${row.doc2Type || otherBoqDoc(row.docType)})?`,
+                            tf("Apakah ada surat kedua ({doc})?", { doc: t(row.doc2Type || otherBoqDoc(row.docType)) }),
                             !!row.hasDoc2,
                             () => setRow(index, { hasDoc2: true }),
                             () => setRow(index, { hasDoc2: false, doc2File: null })
                           )}
                           {row.hasDoc2 && (
                             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <Field label={`Upload ${row.doc2Type}`} required>
+                              <Field label={tf("Upload {doc}", { doc: t(row.doc2Type) })} required>
                                 <input
                                   type="file"
                                   accept={FILE_ACCEPT}
@@ -1461,11 +1716,11 @@ export default function NewRegistrationPage() {
                                   onChange={(e) => setRow(index, { doc2File: e.target.files?.[0] ?? null })}
                                 />
                               </Field>
-                              <Field label={`Nomor Surat (${row.doc2Type})`} required>
+                              <Field label={tf("Nomor Surat ({doc})", { doc: t(row.doc2Type) })} required>
                                 <input
                                   type="text"
                                   className={inputCls}
-                                  placeholder="Nomor surat PKS / Penawaran Harga"
+                                  placeholder={t("Nomor surat PKS / Penawaran Harga")}
                                   value={row.doc2Number}
                                   onChange={(e) => setRow(index, { doc2Number: e.target.value })}
                                 />
@@ -1484,22 +1739,22 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 6: Ringkasan & Kirim ===== */}
           {step === 6 && (
             <section className={section}>
-              <h2 className={sectionTitle}>6. Ringkasan & Kirim</h2>
-              <p className="mb-5 text-xs text-zinc-500">Periksa kembali data berikut sebelum mengirim.</p>
+              <h2 className={sectionTitle}>{t("6. Ringkasan & Kirim")}</h2>
+              <p className="mb-5 text-xs text-zinc-500">{t("Periksa kembali data berikut sebelum mengirim.")}</p>
 
               <div className="flex flex-col gap-6">
                 {/* 1. Data Supplier */}
-                <SummaryGroup title="1. Data Supplier">
-                  <SummaryItem label="Nama Supplier" value={fullVendorName} />
-                  <SummaryItem label="Tipe Supplier" value={form.record_type} />
-                  <SummaryItem label="Jenis Alamat" value={form.address_type === "Head Office" ? "Kantor Pusat" : form.address_type ? "Personal" : form.address_type} />
-                  <SummaryItem label="Provinsi" value={form.province} />
-                  <SummaryItem label="Kota/Kabupaten" value={form.city} />
-                  <SummaryItem label="Kecamatan" value={form.district} />
-                  <SummaryItem label="Kelurahan/Desa" value={form.village} />
-                  <SummaryItem label="Kode Pos" value={form.postal_code} />
+                <SummaryGroup title={t("1. Data Supplier")}>
+                  <SummaryItem label={t("Nama Supplier")} value={fullVendorName} />
+                  <SummaryItem label={t("Tipe Supplier")} value={form.record_type} />
+                  <SummaryItem label={t("Jenis Alamat")} value={form.address_type === "Head Office" ? t("Kantor Pusat") : form.address_type ? t("Personal") : form.address_type} />
+                  <SummaryItem label={t("Provinsi")} value={form.province} />
+                  <SummaryItem label={t("Kota/Kabupaten")} value={form.city} />
+                  <SummaryItem label={t("Kecamatan")} value={form.district} />
+                  <SummaryItem label={t("Kelurahan/Desa")} value={form.village} />
+                  <SummaryItem label={t("Kode Pos")} value={form.postal_code} />
                   <div className="sm:col-span-2">
-                    <SummaryItem label="Alamat Lengkap" value={form.address} />
+                    <SummaryItem label={t("Alamat Lengkap")} value={form.address} />
                   </div>
                 </SummaryGroup>
 
@@ -1514,29 +1769,29 @@ export default function NewRegistrationPage() {
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-jne-navy">
                             #{i + 1} {ct.name || <span className="text-zinc-300">—</span>}
-                            {i === 0 && <span className="ml-2 rounded-full bg-jne-navy/10 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-navy">Utama</span>}
+                            {i === 0 && <span className="ml-2 rounded-full bg-jne-navy/10 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-navy">{t("Utama")}</span>}
                           </span>
                           {ct.type && <span className="text-xs font-medium text-zinc-500">{ct.type}</span>}
                         </div>
                         <div className="mt-0.5 text-xs text-zinc-500">
-                          {ct.phone ? (ct.phone2 ? `${ct.phone} / ${ct.phone2}` : ct.phone) : <span className="text-zinc-300">Belum diisi</span>}
+                          {ct.phone ? (ct.phone2 ? `${ct.phone} / ${ct.phone2}` : ct.phone) : <span className="text-zinc-300">{t("Belum diisi")}</span>}
                         </div>
                       </div>
                     ))}
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <SummaryItem label="Email" value={form.email} />
-                    <SummaryItem label="Fax" value={form.fax} />
+                    <SummaryItem label={t("Email")} value={form.email} />
+                    <SummaryItem label={t("Fax")} value={form.fax} />
                   </div>
                 </div>
 
                 {/* 3. Nama & Kategori Pajak */}
-                <SummaryGroup title="3. Nama & Kategori Pajak">
-                  <SummaryItem label="Nama sesuai NPWP" value={form.npwp_name} />
-                  <SummaryItem label="NPWP 16 / NITKU" value={form.npwp_nitku} />
-                  <SummaryItem label="Status PKP" value={form.pkp_status} />
+                <SummaryGroup title={t("3. Nama & Kategori Pajak")}>
+                  <SummaryItem label={t("Nama sesuai NPWP")} value={form.npwp_name} />
+                  <SummaryItem label={t("NPWP 16 / NITKU")} value={form.npwp_nitku} />
+                  <SummaryItem label={t("Status PKP")} value={form.pkp_status} />
                   <div className="sm:col-span-2">
-                    <SummaryItem label="Alamat NPWP" value={form.npwp_address} />
+                    <SummaryItem label={t("Alamat NPWP")} value={form.npwp_address} />
                   </div>
                   <div className="sm:col-span-2">
                     <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Objek Pajak ({rows.length})</div>
@@ -1550,7 +1805,7 @@ export default function NewRegistrationPage() {
                               <span className="text-sm font-semibold text-jne-navy">#{i + 1}</span>
                               {ref && <span className="text-sm font-bold text-jne-red">{formatRate(ref.rate, ref.rate_note)}</span>}
                             </div>
-                            <div className="mt-0.5 text-xs text-zinc-500">{path || <span className="text-zinc-300">Belum lengkap</span>}</div>
+                            <div className="mt-0.5 text-xs text-zinc-500">{path || <span className="text-zinc-300">{t("Belum lengkap")}</span>}</div>
                             {row.kodeBoq && <div className="mt-0.5 text-xs text-zinc-400">Kode BOQ: {row.kodeBoq}</div>}
                           </div>
                         );
@@ -1560,22 +1815,22 @@ export default function NewRegistrationPage() {
                 </SummaryGroup>
 
                 {/* 4. Metode Pembayaran */}
-                <SummaryGroup title="4. Metode Pembayaran">
-                  <SummaryItem label="Metode Pembayaran" value={form.payment_method === "Bank Transfer" ? "Transfer Bank" : form.payment_method === "Cash" ? "Tunai" : form.payment_method} />
-                  <SummaryItem label="Bank Grup" value={form.bank_group} />
-                  <SummaryItem label="Nama Pemilik Rekening" value={form.bank_account_name} />
-                  <SummaryItem label="Nomor Rekening Bank" value={form.bank_account_number} />
-                  <SummaryItem label="Nama Bank (otomatis)" value={namaBankAuto} />
+                <SummaryGroup title={t("4. Metode Pembayaran")}>
+                  <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? "Transfer Bank" : form.payment_method === "Cash" ? "Tunai" : form.payment_method} />
+                  <SummaryItem label={t("Bank Grup")} value={form.bank_group} />
+                  <SummaryItem label={t("Nama Pemilik Rekening")} value={form.bank_account_name} />
+                  <SummaryItem label={t("Nomor Rekening Bank")} value={form.bank_account_number} />
+                  <SummaryItem label={t("Nama Bank (otomatis)")} value={namaBankAuto} />
                 </SummaryGroup>
 
                 {/* 5. Dokumen */}
                 <div>
-                  <div className="mb-2 border-b border-jne-border/50 pb-1.5 text-xs font-bold uppercase tracking-wide text-jne-navy">5. Dokumen</div>
+                  <div className="mb-2 border-b border-jne-border/50 pb-1.5 text-xs font-bold uppercase tracking-wide text-jne-navy">{t("5. Dokumen")}</div>
                   {(() => {
                     const attached = visibleDocs.filter((t) => getDoc(t).file);
                     const boqAttached = boqRows.filter(({ row }) => row.docFile);
                     if (attached.length === 0 && boqAttached.length === 0)
-                      return <p className="text-sm text-zinc-400">Belum ada dokumen dilampirkan.</p>;
+                      return <p className="text-sm text-zinc-400">{t("Belum ada dokumen dilampirkan.")}</p>;
                     return (
                       <ul className="flex flex-col gap-1.5">
                         {attached.map((t) => (
@@ -1618,31 +1873,31 @@ export default function NewRegistrationPage() {
           )}
 
           {/* ===== Navigasi ===== */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={goBack}
               disabled={step === 1}
-              className="rounded-lg border border-jne-border px-5 py-2.5 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-zinc-50 disabled:opacity-40"
+              className="shrink-0 rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-zinc-50 disabled:opacity-40 sm:px-5"
             >
-              ← Kembali
+              {t("← Kembali")}
             </button>
             {step < 6 ? (
               <button
                 type="button"
                 onClick={goNext}
-                className="rounded-lg bg-jne-navy px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-navy-light hover:shadow"
+                className="shrink-0 rounded-lg bg-jne-navy px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-navy-light hover:shadow sm:px-6"
               >
-                Lanjut →
+                {t("Lanjut →")}
               </button>
             ) : (
               <button
                 type="button"
                 onClick={submit}
                 disabled={submitting || loading}
-                className="rounded-lg bg-jne-red px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50"
+                className="shrink-0 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50 sm:px-6"
               >
-                {submitting ? "Mengirim…" : "Kirim Pendaftaran"}
+                {submitting ? t("Mengirim…") : t("Kirim Pendaftaran")}
               </button>
             )}
           </div>

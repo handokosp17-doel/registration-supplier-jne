@@ -16,6 +16,36 @@ services:
       timeout: 3s
       retries: 10
 
+  # Pemindai virus untuk berkas unggahan supplier.
+  #
+  # Container terpisah, bukan pustaka di dalam backend: pemindai bekerja dengan
+  # mengurai berkas rusak dari sumber yang tidak dipercaya, dan itu justru
+  # pekerjaan yang paling sering menjadi lubang keamanan. Kalau ia jebol, yang
+  # jebol bukan proses yang memegang koneksi database.
+  #
+  # Portnya tidak dipublikasikan ke host — hanya backend yang perlu
+  # menghubunginya, lewat jaringan internal compose.
+  clamav:
+    image: clamav/clamav:stable
+    container_name: clamav_scanner
+    restart: unless-stopped
+    environment:
+      # Perbarui basis data signature saat container menyala.
+      CLAMAV_NO_FRESHCLAMD: "false"
+    volumes:
+      # Basis data signature ~350 MB. Tanpa volume, setiap restart mengunduhnya
+      # lagi dan container butuh beberapa menit sebelum siap.
+      - clamav_data:/var/lib/clamav
+    healthcheck:
+      # clamdcheck menjawab hanya setelah signature selesai dimuat ke memori.
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      # start_period panjang karena pemuatan awal signature memang lama;
+      # tanpa ini container dianggap tidak sehat sebelum sempat siap.
+      start_period: 180s
+      retries: 5
+
   backend:
     build: ./backend
     container_name: gin_backend
@@ -36,12 +66,21 @@ services:
       # Zona waktu container. Menentukan jam berapa ringkasan harian dikirim —
       # tanpa ini container berjalan di UTC dan DAILY_DIGEST_HOUR meleset 7 jam.
       TZ: ${TZ:-Asia/Jakarta}
+      # Di dalam docker, pemindai dijangkau lewat nama layanannya.
+      CLAMAV_ADDR: clamav:3310
     volumes:
       - upload_data:/root/uploads
     depends_on:
       db:
         condition: service_healthy
+      # service_started, bukan service_healthy: pemuatan signature ClamAV bisa
+      # beberapa menit, dan menahan seluruh backend selama itu setiap kali
+      # deploy terlalu mahal. Unggahan tetap aman — jalurnya menolak berkas
+      # selama pemindai belum menjawab.
+      clamav:
+        condition: service_started
 
 volumes:
   postgres_data:
   upload_data:
+  clamav_data:

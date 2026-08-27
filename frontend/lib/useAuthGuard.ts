@@ -2,9 +2,9 @@
 
 // Penjaga halaman yang butuh sesi.
 //
-// Token hanya ada di localStorage, jadi pemeriksaannya harus di client setelah
-// mount. Selama belum jelas, halaman merender null — supaya isi halaman tidak
-// sempat berkedip untuk pengguna yang ternyata belum masuk.
+// Token hanya ada di penyimpanan peramban, jadi pemeriksaannya harus di client
+// setelah mount. Selama belum jelas, halaman merender null — supaya isi halaman
+// tidak sempat berkedip untuk pengguna yang ternyata belum masuk.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";

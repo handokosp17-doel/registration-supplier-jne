@@ -18,8 +18,10 @@ import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, TeamStatus, Vendor } fr
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
+import { useI18n } from "@/lib/i18n";
 import ExportPanel from "./ExportPanel";
 import EditRequestsPanel from "./EditRequestsPanel";
+import EmailQueuePanel from "./EmailQueuePanel";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -40,6 +42,7 @@ type StatusFilter = "all" | RegistrationStatus;
 
 function VendorList({ onLogout }: { onLogout: () => void }) {
   const router = useRouter();
+  const { t, tf } = useI18n();
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -93,22 +96,29 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
       <header className="sticky top-0 z-50 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-3">
-            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-11 w-auto" />
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <Image
+              src="/jne-logo.svg"
+              alt="JNE Express"
+              width={120}
+              height={44}
+              priority
+              className="h-9 w-auto shrink-0 sm:h-11"
+            />
             <div className="hidden sm:block h-8 w-px bg-jne-border" />
             <div className="hidden sm:block">
-              <h1 className="text-sm font-bold text-jne-navy">Dashboard</h1>
-              <p className="text-[11px] text-zinc-400">Data registrasi vendor yang masuk</p>
+              <h1 className="text-sm font-bold text-jne-navy">{t("Dashboard")}</h1>
+              <p className="text-[11px] text-zinc-400">{t("Data registrasi vendor yang masuk")}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={onLogout}
-              title="Keluar dari dashboard"
+              title={t("Keluar dari dashboard")}
               className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
             >
-              Logout
+              {t("Logout")}
             </button>
           </div>
         </div>
@@ -120,29 +130,29 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             jadi "12 menunggu review" dan "lihat yang 12 itu" tidak lagi terpisah. */}
         <div className="mb-5 grid animate-fade-in grid-cols-2 gap-3 lg:grid-cols-4">
           <SummaryCard
-            label="Total Vendor"
+            label={t("Total Vendor")}
             value={vendors.length}
             tone="navy"
-            note={draftCount > 0 ? `termasuk ${draftCount} draft` : undefined}
+            note={draftCount > 0 ? tf("termasuk {n} draft", { n: draftCount }) : undefined}
             active={statusFilter === "all"}
             onClick={() => setStatusFilter("all")}
           />
           <SummaryCard
-            label="Menunggu Review"
+            label={t("Menunggu Review")}
             value={countBy("submitted")}
             tone="amber"
             active={statusFilter === "submitted"}
             onClick={() => setStatusFilter("submitted")}
           />
           <SummaryCard
-            label="Perlu Perbaikan"
+            label={t("Perlu Perbaikan")}
             value={countBy("rejected")}
             tone="red"
             active={statusFilter === "rejected"}
             onClick={() => setStatusFilter("rejected")}
           />
           <SummaryCard
-            label="Disetujui"
+            label={t("Disetujui")}
             value={countBy("approved")}
             tone="emerald"
             active={statusFilter === "approved"}
@@ -151,6 +161,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <EditRequestsPanel onSessionExpired={onLogout} />
+
+        <EmailQueuePanel onSessionExpired={onLogout} />
 
         {error && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
@@ -162,7 +174,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <input
             className="min-w-0 flex-1 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400 sm:max-w-sm"
-            placeholder="Cari vendor / no. registrasi / kategori…"
+            placeholder={t("Cari vendor / no. registrasi / kategori…")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -181,49 +193,74 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
             <button
               onClick={load}
-              title="Muat ulang daftar"
+              title={t("Muat ulang daftar")}
               className="flex items-center gap-1.5 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:bg-jne-bg"
             >
               <RefreshIcon spinning={loading} />
-              <span className="hidden sm:inline">Refresh</span>
+              <span className="hidden sm:inline">{t("Refresh")}</span>
             </button>
           </div>
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
-          <div className="overflow-x-auto">
+          {/* Tujuh kolom tidak muat di layar ponsel dengan cara apa pun. Versi
+              lama menyiasatinya dengan min-w 900px + geser horizontal, yang
+              berarti kolom Status dan tombol Review — dua hal yang paling
+              sering dituju — justru selalu berada di luar layar. Di bawah md,
+              baris yang sama dirender sebagai kartu. */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-jne-navy text-xs uppercase text-white">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Reg. No</th>
-                <th className="px-4 py-3 font-semibold">Vendor</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Tax Category</th>
-                <th className="px-4 py-3 text-center font-semibold">Objek Pajak</th>
-                <th className="px-4 py-3 font-semibold">Terdaftar</th>
-                <th className="px-4 py-3 font-semibold"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-jne-border/50">
-              {loading ? (
+              <thead className="bg-jne-navy text-xs uppercase text-white">
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
-                    Memuat…
-                  </td>
+                  <th className="px-4 py-3 font-semibold">{t("Reg. No")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Vendor")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Status")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Tax Category")}</th>
+                  <th className="px-4 py-3 text-center font-semibold">{t("Objek Pajak")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Terdaftar")}</th>
+                  <th className="px-4 py-3 font-semibold"></th>
                 </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
-                    Tidak ada registrasi yang cocok dengan filter ini.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((v) => (
-                  <VendorRow key={v.id} v={v} onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))} />
-                ))
-              )}
+              </thead>
+              <tbody className="divide-y divide-jne-border/50">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
+                      {t("Memuat…")}
+                    </td>
+                  </tr>
+                ) : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
+                      {t("Tidak ada registrasi yang cocok dengan filter ini.")}
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((v) => (
+                    <VendorRow key={v.id} v={v} onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))} />
+                  ))
+                )}
               </tbody>
             </table>
+          </div>
+
+          <div className="md:hidden">
+            {loading ? (
+              <p className="px-4 py-8 text-center text-sm text-zinc-400">{t("Memuat…")}</p>
+            ) : filtered.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-zinc-400">
+                {t("Tidak ada registrasi yang cocok dengan filter ini.")}
+              </p>
+            ) : (
+              <ul className="divide-y divide-jne-border/50">
+                {filtered.map((v) => (
+                  <VendorCard
+                    key={v.id}
+                    v={v}
+                    onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))}
+                  />
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </main>
@@ -250,9 +287,10 @@ function TeamFilterMenu({
   onChange: (role: string) => void;
   countOf: (role: string) => number;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const selected = teams.find((t) => t.role === value);
-  const label = selected ? selected.role_label : "Semua Tim";
+  const selected = teams.find((x) => x.role === value);
+  const label = selected ? selected.role_label : t("Semua Tim");
 
   const pick = (role: string) => {
     onChange(role);
@@ -268,7 +306,7 @@ function TeamFilterMenu({
     <div className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        title="Tampilkan hanya yang bagiannya belum diselesaikan tim ini"
+        title={t("Tampilkan hanya yang bagiannya belum diselesaikan tim ini")}
         aria-expanded={open}
         className={`flex items-center gap-1.5 rounded-lg border bg-white px-3 py-2.5 text-sm font-semibold shadow-sm transition-all duration-200 hover:bg-jne-bg ${
           value ? "border-jne-red text-jne-red" : "border-jne-border text-jne-navy"
@@ -283,14 +321,14 @@ function TeamFilterMenu({
           {/* Klik di luar menu menutupnya. */}
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
 
-          <div className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-jne-border bg-white p-1.5 shadow-lg">
+          <div className="absolute right-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-1.5 shadow-lg">
             <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400">
-              Menunggu tim
+              {t("Menunggu tim")}
             </p>
 
             <button onClick={() => pick("")} className={itemCls(value === "")}>
               <CheckMark shown={value === ""} />
-              Semua Tim
+              {t("Semua Tim")}
             </button>
 
             {teams.map((t) => (
@@ -409,27 +447,93 @@ function SummaryCard({
  * Pertanyaan "siapa yang sudah approve" tetap terjawab — hanya saat ditanya,
  * lewat hover, dan selengkapnya tetap ada di halaman detail.
  */
-function teamSummary(teams: TeamStatus[], status: RegistrationStatus): string {
+function teamSummary(
+  teams: TeamStatus[],
+  status: RegistrationStatus,
+  t: (s: string) => string,
+  tf: (s: string, v: Record<string, string | number>) => string
+): string {
   if (teams.length === 0 || status === "draft") return "";
 
   // Registrasi lama yang sudah final tapi tak punya jejak sign-off sama sekali:
   // ini data dari sebelum pembagian tim ada.
   const anyDone = teams.some((t) => t.done);
-  if (!anyDone && status !== "submitted") return "Diverifikasi sebelum pembagian tim berlaku";
+  if (!anyDone && status !== "submitted") return t("Diverifikasi sebelum pembagian tim berlaku");
 
   return teams
-    .map((t) => {
-      if (!t.done) return `○ ${t.role_label} — belum diperiksa`;
-      const who = `selesai oleh ${t.reviewer || "?"}${t.signed_at ? ` (${t.signed_at})` : ""}`;
-      return `${t.has_rejection ? "✕" : "✓"} ${t.role_label} — ${who}${t.has_rejection ? ", ada penolakan" : ""}`;
+    .map((team) => {
+      if (!team.done) return "○ " + tf("{role} — belum diperiksa", { role: team.role_label });
+      const who = (team.reviewer || "?") + (team.signed_at ? ` (${team.signed_at})` : "");
+      const line = tf("{role} — selesai oleh {who}", { role: team.role_label, who });
+      return `${team.has_rejection ? "✕" : "✓"} ${line}${team.has_rejection ? t(", ada penolakan") : ""}`;
     })
     .join("\n");
 }
 
-function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
+/**
+ * Baris yang sama untuk layar sempit.
+ *
+ * Bukan tabel yang dimampatkan, melainkan susunan lain dari data yang sama:
+ * yang paling menentukan (nama vendor dan statusnya) di atas, keterangan
+ * pendukung menyusul sebagai satu baris kecil. Nomor registrasi tetap ada
+ * karena itulah yang orang sebut saat menelepon.
+ */
+function VendorCard({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
+  const { t, tf } = useI18n();
   const status = (v.status ?? "submitted") as RegistrationStatus;
   const teams = v.teams ?? [];
-  const summary = teamSummary(teams, status);
+  const summary = teamSummary(teams, status, t, tf);
+  const doneCount = teams.filter((t) => t.done).length;
+
+  return (
+    <li>
+      <button
+        onClick={onOpen}
+        className="flex w-full flex-col gap-2 px-4 py-3.5 text-left transition-colors active:bg-jne-bg/70"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-jne-navy">{v.vendor_name}</p>
+            <p className="mt-0.5 font-mono text-[11px] font-semibold text-jne-red">
+              {v.registration_no}
+            </p>
+          </div>
+          <span
+            title={summary || undefined}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}
+          >
+            {t(STATUS_LABEL[status])}
+            {status === "submitted" && teams.length > 0 && (
+              <span className="ml-1 font-semibold opacity-70">
+                {doneCount}/{teams.length}
+              </span>
+            )}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+          <span className="rounded-full bg-jne-bg px-2 py-0.5 font-semibold text-jne-navy">
+            {v.vendor_tax_category || "-"}
+          </span>
+          <span>{tf("{n} objek pajak", { n: v.mappings.length })}</span>
+          <span className="text-zinc-300" aria-hidden>
+            ·
+          </span>
+          <span>{v.created_at}</span>
+          <span className="ml-auto font-bold text-jne-navy">
+            {status === "submitted" ? t("Review") : t("Detail")} →
+          </span>
+        </div>
+      </button>
+    </li>
+  );
+}
+
+function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
+  const { t, tf } = useI18n();
+  const status = (v.status ?? "submitted") as RegistrationStatus;
+  const teams = v.teams ?? [];
+  const summary = teamSummary(teams, status, t, tf);
   const doneCount = teams.filter((t) => t.done).length;
 
   return (
@@ -439,14 +543,14 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
       </td>
       <td className="px-4 py-3">
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
-        <p className="text-xs text-zinc-400">{v.npwp_nitku || "NPWP belum diisi"}</p>
+        <p className="text-xs text-zinc-400">{v.npwp_nitku || t("NPWP belum diisi")}</p>
       </td>
       <td className="whitespace-nowrap px-4 py-3">
         <span
           title={summary || undefined}
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}
         >
-          {STATUS_LABEL[status]}
+          {t(STATUS_LABEL[status])}
           {/* Satu angka menggantikan tiga lencana: cukup untuk tahu ada yang
               tertinggal, rinciannya menyusul lewat tooltip. */}
           {status === "submitted" && teams.length > 0 && (
@@ -480,7 +584,7 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
               : "border border-jne-border text-jne-navy"
           }`}
         >
-          {status === "submitted" ? "Review" : "Detail"}
+          {status === "submitted" ? t("Review") : t("Detail")}
           <span aria-hidden>→</span>
         </span>
       </td>

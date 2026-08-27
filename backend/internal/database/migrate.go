@@ -19,6 +19,7 @@ func Migrate() {
 		{"alur persetujuan", schemaApproval},
 		{"perubahan data setelah disetujui", schemaEditRequests},
 		{"ringkasan harian", schemaDigest},
+		{"antrean email", schemaEmailOutbox},
 	}
 	for _, s := range steps {
 		if _, err := DB.Exec(s.sql); err != nil {
@@ -367,6 +368,43 @@ CREATE TABLE IF NOT EXISTS daily_digest_log (
 	registrations INT NOT NULL DEFAULT 0,
 	recipients INT NOT NULL DEFAULT 0
 );`
+
+// ---------- Antrean email ----------
+
+const schemaEmailOutbox = `
+-- Antrean email keluar.
+--
+-- Sebelumnya email dikirim langsung di goroutine: kalau SMTP sedang tidak bisa
+-- dihubungi, kegagalannya berakhir sebagai satu baris log dan email itu hilang
+-- selamanya. Yang hilang bukan hal sepele — kode aktivasi akun, tautan reset
+-- password, pemberitahuan bahwa registrasi perlu diperbaiki. Supplier yang
+-- menunggu email yang tidak pernah datang tidak punya cara tahu apa yang
+-- terjadi, dan tidak ada seorang pun di JNE yang tahu ia sedang menunggu.
+--
+-- Sekarang setiap email menjadi baris di sini lebih dulu, baru dikirim. Antrean
+-- yang tersimpan di database berarti backend boleh mati kapan saja: yang belum
+-- terkirim masih ada saat ia menyala lagi.
+CREATE TABLE IF NOT EXISTS email_outbox (
+	id SERIAL PRIMARY KEY,
+	recipient TEXT NOT NULL,
+	subject TEXT NOT NULL DEFAULT '',
+	body TEXT NOT NULL DEFAULT '',
+	-- pending → sent, atau pending → failed setelah percobaan habis.
+	status TEXT NOT NULL DEFAULT 'pending',
+	attempts INT NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	-- Waktu paling awal boleh dicoba lagi; inilah jeda menaik antar percobaan.
+	next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	sent_at TIMESTAMPTZ
+);
+
+-- Pekerja hanya pernah bertanya "mana yang pending dan sudah waktunya", jadi
+-- indeksnya dipersempit ke baris itu saja. Riwayat email yang sudah terkirim
+-- boleh sebanyak apa pun tanpa memperlambat antrean.
+CREATE INDEX IF NOT EXISTS idx_outbox_due
+	ON email_outbox(next_attempt_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_outbox_recent ON email_outbox(id DESC);`
 
 // backfill memperbaiki data lama. Gagal di sini tidak fatal — hanya dicatat,
 // karena kolom sumbernya mungkin memang sudah tidak ada.

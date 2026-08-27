@@ -8,6 +8,7 @@
 // supaya hanya ada satu versi yang perlu dirawat.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 
 /** Nilai sentinel untuk pilihan "Lainnya… (ketik manual)". */
 export const OTHER = "__other__";
@@ -36,6 +37,7 @@ export default function SearchableSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
 
   // Label yang ditampilkan: pakai displayLabel bila ada, atau ambil dari opsi terpilih.
@@ -87,13 +89,13 @@ export default function SearchableSelect({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari…"
+                placeholder={t("Cari…")}
                 className="w-full rounded-md border border-jne-border px-2 py-1.5 text-sm text-zinc-900 focus:border-jne-red focus:outline-none focus:ring-1 focus:ring-jne-red/30"
               />
             </div>
           )}
           <ul className="max-h-56 overflow-auto py-1 text-sm">
-            {filtered.length === 0 && <li className="px-3 py-2 text-zinc-400">Tidak ditemukan</li>}
+            {filtered.length === 0 && <li className="px-3 py-2 text-zinc-400">{t("Tidak ditemukan")}</li>}
             {filtered.map((o) => (
               <li key={o.value}>
                 <button
@@ -114,7 +116,7 @@ export default function SearchableSelect({
                   onClick={() => pick(OTHER)}
                   className="block w-full px-3 py-1.5 text-left font-medium text-jne-red hover:bg-red-50"
                 >
-                  Lainnya… (ketik manual)
+                  {t("Lainnya… (ketik manual)")}
                 </button>
               </li>
             )}

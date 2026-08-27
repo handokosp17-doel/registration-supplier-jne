@@ -10,6 +10,7 @@ import (
 
 	"backend/internal/auth"
 	"backend/internal/config"
+	"backend/internal/emailqueue"
 	"backend/internal/export"
 	"backend/internal/httpx"
 	"backend/internal/model"
@@ -138,4 +139,16 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// dashboard untuk menampilkan jumlahnya sebelum berkas diunduh.
 	g.GET("/export", export.Excel)
 	g.GET("/export/preview", export.Preview)
+
+	// Antrean email. Hanya admin — pemeriksaannya ada di dalam handler, sama
+	// seperti pembatasan Procurement pada keputusan permintaan ubah data.
+	//
+	// Kirim ulang satu email dan kirim ulang semuanya memakai satu rute yang
+	// dibedakan isi body, bukan dua rute yang salah satunya statis dan satunya
+	// berparameter di posisi yang sama. Bentuk seperti itu bergantung pada
+	// perilaku pohon rute gin, dan kalau suatu saat berubah, akibatnya adalah
+	// panic saat startup — bukan kesalahan yang pantas ditanggung demi URL yang
+	// sedikit lebih rapi.
+	g.GET("/email-queue", emailqueue.Get)
+	g.POST("/email-queue/retry", emailqueue.Retry)
 }

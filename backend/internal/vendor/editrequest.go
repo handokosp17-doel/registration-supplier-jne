@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +43,7 @@ import (
 	"backend/internal/httpx"
 	"backend/internal/mailer"
 	"backend/internal/model"
+	"backend/internal/scanner"
 	"backend/internal/workflow"
 )
 
@@ -581,12 +583,53 @@ func saveProposedFile(c *gin.Context, vendorID int, key, label string) (fileName
 	if !allowedExtensions[strings.ToLower(filepath.Ext(file.Filename))] {
 		return "", "", fmt.Errorf("Tipe berkas %s tidak diizinkan (hanya PDF, DOC, DOCX, JPG, PNG)", file.Filename)
 	}
+	// Jalur ini sama terbukanya dengan unggahan biasa: siapa pun yang punya
+	// registrasi disetujui bisa memakainya. Ia juga harus melewati pemindai.
+	if err := scanProposedFile(file); err != nil {
+		return "", "", err
+	}
 
 	stored := fmt.Sprintf("usul_%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
 	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, stored)); err != nil {
 		return "", "", errors.New("Gagal menyimpan berkas pengganti")
 	}
 	return file.Filename, stored, nil
+}
+
+// scanProposedFile memindai berkas usulan.
+//
+// Bentuknya mengembalikan error, bukan menulis respons seperti scanUpload di
+// document.go: pemanggilnya sedang menyusun satu permintaan yang memuat banyak
+// berkas sekaligus, dan pesan gagalnya ikut jalur pengumpulan kesalahan yang
+// sama dengan validasi lain di sana.
+func scanProposedFile(file *multipart.FileHeader) error {
+	if !scanner.Enabled() {
+		return nil
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		return errors.New("Gagal membaca berkas untuk diperiksa")
+	}
+	defer src.Close()
+
+	result, err := scanner.Scan(src)
+	if err != nil {
+		if errors.Is(err, scanner.ErrUnavailable) {
+			log.Printf("scanner: berkas usulan %q ditolak karena pemindai tidak siap: %v", file.Filename, err)
+			return errors.New(
+				"Pemindai virus sedang tidak dapat dihubungi, jadi berkas belum bisa diterima. " +
+					"Coba kirim lagi beberapa menit lagi")
+		}
+		log.Printf("scanner: gagal memindai berkas usulan %q: %v", file.Filename, err)
+		return errors.New("Berkas gagal diperiksa, coba lagi")
+	}
+	if !result.Clean {
+		log.Printf("scanner: berkas usulan %q ditolak, terdeteksi %s", file.Filename, result.Signature)
+		return fmt.Errorf(
+			"Berkas %s terdeteksi mengandung program berbahaya dan tidak dapat diunggah", file.Filename)
+	}
+	return nil
 }
 
 // proposalSummary menyusun ringkasan yang dipakai isi email dan respons.

@@ -5,6 +5,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useI18n } from "@/lib/i18n";
 import AuthShell, { GoogleButton, Labeled, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, loginWithPassword } from "@/lib/vendorAuth";
 
@@ -20,6 +21,7 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
 
+  const { t } = useI18n();
   const [options, setOptions] = useState<AuthOptions | null>(null);
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
@@ -29,9 +31,9 @@ function LoginForm() {
   // ?activated=1 datang dari halaman aktivasi, ?reset=1 dari reset password.
   const notice =
     params.get("activated") === "1"
-      ? "Akun Anda sudah aktif. Silakan masuk dengan email dan password Anda."
+      ? t("Akun Anda sudah aktif. Silakan masuk dengan email dan password Anda.")
       : params.get("registered") === "1"
-        ? "Pendaftaran berhasil. Silakan masuk dengan email dan password Anda."
+        ? t("Pendaftaran berhasil. Silakan masuk dengan email dan password Anda.")
         : undefined;
 
   useEffect(() => {
@@ -51,7 +53,7 @@ function LoginForm() {
         router.push(`/supplier/activate?email=${encodeURIComponent(err.email ?? email)}&pending=1`);
         return;
       }
-      setError(err instanceof Error ? err.message : "Gagal masuk. Silakan coba lagi.");
+      setError(err instanceof Error ? err.message : t("Gagal masuk. Silakan coba lagi."));
       setBusy(false);
       return;
     }
@@ -60,21 +62,21 @@ function LoginForm() {
 
   return (
     <AuthShell
-      title="Portal Supplier"
-      subtitle="Masuk untuk mendaftar sebagai supplier JNE dan memantau status registrasi Anda."
+      title={t("Portal Supplier")}
+      subtitle={t("Masuk untuk mendaftar sebagai supplier JNE dan memantau status registrasi Anda.")}
       notice={notice}
       error={error}
       footer={
         <>
-          Belum punya akun?{" "}
+          {t("Belum punya akun?")}{" "}
           <Link href="/supplier/register" className="font-bold text-jne-red hover:underline">
-            Daftar sekarang
+            {t("Daftar sekarang")}
           </Link>
         </>
       }
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Labeled label="Email">
+        <Labeled label={t("Email")}>
           <input
             type="email"
             required
@@ -82,12 +84,12 @@ function LoginForm() {
             className={authInputCls}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nama@perusahaan.co.id"
+            placeholder={t("nama@perusahaan.co.id")}
             autoComplete="email"
           />
         </Labeled>
 
-        <Labeled label="Password">
+        <Labeled label={t("Password")}>
           <input
             type="password"
             required
@@ -98,12 +100,12 @@ function LoginForm() {
           />
         </Labeled>
 
-        <SubmitButton busy={busy}>Masuk</SubmitButton>
+        <SubmitButton busy={busy}>{t("Masuk")}</SubmitButton>
       </form>
 
       <div className="mt-3 flex flex-col gap-1.5 text-center text-xs">
         <Link href="/supplier/forgot-password" className="font-semibold text-zinc-400 hover:text-jne-navy">
-          Lupa password?
+          {t("Lupa password?")}
         </Link>
       </div>
 

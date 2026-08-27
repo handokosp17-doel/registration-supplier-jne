@@ -13,6 +13,7 @@ import SearchableSelect from "@/components/SearchableSelect";
 import { BANKS } from "@/lib/banks";
 import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
 import { FieldBlock, FieldRule } from "@/lib/types";
+import { Translate, useI18n } from "@/lib/i18n";
 
 export const fixInputCls =
   "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
@@ -67,15 +68,35 @@ export function useFieldRules() {
 }
 
 /** Validasi ringan di sisi klien; server tetap memeriksa ulang. */
-export function validateValue(rule: FieldRule | undefined, raw: string): string | null {
+export function validateValue(
+  rule: FieldRule | undefined,
+  raw: string,
+  i18n?: Translate
+): string | null {
+  // Penerjemah bersifat opsional supaya fungsi ini tetap bisa dipanggil dari
+  // luar komponen. Tanpa penerjemah, pesannya berbahasa Indonesia — sama
+  // seperti sebelum dwibahasa ada.
+  const t = i18n?.t ?? ((x: string) => x);
+  const tf =
+    i18n?.tf ??
+    ((x: string, vars: Record<string, string | number>) =>
+      x.replace(/\{(\w+)\}/g, (whole, k: string) => (k in vars ? String(vars[k]) : whole)));
+
   const v = raw.trim();
   if (!rule) return null;
-  if (!v) return rule.required ? `${rule.label} wajib diisi` : null;
-  if (rule.max_len && v.length > rule.max_len) return `${rule.label} maksimal ${rule.max_len} karakter`;
-  if (rule.min_len && v.length < rule.min_len) return `${rule.label} minimal ${rule.min_len} karakter`;
-  if (rule.input === "digits" && !/^[0-9]+$/.test(v)) return `${rule.label} hanya boleh angka`;
-  if (rule.input === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return "Format email tidak valid";
-  if (rule.options?.length && !rule.options.includes(v)) return `${rule.label} harus dipilih dari daftar`;
+  const label = t(rule.label);
+
+  if (!v) return rule.required ? tf("{label} wajib diisi", { label }) : null;
+  if (rule.max_len && v.length > rule.max_len)
+    return tf("{label} maksimal {n} karakter", { label, n: rule.max_len });
+  if (rule.min_len && v.length < rule.min_len)
+    return tf("{label} minimal {n} karakter", { label, n: rule.min_len });
+  if (rule.input === "digits" && !/^[0-9]+$/.test(v))
+    return tf("{label} hanya boleh angka", { label });
+  if (rule.input === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))
+    return t("Format email tidak valid");
+  if (rule.options?.length && !rule.options.includes(v))
+    return tf("{label} harus dipilih dari daftar", { label });
   return null;
 }
 
@@ -96,13 +117,14 @@ export function FieldEditor({
   onChange: (v: string) => void;
   autoFocus?: boolean;
 }) {
+  const { t, tf } = useI18n();
   if (rule?.input === "select" && rule.options?.length) {
     return (
       <SearchableSelect
         options={rule.options.map((o) => ({ value: o, label: o }))}
         selected={value}
         onSelect={onChange}
-        placeholder={`Pilih ${rule.label}`}
+        placeholder={tf("Pilih {label}", { label: t(rule.label) })}
       />
     );
   }
@@ -113,7 +135,7 @@ export function FieldEditor({
         options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
         selected={value}
         onSelect={onChange}
-        placeholder="Pilih Bank"
+        placeholder={t("Pilih Bank")}
       />
     );
   }
@@ -139,7 +161,7 @@ export function FieldEditor({
       inputMode={digits ? "numeric" : undefined}
       maxLength={rule?.max_len}
       value={value}
-      placeholder={rule ? "" : "Isi data yang benar"}
+      placeholder={rule ? "" : t("Isi data yang benar")}
       onChange={(e) => {
         const raw = e.target.value;
         onChange(digits ? raw.replace(/[^0-9]/g, "").slice(0, rule?.max_len ?? 30) : raw);
@@ -172,6 +194,7 @@ export function AddressEditor({
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
 }) {
+  const { t } = useI18n();
   const province = values["vendor.province"] ?? "";
   const city = values["vendor.city"] ?? "";
   const district = values["vendor.district"] ?? "";
@@ -261,42 +284,42 @@ export function AddressEditor({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <Labeled label="Provinsi">
+      <Labeled label={t("Provinsi")}>
         <SearchableSelect
           options={PROVINCES.map((p) => ({ value: p.code, label: p.name }))}
           selected={provinceCode}
           displayLabel={province}
           onSelect={pickProvince}
-          placeholder="Pilih Provinsi"
+          placeholder={t("Pilih Provinsi")}
         />
       </Labeled>
-      <Labeled label="Kota/Kabupaten">
+      <Labeled label={t("Kota/Kabupaten")}>
         <SearchableSelect
           options={cities.map((c) => ({ value: c.code, label: c.name }))}
           selected={cityCode}
           displayLabel={city}
           onSelect={pickCity}
-          placeholder={provinceCode ? "Pilih Kota/Kabupaten" : "Pilih provinsi dulu"}
+          placeholder={provinceCode ? t("Pilih Kota/Kabupaten") : t("Pilih provinsi dulu")}
           disabled={!provinceCode}
         />
       </Labeled>
-      <Labeled label="Kecamatan">
+      <Labeled label={t("Kecamatan")}>
         <SearchableSelect
           options={districts.map((d) => ({ value: d.code, label: d.name }))}
           selected={districtCode}
           displayLabel={district}
           onSelect={pickDistrict}
-          placeholder={cityCode ? "Pilih Kecamatan" : "Pilih kota dulu"}
+          placeholder={cityCode ? t("Pilih Kecamatan") : t("Pilih kota dulu")}
           disabled={!cityCode}
           loading={loadingD}
         />
       </Labeled>
-      <Labeled label="Kelurahan/Desa">
+      <Labeled label={t("Kelurahan/Desa")}>
         <SearchableSelect
           options={villages.map((v) => ({ value: v.name, label: v.name }))}
           selected={village}
           onSelect={(v) => onChange("vendor.village", v)}
-          placeholder={districtCode ? "Pilih Kelurahan/Desa" : "Pilih kecamatan dulu"}
+          placeholder={districtCode ? t("Pilih Kelurahan/Desa") : t("Pilih kecamatan dulu")}
           disabled={!districtCode}
           loading={loadingV}
         />

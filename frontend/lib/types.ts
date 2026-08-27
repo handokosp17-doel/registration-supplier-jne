@@ -323,6 +323,50 @@ export const EDIT_REQUEST_CLASS: Record<EditRequestStatus, string> = {
   applied: "bg-emerald-100 text-emerald-800",
 };
 
+// ================= Antrean email =================
+
+export type EmailStatus = "pending" | "sending" | "sent" | "failed";
+
+/**
+ * Satu baris antrean email.
+ *
+ * Isi emailnya tidak ikut dikirim server: badan email memuat kode aktivasi dan
+ * tautan reset password milik supplier, dan tidak ada alasan staf perlu
+ * membacanya untuk memutuskan "kirim ulang".
+ */
+export interface EmailQueueEntry {
+  id: number;
+  recipient: string;
+  subject: string;
+  status: EmailStatus;
+  attempts: number;
+  max_attempts: number;
+  last_error: string;
+  next_attempt_at: string;
+  created_at: string;
+  sent_at: string;
+}
+
+export interface EmailQueueSummary {
+  pending: number;
+  failed: number;
+  sent_today: number;
+}
+
+export const EMAIL_STATUS_LABEL: Record<EmailStatus, string> = {
+  pending: "Menunggu kirim",
+  sending: "Sedang dikirim",
+  sent: "Terkirim",
+  failed: "Gagal permanen",
+};
+
+export const EMAIL_STATUS_CLASS: Record<EmailStatus, string> = {
+  pending: "bg-amber-100 text-amber-800",
+  sending: "bg-sky-100 text-sky-800",
+  sent: "bg-emerald-100 text-emerald-800",
+  failed: "bg-red-100 text-jne-red",
+};
+
 // ================= Riwayat perubahan =================
 
 /**

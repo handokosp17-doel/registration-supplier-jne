@@ -11,6 +11,7 @@
 // menyampaikan apa pun yang tidak sudah terlihat di sini.
 
 import { Vendor } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
 import styles from "./RegistrationTimeline.module.css";
 
 type StepState = "done" | "active" | "alert" | "todo";
@@ -22,7 +23,11 @@ interface Step {
 }
 
 /** Menyusun langkah-langkah dari keadaan registrasi. */
-function buildSteps(v: Vendor): Step[] {
+function buildSteps(
+  v: Vendor,
+  t: (s: string) => string,
+  tf: (s: string, vars: Record<string, string | number>) => string
+): Step[] {
   const status = v.status ?? "submitted";
   const sent = v.submitted_at ?? "";
   const decided = v.reviewed_at ?? "";
@@ -31,25 +36,27 @@ function buildSteps(v: Vendor): Step[] {
 
   if (status === "draft") {
     return [
-      { label: "Dibuat", caption: v.created_at, state: "done" },
-      { label: "Dikirim", caption: "Belum dikirim", state: "active" },
-      { label: "Diverifikasi", caption: "Menunggu giliran", state: "todo" },
-      { label: "Disetujui", caption: "—", state: "todo" },
+      { label: t("Dibuat"), caption: v.created_at, state: "done" },
+      { label: t("Dikirim"), caption: t("Belum dikirim"), state: "active" },
+      { label: t("Diverifikasi"), caption: t("Menunggu giliran"), state: "todo" },
+      { label: t("Disetujui"), caption: "—", state: "todo" },
     ];
   }
 
   const steps: Step[] = [
-    { label: "Terkirim", caption: sent || "—", state: "done" },
+    { label: t("Terkirim"), caption: sent || "—", state: "done" },
   ];
 
   if (status === "rejected") {
     steps.push(
       {
-        label: "Perlu diperbaiki",
-        caption: v.rejected_count ? `${v.rejected_count} data ditolak` : "Ada data yang ditolak",
+        label: t("Perlu diperbaiki"),
+        caption: v.rejected_count
+          ? tf("{n} data ditolak", { n: v.rejected_count })
+          : t("Ada data yang ditolak"),
         state: "alert",
       },
-      { label: "Disetujui", caption: "—", state: "todo" }
+      { label: t("Disetujui"), caption: "—", state: "todo" }
     );
     return steps;
   }
@@ -57,27 +64,27 @@ function buildSteps(v: Vendor): Step[] {
   if (status === "submitted") {
     steps.push(
       {
-        label: "Diverifikasi",
-        caption: `${done} dari ${total} tim selesai`,
+        label: t("Diverifikasi"),
+        caption: tf("{done} dari {total} tim selesai", { done, total }),
         state: "active",
       },
-      { label: "Disetujui", caption: "—", state: "todo" }
+      { label: t("Disetujui"), caption: "—", state: "todo" }
     );
     return steps;
   }
 
   // Disetujui
   steps.push(
-    { label: "Diverifikasi", caption: `${total} tim selesai`, state: "done" },
-    { label: "Disetujui", caption: decided || "—", state: "done" }
+    { label: t("Diverifikasi"), caption: tf("{total} tim selesai", { total }), state: "done" },
+    { label: t("Disetujui"), caption: decided || "—", state: "done" }
   );
 
   // Permintaan perubahan yang masih menggantung adalah babak berikutnya dari
   // perjalanan yang sama, bukan status lain yang berdiri sendiri.
   if (v.edit_request_status === "pending") {
     steps.push({
-      label: "Perubahan diajukan",
-      caption: "Menunggu Procurement",
+      label: t("Perubahan diajukan"),
+      caption: t("Menunggu Procurement"),
       state: "active",
     });
   }
@@ -141,7 +148,8 @@ function ClockIcon({ className }: { className?: string }) {
 // ─── Komponen ───────────────────────────────────────────────────────────
 
 export default function RegistrationTimeline({ vendor }: { vendor: Vendor }) {
-  const steps = buildSteps(vendor);
+  const { t, tf } = useI18n();
+  const steps = buildSteps(vendor, t, tf);
   const doneCount = steps.filter((s) => s.state === "done").length;
   // The track spans from dot 1 to dot N. If only the first dot is done,
   // the fill is 0% (just the starting point). All done = 100%.

@@ -8,6 +8,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useI18n } from "@/lib/i18n";
 import AuthShell, { Labeled, SubmitButton, authInputCls } from "../AuthShell";
 import { resetPassword } from "@/lib/vendorAuth";
 
@@ -23,6 +24,7 @@ function ResetForm() {
   const router = useRouter();
   const token = useSearchParams().get("token") ?? "";
 
+  const { t } = useI18n();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,12 +33,12 @@ function ResetForm() {
   if (!token) {
     return (
       <AuthShell
-        title="Tautan Tidak Lengkap"
-        subtitle="Tautan reset password tidak berisi kode yang diperlukan."
-        error="Silakan minta tautan baru dari halaman lupa password."
+        title={t("Tautan Tidak Lengkap")}
+        subtitle={t("Tautan reset password tidak berisi kode yang diperlukan.")}
+        error={t("Silakan minta tautan baru dari halaman lupa password.")}
         footer={
           <Link href="/supplier/forgot-password" className="font-bold text-jne-red hover:underline">
-            Minta tautan baru
+            {t("Minta tautan baru")}
           </Link>
         }
       >
@@ -48,7 +50,7 @@ function ResetForm() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirm) {
-      setError("Konfirmasi password tidak sama.");
+      setError(t("Konfirmasi password tidak sama."));
       return;
     }
 
@@ -61,24 +63,24 @@ function ResetForm() {
       router.replace("/supplier");
       return;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengatur ulang password");
+      setError(err instanceof Error ? err.message : t("Gagal mengatur ulang password"));
       setBusy(false);
     }
   };
 
   return (
     <AuthShell
-      title="Buat Password Baru"
-      subtitle="Masukkan password baru untuk akun Portal Supplier Anda."
+      title={t("Buat Password Baru")}
+      subtitle={t("Masukkan password baru untuk akun Portal Supplier Anda.")}
       error={error}
       footer={
         <Link href="/supplier/login" className="font-bold text-jne-red hover:underline">
-          ← Kembali ke halaman masuk
+          {t("← Kembali ke halaman masuk")}
         </Link>
       }
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Labeled label="Password Baru" hint="Minimal 8 karakter, mengandung huruf dan angka.">
+        <Labeled label={t("Password Baru")} hint={t("Minimal 8 karakter, mengandung huruf dan angka.")}>
           <input
             type="password"
             required
@@ -90,7 +92,7 @@ function ResetForm() {
           />
         </Labeled>
 
-        <Labeled label="Ulangi Password Baru">
+        <Labeled label={t("Ulangi Password Baru")}>
           <input
             type="password"
             required
@@ -101,7 +103,7 @@ function ResetForm() {
           />
         </Labeled>
 
-        <SubmitButton busy={busy}>Simpan &amp; Masuk</SubmitButton>
+        <SubmitButton busy={busy}>{t("Simpan & Masuk")}</SubmitButton>
       </form>
     </AuthShell>
   );

@@ -95,7 +95,7 @@ export default function ConfirmDialog({
           </div>
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-jne-border bg-jne-bg/40 px-6 py-3.5">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-jne-border bg-jne-bg/40 px-4 py-3.5 sm:px-6">
           <button
             onClick={onCancel}
             disabled={busy}

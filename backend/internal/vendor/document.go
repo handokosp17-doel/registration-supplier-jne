@@ -3,7 +3,10 @@ package vendor
 // Unggah, ganti, dan akses dokumen registrasi.
 
 import (
+	"errors"
 	"fmt"
+	"log"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +20,7 @@ import (
 	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/httpx"
+	"backend/internal/scanner"
 	"backend/internal/workflow"
 )
 
@@ -100,6 +104,12 @@ func UploadDocument(c *gin.Context) {
 		httpx.BadRequest(c, "Tipe berkas tidak diizinkan (hanya PDF, DOC, DOCX, JPG, PNG)")
 		return
 	}
+	// Dipindai SEBELUM disimpan. Menyimpan lalu memindai berarti ada jendela —
+	// sekecil apa pun — ketika berkas berbahaya sudah ada di disk yang sama
+	// dengan seluruh dokumen supplier lain.
+	if !scanUpload(c, file) {
+		return
+	}
 
 	mappingID, ok := resolveMappingID(c, vendorID)
 	if !ok {
@@ -139,6 +149,52 @@ func UploadDocument(c *gin.Context) {
 	}
 
 	httpx.Created(c, gin.H{"id": documentID, "stored_name": storedName})
+}
+
+// scanUpload memindai satu berkas unggahan dan menulis sendiri respons
+// penolakannya. Mengembalikan true bila berkas boleh dilanjutkan.
+//
+// Kebijakannya menolak saat ragu. Kalau pemindai tidak bisa dihubungi,
+// unggahan ditolak — bukan diterima dengan catatan. Menerima berkas yang belum
+// diperiksa memberi rasa aman yang tidak berdasar, dan berkas itu akan dibuka
+// staf yang mengira semuanya sudah disaring.
+func scanUpload(c *gin.Context, file *multipart.FileHeader) bool {
+	if !scanner.Enabled() {
+		return true
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		httpx.Internal(c, "vendor.scanUpload/open", err)
+		return false
+	}
+	defer src.Close()
+
+	result, err := scanner.Scan(src)
+	if err != nil {
+		if errors.Is(err, scanner.ErrUnavailable) {
+			log.Printf("scanner: unggahan %q ditolak karena pemindai tidak siap: %v", file.Filename, err)
+			httpx.ServiceUnavailable(c,
+				"Pemindai virus sedang tidak dapat dihubungi, jadi berkas belum bisa diterima. "+
+					"Coba lagi beberapa menit lagi.")
+			return false
+		}
+		httpx.Internal(c, "vendor.scanUpload", err)
+		return false
+	}
+
+	if !result.Clean {
+		// Nama signature-nya ikut dicatat di log — dibutuhkan kalau ternyata
+		// deteksinya keliru — tetapi tidak disebutkan ke supplier. Bagi yang
+		// berniat buruk, nama signature adalah umpan balik untuk mencoba lagi
+		// sampai lolos.
+		log.Printf("scanner: berkas %q dari vendor ditolak, terdeteksi %s", file.Filename, result.Signature)
+		httpx.BadRequest(c,
+			"Berkas terdeteksi mengandung program berbahaya dan tidak dapat diunggah. "+
+				"Pindai perangkat Anda, lalu unggah ulang berkas aslinya.")
+		return false
+	}
+	return true
 }
 
 // resolveMappingID memvalidasi mapping_id (bila diisi) memang milik vendor ini.
