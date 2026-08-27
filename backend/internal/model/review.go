@@ -3,7 +3,8 @@ package model
 // ================= Input dari form registrasi =================
 
 type ContactInput struct {
-	Name        string `json:"name"`
+	FirstName   string `json:"first_name"`
+	LastName    string `json:"last_name"`
 	ContactType string `json:"contact_type"` // Finance / Sales / Legal / Operational / Director
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`

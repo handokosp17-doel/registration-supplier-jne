@@ -1,6 +1,6 @@
 "use client";
 
-// /admin/login — masuk untuk staf JNE (admin, procurement, tax, finance).
+// /admin/login — masuk untuk staf JNE (admin, procurement, tax, treasury).
 
 import { Suspense, useState } from "react";
 import Image from "next/image";

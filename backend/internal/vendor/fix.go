@@ -31,8 +31,11 @@ var vendorEditableColumns = map[string]bool{
 	"bank_account_name": true, "bank_account_number": true, "bank_currency": true,
 }
 
+// `name` sengaja TIDAK ada di sini: ia turunan dari first_name + last_name,
+// dan hanya boleh berubah lewat fixContactColumn yang menghitungnya ulang.
 var contactEditableColumns = map[string]bool{
-	"name": true, "contact_type": true, "email": true, "phone": true, "phone2": true,
+	"first_name": true, "last_name": true,
+	"contact_type": true, "email": true, "phone": true, "phone2": true,
 }
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa
@@ -120,7 +123,21 @@ func fixContactColumn(tx *sql.Tx, vendorID int, rawID, column, value string) err
 		return fmt.Errorf("Field kontak tidak bisa diubah: %s", column)
 	}
 
+	// Mengubah nama depan atau belakang sekaligus menyusun ulang `name`.
+	//
+	// Dikerjakan dalam satu statement, bukan dua: kalau yang kedua gagal,
+	// nama lengkapnya akan bertahan dalam bentuk lama sementara bagiannya sudah
+	// baru — persis keadaan tidak sinkron yang ingin dihindari.
 	query := fmt.Sprintf(`UPDATE vendor_contacts SET %s = $1 WHERE id = $2 AND vendor_id = $3`, column)
+	if column == "first_name" || column == "last_name" {
+		query = fmt.Sprintf(`UPDATE vendor_contacts
+			SET %s = $1,
+			    name = btrim(
+			        CASE WHEN '%s' = 'first_name' THEN $1 ELSE first_name END || ' ' ||
+			        CASE WHEN '%s' = 'last_name'  THEN $1 ELSE last_name  END)
+			WHERE id = $2 AND vendor_id = $3`, column, column, column)
+	}
+
 	res, err := tx.Exec(query, value, contactID, vendorID)
 	if err != nil {
 		return errors.New("Gagal menyimpan perubahan kontak")

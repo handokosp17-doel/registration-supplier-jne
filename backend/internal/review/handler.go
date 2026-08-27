@@ -56,6 +56,16 @@ func Get(c *gin.Context) {
 		return
 	}
 
+	// Ikut menandai permintaan ubah yang menggantung, supaya lencana status di
+	// halaman ini sama dengan yang terbaca di dashboard. Tanpa ini registrasi
+	// tampil "Disetujui" padahal ada usulan yang menunggu tepat di bawahnya.
+	one := []model.Vendor{*v}
+	if err := vendor.AttachEditRequestStatus(one); err != nil {
+		httpx.Internal(c, "review.Get/editRequest", err)
+		return
+	}
+	*v = one[0]
+
 	reviews, err := LoadAll(id)
 	if err != nil {
 		httpx.Internal(c, "review.Get/reviews", err)

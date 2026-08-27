@@ -130,6 +130,10 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// Permintaan ubah data dari supplier. Semua staf boleh melihat daftarnya
 	// supaya tahu ada perubahan yang sedang berjalan, tetapi hanya Procurement
 	// yang boleh memutuskan — pemeriksaannya ada di dalam handler.
+	// /summary aman berdampingan dengan /:id di bawah karena keduanya berbeda
+	// metode: yang ini GET, keputusan memakai POST. Pohon rute gin dipisah per
+	// metode, jadi tidak ada segmen statis yang bersaing dengan parameter.
+	g.GET("/edit-requests/summary", vendor.EditRequestSummary)
 	g.GET("/edit-requests", vendor.ListEditRequests)
 	g.POST("/edit-requests/:id/decision", vendor.DecideEditRequest)
 

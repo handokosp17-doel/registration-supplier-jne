@@ -121,13 +121,15 @@ func Create(c *gin.Context) {
 	}
 
 	for i, ct := range in.Contacts {
-		if ct.Name == "" && ct.Email == "" && ct.Phone == "" {
+		full := ContactFullName(ct.FirstName, ct.LastName)
+		if full == "" && ct.Email == "" && ct.Phone == "" {
 			continue // lewati kontak kosong
 		}
 		if _, err := tx.Exec(`INSERT INTO vendor_contacts
-			(vendor_id, name, contact_type, email, phone, phone2, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			vendorID, ct.Name, ct.ContactType, ct.Email, ct.Phone, ct.Phone2, i); err != nil {
+			(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			vendorID, ct.FirstName, ct.LastName, full,
+			ct.ContactType, ct.Email, ct.Phone, ct.Phone2, i); err != nil {
 			httpx.Internal(c, "vendor.Create/contacts", err)
 			return
 		}
@@ -194,6 +196,10 @@ func List(c *gin.Context) {
 	}
 	if err := AttachTeamStatus(vendors); err != nil {
 		httpx.Internal(c, "vendor.List/teams", err)
+		return
+	}
+	if err := AttachEditRequestStatus(vendors); err != nil {
+		httpx.Internal(c, "vendor.List/editRequests", err)
 		return
 	}
 

@@ -180,6 +180,10 @@ ALTER TABLE vendor_documents ADD COLUMN IF NOT EXISTS mapping_id INT
 CREATE TABLE IF NOT EXISTS vendor_contacts (
 	id SERIAL PRIMARY KEY,
 	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	-- Nama dipecah dua sejak nama depan dan belakang perlu dibedakan saat
+	-- staging ke ERP. Kolom "name" tetap ada sebagai gabungan keduanya.
+	first_name TEXT NOT NULL DEFAULT '',
+	last_name TEXT NOT NULL DEFAULT '',
 	name TEXT NOT NULL DEFAULT '',
 	contact_type TEXT NOT NULL DEFAULT '',
 	email TEXT NOT NULL DEFAULT '',
@@ -187,7 +191,16 @@ CREATE TABLE IF NOT EXISTS vendor_contacts (
 	sort_order INT NOT NULL DEFAULT 0
 );
 
-ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS phone2 TEXT NOT NULL DEFAULT '';`
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS phone2 TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS first_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEFAULT '';
+
+-- Isi lama dipecah sekali: kata pertama jadi nama depan, sisanya nama belakang.
+-- Hanya menyentuh baris yang belum pernah dipecah, jadi aman dijalankan ulang.
+UPDATE vendor_contacts
+SET first_name = split_part(name, ' ', 1),
+    last_name  = ltrim(substr(name, length(split_part(name, ' ', 1)) + 1))
+WHERE first_name = '' AND name <> '';`
 
 // ---------- Alur persetujuan ----------
 

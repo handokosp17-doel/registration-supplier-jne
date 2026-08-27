@@ -42,8 +42,10 @@ type Auth struct {
 }
 
 type Clamav struct {
-	// Dimatikan hanya untuk pengembangan lokal tanpa container pemindai.
-	// Di produksi ini harus true — lihat catatan di .env.production.example.
+	// Saat ini dimatikan: layanan clamav sudah dikeluarkan dari
+	// docker-compose.yml. Selama false, berkas unggahan supplier tidak
+	// diperiksa sama sekali — lihat catatan di docker-compose.yml untuk cara
+	// menyalakannya kembali.
 	Enabled bool
 	Addr    string        // host:port clamd, mis. clamav:3310
 	Timeout time.Duration // batas satu percakapan pemindaian
@@ -136,7 +138,13 @@ func Load() Config {
 			StaffSessionTTL: envDuration("STAFF_SESSION_TTL_HOURS", 4*time.Hour),
 		},
 		Clamav: Clamav{
-			Enabled: envBool("CLAMAV_ENABLED", true),
+			// Bawaannya MATI.
+			//
+			// Layanan clamav tidak lagi ada di docker-compose, jadi bawaan
+			// "true" akan membuat setiap unggahan ditolak — jalurnya memang
+			// menolak saat pemindai tak bisa dihubungi. Bawaan yang aman di
+			// sini adalah yang cocok dengan susunan yang benar-benar berjalan.
+			Enabled: envBool("CLAMAV_ENABLED", false),
 			Addr:    envOr("CLAMAV_ADDR", "clamav:3310"),
 			// Detik, bukan jam: pemindaian berkas 10 MB hitungan detik, dan
 			// envDuration di berkas ini memang bersatuan jam.
@@ -314,7 +322,7 @@ func envHour(key string, def int) int { return envRange(key, def, 0, 23) }
 
 // envRoleEmails membaca pasangan "role:email" yang dipisah koma, mis.
 //
-//	STAFF_EMAILS=procurement:proc@jne.co.id,tax:tax@jne.co.id,finance:fin@jne.co.id
+//	STAFF_EMAILS=procurement:proc@jne.co.id,tax:tax@jne.co.id,treasury:treas@jne.co.id
 //
 // Alamat inilah yang menerima ringkasan harian. Role tanpa alamat hanya
 // dilewati — bukan error, karena tidak semua deployment memakai ketiga tim.

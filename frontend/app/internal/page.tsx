@@ -14,14 +14,23 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL, TeamStatus, Vendor } from "@/lib/types";
+import {
+  DISPLAY_STATUS_CLASS,
+  DISPLAY_STATUS_LABEL,
+  DisplayStatus,
+  RegistrationStatus,
+  TeamStatus,
+  Vendor,
+  EditRequestSummary,
+  displayStatusOf,
+} from "@/lib/types";
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
 import { useI18n } from "@/lib/i18n";
 import ExportPanel from "./ExportPanel";
-import EditRequestsPanel from "./EditRequestsPanel";
 import EmailQueuePanel from "./EmailQueuePanel";
+import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -38,7 +47,7 @@ export default function AdminDashboardPage() {
 
 // ================= Daftar registrasi =================
 
-type StatusFilter = "all" | RegistrationStatus;
+type StatusFilter = "all" | DisplayStatus;
 
 function VendorList({ onLogout }: { onLogout: () => void }) {
   const router = useRouter();
@@ -50,6 +59,12 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   // "" = semua tim. Selain itu: hanya yang bagian tim tersebut BELUM selesai.
   const [teamFilter, setTeamFilter] = useState("");
+  const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
+
+  // Ringkasan permintaan ubah, dihitung server langsung dari tabelnya.
+  // Dipakai untuk menyebut nama tim pemutus tanpa menuliskannya di frontend,
+  // dan sebagai pembanding terhadap angka yang diturunkan dari daftar.
+  const [editSummary, setEditSummary] = useState<EditRequestSummary | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -63,20 +78,30 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         setError(e.message);
       })
       .finally(() => setLoading(false));
+
+    adminJson<EditRequestSummary>("/api/edit-requests/summary")
+      .then((d) => setEditSummary(d))
+      .catch(() => setEditSummary(null));
   }, [onLogout]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(load, [load]);
 
-  const statusOf = (v: Vendor) => (v.status ?? "submitted") as RegistrationStatus;
-  const countBy = (s: RegistrationStatus) => vendors.filter((v) => statusOf(v) === s).length;
+  // Status TAMPILAN, bukan status tersimpan: registrasi yang punya permintaan
+  // ubah menggantung dihitung terpisah dari yang benar-benar selesai.
+  const statusOf = displayStatusOf;
+  const countBy = (s: DisplayStatus) => vendors.filter((v) => statusOf(v) === s).length;
+
+  /** Nilai tanggal yang sedang disaring, sesuai kolom pilihan pengguna. */
+  const dateOf = (v: Vendor) =>
+    range.field === "created_at" ? v.created_at : range.field === "reviewed_at" ? v.reviewed_at : v.submitted_at;
 
   // Daftar tim diambil dari data supaya ikut menyesuaikan REVIEW_STAGES.
   const teams = vendors[0]?.teams ?? [];
 
   /** Registrasi masih menunggu tim ini: berstatus submitted dan belum selesai. */
   const waitingFor = (v: Vendor, role: string) =>
-    statusOf(v) === "submitted" && v.teams?.some((t) => t.role === role && !t.done);
+    (v.status ?? "submitted") === "submitted" && v.teams?.some((t) => t.role === role && !t.done);
 
   const waitingCount = (role: string) => vendors.filter((v) => waitingFor(v, role)).length;
 
@@ -88,10 +113,35 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       v.vendor_tax_category.toLowerCase().includes(q);
     const matchStatus = statusFilter === "all" || statusOf(v) === statusFilter;
     const matchTeam = teamFilter === "" || waitingFor(v, teamFilter);
-    return matchSearch && matchStatus && matchTeam;
+    const matchDate = inRange(dateOf(v), range);
+    return matchSearch && matchStatus && matchTeam && matchDate;
   });
 
   const draftCount = countBy("draft");
+  const editPendingCount = countBy("edit_pending");
+
+  /**
+   * Keterangan di bawah angka kartu Permintaan Ubah.
+   *
+   * Nama tim pemutus datang dari server, bukan ditulis di sini: kalau suatu
+   * saat kewenangannya pindah, satu konstanta di backend yang berubah dan
+   * layar ini ikut benar dengan sendirinya.
+   *
+   * Bila angka dari server berbeda dengan yang diturunkan dari daftar
+   * registrasi, selisihnya ditampilkan apa adanya. Keduanya menghitung hal
+   * yang sama; berbeda berarti ada permintaan yang tidak sampai ke daftar, dan
+   * itu jauh lebih baik terlihat daripada tersamar menjadi "0".
+   */
+  const editRequestNote = (() => {
+    if (!editSummary) return undefined;
+    if (editSummary.pending !== editPendingCount) {
+      return tf("{n} tercatat di server — daftar ini belum menampilkannya", {
+        n: editSummary.pending,
+      });
+    }
+    if (editSummary.can_decide && editPendingCount > 0) return t("Anda yang memutuskan");
+    return tf("menunggu {team}", { team: editSummary.decider });
+  })();
 
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
@@ -128,7 +178,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       <main className="mx-auto mt-6 max-w-6xl px-4">
         {/* Kartu ringkasan = filter status. Angka dan tombolnya jadi satu benda,
             jadi "12 menunggu review" dan "lihat yang 12 itu" tidak lagi terpisah. */}
-        <div className="mb-5 grid animate-fade-in grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="mb-5 grid animate-fade-in grid-cols-2 gap-3 lg:grid-cols-5">
           <SummaryCard
             label={t("Total Vendor")}
             value={vendors.length}
@@ -158,9 +208,20 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             active={statusFilter === "approved"}
             onClick={() => setStatusFilter("approved")}
           />
+          {/* Permintaan ubah data punya kartunya sendiri, bukan panel bertumpuk
+              di atas tabel. Registrasinya tetap "Disetujui" di database — yang
+              menunggu adalah usulannya — tapi bagi tim ini keadaan yang berbeda,
+              dan keputusannya diambil di halaman registrasi masing-masing. */}
+          <SummaryCard
+            label={t("Permintaan Ubah")}
+            value={countBy("edit_pending")}
+            tone="sky"
+            note={editRequestNote}
+            highlight={Boolean(editSummary?.can_decide && countBy("edit_pending") > 0)}
+            active={statusFilter === "edit_pending"}
+            onClick={() => setStatusFilter("edit_pending")}
+          />
         </div>
-
-        <EditRequestsPanel onSessionExpired={onLogout} />
 
         <EmailQueuePanel onSessionExpired={onLogout} />
 
@@ -188,6 +249,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 countOf={waitingCount}
               />
             )}
+
+            <DateRangeFilter value={range} onChange={setRange} />
 
             <ExportPanel onSessionExpired={onLogout} />
 
@@ -236,7 +299,12 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   </tr>
                 ) : (
                   filtered.map((v) => (
-                    <VendorRow key={v.id} v={v} onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))} />
+                    <VendorRow
+                      key={v.id}
+                      v={v}
+                      decider={editSummary?.decider}
+                      onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))}
+                    />
                   ))
                 )}
               </tbody>
@@ -256,6 +324,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <VendorCard
                     key={v.id}
                     v={v}
+                    decider={editSummary?.decider}
                     onOpen={() => router.push(staffUrl(`/registrations/${v.id}`))}
                   />
                 ))}
@@ -404,12 +473,15 @@ function SummaryCard({
   value,
   tone,
   note,
+  highlight,
   active,
   onClick,
 }: {
   label: string;
   value: number;
-  tone: "navy" | "amber" | "red" | "emerald";
+  tone: "navy" | "amber" | "red" | "emerald" | "sky";
+  /** Menandai kartu yang menunggu tindakan pembacanya sendiri. */
+  highlight?: boolean;
   note?: string;
   active: boolean;
   onClick: () => void;
@@ -419,6 +491,7 @@ function SummaryCard({
     amber: "text-amber-700",
     red: "text-jne-red",
     emerald: "text-emerald-700",
+    sky: "text-sky-700",
   }[tone];
 
   return (
@@ -426,8 +499,12 @@ function SummaryCard({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition-all duration-200 hover:border-jne-navy/40 hover:shadow ${
-        active ? "border-jne-navy ring-2 ring-jne-navy/15" : "border-jne-border"
+      className={`rounded-2xl border p-4 text-left shadow-sm transition-all duration-200 hover:border-jne-navy/40 hover:shadow ${
+        active
+          ? "border-jne-navy bg-white ring-2 ring-jne-navy/15"
+          : highlight
+            ? "border-sky-300 bg-sky-50/60"
+            : "border-jne-border bg-white"
       }`}
     >
       <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{label}</p>
@@ -478,11 +555,18 @@ function teamSummary(
  * pendukung menyusul sebagai satu baris kecil. Nomor registrasi tetap ada
  * karena itulah yang orang sebut saat menelepon.
  */
-function VendorCard({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
+function VendorCard({ v, onOpen, decider }: { v: Vendor; onOpen: () => void; decider?: string }) {
   const { t, tf } = useI18n();
-  const status = (v.status ?? "submitted") as RegistrationStatus;
+  const status = displayStatusOf(v);
   const teams = v.teams ?? [];
-  const summary = teamSummary(teams, status, t, tf);
+  // teamSummary menilai posisi verifikasi, jadi ia memakai status TERSIMPAN —
+  // permintaan ubah yang menggantung tidak mengubah siapa sudah memeriksa apa.
+  // Tooltip lencana. Untuk permintaan ubah, yang perlu diketahui bukan posisi
+  // verifikasi melainkan siapa yang harus memutuskan.
+  const summary =
+    status === "edit_pending" && decider
+      ? tf("Menunggu keputusan tim {team}", { team: decider })
+      : teamSummary(teams, (v.status ?? "submitted") as RegistrationStatus, t, tf);
   const doneCount = teams.filter((t) => t.done).length;
 
   return (
@@ -500,9 +584,9 @@ function VendorCard({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
           </div>
           <span
             title={summary || undefined}
-            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${DISPLAY_STATUS_CLASS[status]}`}
           >
-            {t(STATUS_LABEL[status])}
+            {t(DISPLAY_STATUS_LABEL[status])}
             {status === "submitted" && teams.length > 0 && (
               <span className="ml-1 font-semibold opacity-70">
                 {doneCount}/{teams.length}
@@ -529,11 +613,18 @@ function VendorCard({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
   );
 }
 
-function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
+function VendorRow({ v, onOpen, decider }: { v: Vendor; onOpen: () => void; decider?: string }) {
   const { t, tf } = useI18n();
-  const status = (v.status ?? "submitted") as RegistrationStatus;
+  const status = displayStatusOf(v);
   const teams = v.teams ?? [];
-  const summary = teamSummary(teams, status, t, tf);
+  // teamSummary menilai posisi verifikasi, jadi ia memakai status TERSIMPAN —
+  // permintaan ubah yang menggantung tidak mengubah siapa sudah memeriksa apa.
+  // Tooltip lencana. Untuk permintaan ubah, yang perlu diketahui bukan posisi
+  // verifikasi melainkan siapa yang harus memutuskan.
+  const summary =
+    status === "edit_pending" && decider
+      ? tf("Menunggu keputusan tim {team}", { team: decider })
+      : teamSummary(teams, (v.status ?? "submitted") as RegistrationStatus, t, tf);
   const doneCount = teams.filter((t) => t.done).length;
 
   return (
@@ -548,9 +639,9 @@ function VendorRow({ v, onOpen }: { v: Vendor; onOpen: () => void }) {
       <td className="whitespace-nowrap px-4 py-3">
         <span
           title={summary || undefined}
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${DISPLAY_STATUS_CLASS[status]}`}
         >
-          {t(STATUS_LABEL[status])}
+          {t(DISPLAY_STATUS_LABEL[status])}
           {/* Satu angka menggantikan tiga lencana: cukup untuk tahu ada yang
               tertinggal, rinciannya menyusul lewat tooltip. */}
           {status === "submitted" && teams.length > 0 && (

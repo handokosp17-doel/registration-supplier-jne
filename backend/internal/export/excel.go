@@ -272,7 +272,7 @@ func documentsByMapping(v model.Vendor) map[int]model.VendorDocument {
 func (w *workbook) writeContacts(vendors []model.Vendor) {
 	const sheet = "Contact Person"
 	w.startSheet(sheet, []any{
-		"Registration No", "Vendor Name", "No", "Contact Name",
+		"Registration No", "Vendor Name", "No", "Contact Name", "First Name", "Last Name",
 		"Contact Type", "Email", "Phone", "Phone 2", "Fax",
 	})
 
@@ -280,7 +280,7 @@ func (w *workbook) writeContacts(vendors []model.Vendor) {
 	for _, v := range vendors {
 		for i, ct := range v.Contacts {
 			w.writeRow(sheet, row, []any{
-				v.RegistrationNo, v.VendorName, i + 1, ct.Name, ct.ContactType,
+				v.RegistrationNo, v.VendorName, i + 1, ct.Name, ct.FirstName, ct.LastName, ct.ContactType,
 				v.Email, ct.Phone, ct.Phone2, v.Fax,
 			})
 			row++

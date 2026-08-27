@@ -2,10 +2,16 @@
 
 // Permintaan ubah data dari supplier yang registrasinya sudah disetujui.
 //
-// Semua staf boleh melihat daftarnya supaya tahu ada perubahan yang sedang
-// berjalan, tetapi hanya Procurement yang boleh memutuskan — server memeriksa
-// ulang hal yang sama, jadi menyembunyikan tombolnya di sini murni soal
-// kejelasan, bukan pengamanan.
+// Panel ini tinggal di HALAMAN REGISTRASI, bukan di dashboard. Sebelumnya
+// seluruh permintaan dari semua supplier ditumpuk jadi satu daftar panjang di
+// atas dashboard, dan tumpukan itu tumbuh terus sementara yang dibutuhkan
+// pemutus justru data pembandingnya — yang ada di halaman registrasi. Di
+// dashboard, keberadaan permintaan kini cukup diwakili satu status.
+//
+// Semua staf boleh melihatnya supaya tahu ada perubahan yang sedang berjalan,
+// tetapi hanya Procurement yang boleh memutuskan — server memeriksa ulang hal
+// yang sama, jadi menyembunyikan tombolnya di sini murni soal kejelasan, bukan
+// pengamanan.
 //
 // Permintaan sudah memuat isi barunya sejak diajukan, jadi keputusannya diambil
 // di atas isi yang sebenarnya — bukan sekadar daftar nama data. Menyetujui
@@ -41,7 +47,17 @@ function groupFields(req: EditRequest) {
   return order.map((k) => byKey[k]);
 }
 
-export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
+export default function EditRequestsPanel({
+  vendorId,
+  onSessionExpired,
+  onDecided,
+}: {
+  /** Membatasi ke satu registrasi. */
+  vendorId: number;
+  onSessionExpired: () => void;
+  /** Dipanggil setelah keputusan tersimpan, supaya halaman induk memuat ulang. */
+  onDecided?: () => void;
+}) {
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -50,7 +66,7 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
   const [confirm, setConfirm] = useState<{ req: EditRequest; action: "approve" | "reject" } | null>(null);
 
   const load = useCallback(() => {
-    adminJson<ListResponse>("/api/edit-requests?status=pending")
+    adminJson<ListResponse>(`/api/edit-requests?status=pending&vendor_id=${vendorId}`)
       .then((d) => {
         setData(d);
         setError("");
@@ -59,7 +75,7 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
         if (isSessionExpired(e)) return onSessionExpired();
         setError(e.message);
       });
-  }, [onSessionExpired]);
+  }, [vendorId, onSessionExpired]);
 
   useEffect(load, [load]);
 
@@ -75,6 +91,7 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
       });
       setNotice(res.message ?? "Keputusan tersimpan.");
       load();
+      onDecided?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menyimpan keputusan");
     } finally {
@@ -111,9 +128,9 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
       <ul className="divide-y divide-jne-border/60">
         {requests.map((req) => (
           <li key={req.id} className="px-5 py-4">
+            {/* Nama vendor dan nomor registrasi tidak diulang di sini —
+                keduanya sudah ada di kepala halaman ini. */}
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-jne-navy">{req.vendor_name}</span>
-              <span className="font-mono text-[11px] text-zinc-400">{req.registration_no}</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${EDIT_REQUEST_CLASS[req.status]}`}>
                 {EDIT_REQUEST_LABEL[req.status]}
               </span>
@@ -217,14 +234,14 @@ export default function EditRequestsPanel({ onSessionExpired }: { onSessionExpir
         description={
           confirm?.action === "approve" ? (
             <>
-              <strong>{confirm?.req.fields.length} data</strong> milik {confirm?.req.vendor_name} akan
-              langsung diperbarui dengan isi usulan di atas. Registrasinya kembali menunggu verifikasi,
+              <strong>{confirm?.req.fields.length} data</strong> akan langsung diperbarui dengan isi
+              usulan di atas. Registrasinya kembali menunggu verifikasi,
               dan hanya bagian yang berubah yang perlu diperiksa — oleh tim pemilik data tersebut.
             </>
           ) : (
             <>
-              {confirm?.req.vendor_name} akan menerima email berisi catatan Anda dan boleh mengajukan
-              permintaan baru kapan saja.
+              Supplier akan menerima email berisi catatan Anda dan boleh mengajukan permintaan baru
+              kapan saja.
             </>
           )
         }

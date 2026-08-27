@@ -35,9 +35,14 @@ const (
 	StatusFailed  = "failed"  // percobaan habis, perlu tindakan manusia
 )
 
-// backoff[i] = jeda sebelum percobaan ke-(i+2). Panjang slice ini sekaligus
-// menentukan berapa kali sebuah email dicoba: 1 percobaan awal + len(backoff).
-var backoff = []time.Duration{
+// backoff[i] = jeda sebelum percobaan ke-(i+2). Panjangnya sekaligus menentukan
+// berapa kali sebuah email dicoba: 1 percobaan awal + len(backoff).
+//
+// Array [...], bukan slice. Bukan sekadar selera: len() atas sebuah slice tidak
+// dihitung saat kompilasi, jadi maxAttempts di bawah tidak bisa menjadi const
+// kalau bentuknya slice. Array juga lebih jujur menggambarkan isinya — jadwal
+// percobaan ulang ini memang tetap, tidak pernah ditambah saat program jalan.
+var backoff = [...]time.Duration{
 	1 * time.Minute,
 	5 * time.Minute,
 	15 * time.Minute,

@@ -301,7 +301,7 @@ mengajukan permintaan baru kapan saja lewat portal supplier:
 
 // DigestData adalah isi satu email ringkasan harian.
 type DigestData struct {
-	RoleLabel  string    // "Procurement", "Tax", "Finance"
+	RoleLabel  string    // "Procurement", "Tax", "Treasury"
 	ScopeLabel string    // bagian yang jadi tanggung jawabnya
 	Date       time.Time // hari yang dirangkum
 	NewToday   int       // registrasi yang masuk hari itu

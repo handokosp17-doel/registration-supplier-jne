@@ -29,6 +29,9 @@ export interface TaxMapping {
 // Contact person (mapping): 1-3 kontak per vendor. Kontak pertama = kontak utama.
 export interface Contact {
   id: number;
+  first_name: string;
+  last_name: string;
+  /** Gabungan nama depan & belakang, dirakit server. Jangan diedit langsung. */
   name: string;
   contact_type: string;
   email: string;
@@ -236,6 +239,59 @@ export const STATUS_CLASS: Record<RegistrationStatus, string> = {
   submitted: "bg-amber-100 text-amber-800",
   approved: "bg-emerald-100 text-emerald-800",
   rejected: "bg-red-100 text-jne-red",
+};
+
+/**
+ * Status sebagaimana DITAMPILKAN, bukan sebagaimana disimpan.
+ *
+ * Registrasi yang punya permintaan ubah data menggantung tetap berstatus
+ * "approved" di database — datanya memang masih berlaku, dan itu tidak boleh
+ * berubah hanya karena ada usulan. Tetapi bagi tim internal keadaannya jelas
+ * berbeda: ada yang menunggu keputusan Procurement.
+ *
+ * Sebelumnya perbedaan itu ditampung panel terpisah di atas dashboard, yang
+ * menumpuk seluruh permintaan dari semua supplier jadi satu daftar panjang.
+ * Menjadikannya status sendiri membuat permintaan itu tinggal di registrasinya
+ * — bisa disaring, dihitung, dan dicari seperti status lain.
+ */
+export type DisplayStatus = RegistrationStatus | "edit_pending";
+
+export function displayStatusOf(v: Vendor): DisplayStatus {
+  // Cukup permintaannya yang menggantung — status registrasinya tidak ikut
+  // disyaratkan.
+  //
+  // Sebelumnya di sini ada syarat tambahan `status === "approved"`, karena
+  // server memang hanya mengizinkan permintaan diajukan atas registrasi yang
+  // sudah disetujui. Syarat itu tidak menambah keamanan apa pun — server sudah
+  // menjaganya — tetapi bila suatu keadaan lolos dari dugaan itu, akibatnya
+  // permintaan yang menunggu hilang dari hitungan tanpa jejak. Penjaga yang
+  // gagalnya berupa "0" diam-diam lebih berbahaya daripada tidak ada penjaga.
+  if (v.edit_request_status === "pending") return "edit_pending";
+  return (v.status ?? "submitted") as RegistrationStatus;
+}
+
+/**
+ * Ringkasan permintaan ubah, dari /api/edit-requests/summary.
+ *
+ * pending dihitung server langsung dari tabel permintaan, jadi ia menjadi
+ * pembanding bagi angka yang diturunkan dari daftar registrasi.
+ */
+export interface EditRequestSummary {
+  pending: number;
+  /** Nama tim yang berwenang memutuskan, mis. "Procurement". */
+  decider: string;
+  /** true bila pembacanya termasuk tim tersebut. */
+  can_decide: boolean;
+}
+
+export const DISPLAY_STATUS_LABEL: Record<DisplayStatus, string> = {
+  ...STATUS_LABEL,
+  edit_pending: "Menunggu Persetujuan Perubahan",
+};
+
+export const DISPLAY_STATUS_CLASS: Record<DisplayStatus, string> = {
+  ...STATUS_CLASS,
+  edit_pending: "bg-sky-100 text-sky-800",
 };
 
 // ================= Aturan pengisian field =================

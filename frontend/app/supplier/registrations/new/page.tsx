@@ -71,11 +71,12 @@ const MAX_CONTACTS = 3;
 
 interface Contact {
   type: string;
-  name: string;
+  firstName: string;
+  lastName: string;
   phone: string; // No. HP 1 (wajib, numerik)
   phone2: string; // No. HP 2 (opsional, numerik)
 }
-const emptyContact = (): Contact => ({ type: "", name: "", phone: "", phone2: "" });
+const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "" });
 
 // Nilai sentinel untuk opsi "Lainnya (ketik manual)" pada dropdown.
 
@@ -346,9 +347,13 @@ export default function NewRegistrationPage() {
           placeholder={t("Pilih tipe kontak")}
         />
       </Field>
-      <Field label={primary ? t("Nama Kontak Utama") : t("Nama Kontak")} required>
-        <input className={inputCls} value={contacts[i]?.name ?? ""} onChange={(e) => setContact(i, { name: e.target.value })} placeholder={t("Budi Santoso")} />
+      <Field label={t("Nama Depan")} required>
+        <input className={inputCls} value={contacts[i]?.firstName ?? ""} onChange={(e) => setContact(i, { firstName: e.target.value })} placeholder={t("Budi")} />
         <p className="mt-1 text-xs text-zinc-500">{t("Nama orang atau contact person")}</p>
+      </Field>
+      <Field label={t("Nama Belakang")}>
+        <input className={inputCls} value={contacts[i]?.lastName ?? ""} onChange={(e) => setContact(i, { lastName: e.target.value })} placeholder={t("Santoso")} />
+        <p className="mt-1 text-xs text-zinc-500">{t("Kosongkan bila hanya punya satu nama")}</p>
       </Field>
       <Field label={t("Nomor Handphone 1")} required>
         <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone ?? ""} onChange={(e) => setContact(i, { phone: digitsOnly(e.target.value, 15) })} placeholder={t("mis. 081234567890")} />
@@ -515,7 +520,13 @@ export default function NewRegistrationPage() {
   const anyOrangPribadi = form.record_type === "Individual" || rows.some((r) => r.taxCategory === "Orang Pribadi");
   const anyBadan = form.record_type === "Corporate" || rows.some((r) => r.taxCategory === "Badan");
 
-  const requiredDocs = new Set<string>(["NPWP", "Buku Rekening / Rekening Koran"]);
+  // Tunai berarti tidak ada rekening yang dituju: tidak ada Bank Grup, tidak
+  // ada nomor rekening, dan tidak ada buku rekening untuk dibuktikan. Satu
+  // penanda ini yang menyalakan atau memadamkan seluruh bagian bank.
+  const isCash = form.payment_method === "Cash";
+
+  const requiredDocs = new Set<string>(["NPWP"]);
+  if (!isCash) requiredDocs.add("Buku Rekening / Rekening Koran");
   if (anyOrangPribadi) requiredDocs.add("KTP");
   if (anyBadan) {
     requiredDocs.add("NIB");
@@ -611,7 +622,7 @@ export default function NewRegistrationPage() {
   const fullVendorName = `${form.business_type} ${form.vendor_name}`.trim();
 
   // "Nama Bank" otomatis dari Bank Grup + nomor rekening (mis. BCA_54321).
-  const namaBankAuto = makeNamaBank(form.bank_group, form.bank_account_number);
+  const namaBankAuto = isCash ? "" : makeNamaBank(form.bank_group, form.bank_account_number);
 
   // ===== Validasi per langkah (ringan) sebelum lanjut =====
   const validateStep = (s: number): string | null => {
@@ -632,7 +643,7 @@ export default function NewRegistrationPage() {
         const c = contacts[i];
         const lbl = i === 0 ? " " + t("kontak utama") : " " + tf("kontak #{n}", { n: i + 1 });
         if (!c.type) return tf("Tipe{suffix} wajib dipilih.", { suffix: lbl });
-        if (!c.name.trim()) return tf("Nama{suffix} wajib diisi.", { suffix: lbl });
+        if (!c.firstName.trim()) return tf("Nama depan{suffix} wajib diisi.", { suffix: lbl });
         if (!c.phone.trim()) return tf("Nomor Handphone 1{suffix} wajib diisi.", { suffix: lbl });
       }
       if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email") });
@@ -649,6 +660,8 @@ export default function NewRegistrationPage() {
     }
     if (s === 4) {
       if (!form.payment_method) return tf("{label} wajib dipilih.", { label: t("Metode Pembayaran") });
+      // Pembayaran tunai berhenti di sini — sisanya soal rekening.
+      if (form.payment_method === "Cash") return "";
       if (!form.bank_group) return tf("{label} wajib dipilih.", { label: t("Bank Grup") });
       if (!form.bank_account_name.trim()) return tf("{label} wajib diisi.", { label: t("Nama Pemilik Rekening") });
       if (!form.bank_account_number.trim()) return tf("{label} wajib diisi.", { label: t("Nomor Rekening") });
@@ -756,16 +769,23 @@ export default function NewRegistrationPage() {
           ...form,
           vendor_name: fullVendorName,
           bank_name: namaBankAuto,
+          // Kalau supplier sempat mengisi bank lalu berpindah ke Tunai, isian
+          // itu masih tertinggal di state. Yang dikirim harus mewakili pilihan
+          // terakhirnya — bukan jejak percobaan sebelumnya.
+          ...(isCash
+            ? { bank_group: "", bank_account_name: "", bank_account_number: "", bank_currency: "" }
+            : {}),
           // Email & fax adalah data supplier (satu untuk semua), dikirim dari form.
           // Kontak: mapping kontak (tipe, nama, no HP) + isi kolom legacy dari kontak utama.
           contacts: contacts.map((ct) => ({
-            name: ct.name,
+            first_name: ct.firstName,
+            last_name: ct.lastName,
             contact_type: ct.type,
             email: "",
             phone: ct.phone,
             phone2: ct.phone2,
           })),
-          contact_name: contacts[0]?.name ?? "",
+          contact_name: [contacts[0]?.firstName, contacts[0]?.lastName].filter(Boolean).join(" "),
           contact_type: contacts[0]?.type ?? "",
           phone: contacts[0]?.phone ?? "",
           mobile: contacts[0]?.phone2 ?? "",
@@ -1605,6 +1625,19 @@ export default function NewRegistrationPage() {
                     placeholder={t("Pilih Metode Pembayaran")}
                   />
                 </Field>
+
+                {/* Tunai: tidak ada rekening yang dituju, jadi seluruh kolom
+                    bank ditiadakan — bukan sekadar dinonaktifkan. Kolom mati
+                    yang tetap terlihat hanya mengundang pertanyaan "ini harus
+                    diisi tidak?". */}
+                {isCash ? (
+                  <div className="sm:col-span-2">
+                    <p className="rounded-xl border border-jne-border bg-jne-bg/60 px-4 py-3 text-xs leading-relaxed text-zinc-600">
+                      {t("Pembayaran tunai tidak memerlukan rekening bank. Kolom Bank Grup, nama pemilik, dan nomor rekening ditiadakan, dan Buku Rekening tidak perlu diunggah di langkah Dokumen.")}
+                    </p>
+                  </div>
+                ) : (
+                  <>
                 <Field label={t("Bank Grup")} required>
                   <SearchableSelect
                     options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
@@ -1635,6 +1668,8 @@ export default function NewRegistrationPage() {
                     </p>
                   </Field>
                 </div>
+                  </>
+                )}
               </div>
             </section>
           )}
@@ -1768,7 +1803,10 @@ export default function NewRegistrationPage() {
                       <div key={i} className="rounded-lg border border-jne-border/60 bg-jne-bg-warm px-3 py-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-jne-navy">
-                            #{i + 1} {ct.name || <span className="text-zinc-300">—</span>}
+                            #{i + 1}{" "}
+                            {[ct.firstName, ct.lastName].filter(Boolean).join(" ") || (
+                              <span className="text-zinc-300">—</span>
+                            )}
                             {i === 0 && <span className="ml-2 rounded-full bg-jne-navy/10 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-navy">{t("Utama")}</span>}
                           </span>
                           {ct.type && <span className="text-xs font-medium text-zinc-500">{ct.type}</span>}
@@ -1816,11 +1854,15 @@ export default function NewRegistrationPage() {
 
                 {/* 4. Metode Pembayaran */}
                 <SummaryGroup title={t("4. Metode Pembayaran")}>
-                  <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? "Transfer Bank" : form.payment_method === "Cash" ? "Tunai" : form.payment_method} />
-                  <SummaryItem label={t("Bank Grup")} value={form.bank_group} />
-                  <SummaryItem label={t("Nama Pemilik Rekening")} value={form.bank_account_name} />
-                  <SummaryItem label={t("Nomor Rekening Bank")} value={form.bank_account_number} />
-                  <SummaryItem label={t("Nama Bank (otomatis)")} value={namaBankAuto} />
+                  <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? t("Transfer Bank") : form.payment_method === "Cash" ? t("Tunai") : form.payment_method} />
+                  {!isCash && (
+                    <>
+                      <SummaryItem label={t("Bank Grup")} value={form.bank_group} />
+                      <SummaryItem label={t("Nama Pemilik Rekening")} value={form.bank_account_name} />
+                      <SummaryItem label={t("Nomor Rekening Bank")} value={form.bank_account_number} />
+                      <SummaryItem label={t("Nama Bank (otomatis)")} value={namaBankAuto} />
+                    </>
+                  )}
                 </SummaryGroup>
 
                 {/* 5. Dokumen */}

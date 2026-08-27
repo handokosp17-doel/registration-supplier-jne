@@ -10,11 +10,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { RegistrationStatus, STATUS_CLASS, STATUS_LABEL } from "@/lib/types";
+import { DISPLAY_STATUS_CLASS, DISPLAY_STATUS_LABEL, RegistrationStatus, displayStatusOf } from "@/lib/types";
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
+import EditRequestsPanel from "../../EditRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
 
 export default function VendorDetailPage() {
@@ -48,6 +49,11 @@ export default function VendorDetailPage() {
       .finally(() => setLoading(false));
   }, [id, router]);
 
+  const onSessionExpired = useCallback(() => {
+    clearAdminSession();
+    router.replace(staffUrl("/login?expired=1"));
+  }, [router]);
+
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(load, [load]);
 
@@ -57,6 +63,9 @@ export default function VendorDetailPage() {
 
   const v = data.vendor;
   const status = (v.status ?? "submitted") as RegistrationStatus;
+  // Lencana memakai status TAMPILAN; sisa halaman ini menilai alur verifikasi
+  // dan tetap memakai status tersimpan.
+  const shownStatus = displayStatusOf(v);
 
   return (
     <div className="min-h-screen bg-jne-bg pb-20">
@@ -95,8 +104,8 @@ export default function VendorDetailPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-xs font-semibold text-jne-red">{v.registration_no}</span>
-                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CLASS[status]}`}>
-                  {STATUS_LABEL[status]}
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${DISPLAY_STATUS_CLASS[shownStatus]}`}>
+                  {DISPLAY_STATUS_LABEL[shownStatus]}
                 </span>
                 {data.role_count > 1 && status === "submitted" && (
                   <span className="rounded-full bg-jne-bg px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
@@ -128,6 +137,12 @@ export default function VendorDetailPage() {
 
           <SystemFields data={data} />
         </div>
+
+        {/* Permintaan ubah diletakkan SEBELUM panel verifikasi.
+            Menyetujuinya mengubah data yang akan diperiksa, jadi memeriksa
+            dulu lalu menyetujui perubahan berarti memeriksa data yang sudah
+            kedaluwarsa. */}
+        <EditRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
 
         <ReviewPanel data={data} onDecided={load} />
 

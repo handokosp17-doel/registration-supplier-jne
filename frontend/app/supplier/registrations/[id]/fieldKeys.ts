@@ -8,8 +8,11 @@
 
 import { Contact, FieldBlock, Vendor } from "@/lib/types";
 
+// `name` tidak ada di sini: ia turunan dari nama depan & belakang, dan server
+// menolak perubahan langsung atasnya.
 export const CONTACT_COLUMNS: { col: keyof Contact; label: string }[] = [
-  { col: "name", label: "Nama Kontak" },
+  { col: "first_name", label: "Nama Depan Kontak" },
+  { col: "last_name", label: "Nama Belakang Kontak" },
   { col: "contact_type", label: "Tipe Kontak" },
   { col: "phone", label: "No. HP 1" },
   { col: "phone2", label: "No. HP 2" },
@@ -100,7 +103,15 @@ export function changedProposals(
  */
 export function groupKeyOf(key: string, blocks: FieldBlock[]): string {
   const review = reviewKeyOfFix(key) || key;
-  return blocks.find((b) => b.fields.includes(review))?.id ?? key;
+  // Fallback-nya review key, BUKAN key yang masuk.
+  //
+  // Fungsi ini dipanggil dari dua ruang kunci sekaligus: baris data memakai key
+  // review (contact.7), sedangkan usulan perubahan memakai key perbaikan
+  // (contact.7.first_name). Selama fallback-nya mengembalikan key aslinya,
+  // keduanya menghasilkan grup yang berbeda — kotak alasan tersimpan di bawah
+  // "contact.7" sementara yang dicari "contact.7.first_name", dan tombol kirim
+  // menolak selamanya dengan "alasan belum diisi" padahal alasannya terisi.
+  return blocks.find((b) => b.fields.includes(review))?.id ?? review;
 }
 
 /** Nama paket untuk ditampilkan di label alasan. */

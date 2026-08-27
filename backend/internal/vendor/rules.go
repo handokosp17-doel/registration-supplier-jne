@@ -137,6 +137,13 @@ var rules = map[string]*FieldRule{
 	},
 
 	// ---------- Pembayaran & bank ----------
+	//
+	// Kolom rekening ditandai Required, dan itu tetap benar untuk pembayaran
+	// transfer. Untuk pembayaran tunai kolomnya kosong, tidak pernah masuk
+	// review.Fields — yang melewati field tanpa isi — sehingga tidak pernah
+	// menjadi field yang bisa diperbaiki, dan tanda wajib ini tidak pernah
+	// diuji atasnya. Kewajibannya sendiri ditegakkan di formulir registrasi,
+	// yang tahu metode pembayaran mana yang sedang dipilih.
 	"vendor.payment_method": {
 		Label: "Metode Pembayaran", Input: InputSelect, Required: true,
 		Options: []string{"Bank Transfer", "Cash"},
@@ -158,8 +165,13 @@ var rules = map[string]*FieldRule{
 	},
 
 	// ---------- Contact person ----------
-	"contact.name": {
-		Label: "Nama Kontak", Input: InputText, Required: true, MaxLen: 120,
+	"contact.first_name": {
+		Label: "Nama Depan Kontak", Input: InputText, Required: true, MaxLen: 60,
+	},
+	"contact.last_name": {
+		// Tidak wajib: sebagian orang Indonesia memang hanya punya satu nama,
+		// dan memaksakan nama belakang membuat mereka mengarang isian.
+		Label: "Nama Belakang Kontak", Input: InputText, MaxLen: 60,
 	},
 	"contact.contact_type": {
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,

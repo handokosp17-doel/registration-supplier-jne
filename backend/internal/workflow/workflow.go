@@ -7,7 +7,7 @@ package workflow
 //
 //	procurement → identitas supplier, contact person, dokumen umum
 //	tax         → data pajak, objek pajak, dokumen perpajakan
-//	finance     → metode pembayaran & rekening bank, buku rekening
+//	treasury    → metode pembayaran & rekening bank, buku rekening
 //
 // Registrasi baru diputuskan setelah SEMUA role menyelesaikan bagiannya.
 // Bila ada penolakan dari role mana pun, supplier menerima satu email berisi
@@ -61,7 +61,7 @@ var ScopeLabel = map[string]string{
 var roleScopes = map[string][]string{
 	"procurement": {ScopeIdentity},
 	"tax":         {ScopeTax},
-	"finance":     {ScopeBank},
+	"treasury":    {ScopeBank},
 	RoleAdmin:     AllScopes,
 }
 
@@ -89,8 +89,8 @@ func RoleLabel(role string) string {
 		return "Procurement"
 	case "tax":
 		return "Tax"
-	case "finance":
-		return "Finance"
+	case "treasury":
+		return "Treasury"
 	case RoleAdmin:
 		return "Admin"
 	default:
@@ -178,7 +178,7 @@ func ValidateRoles() {
 	for _, role := range roles {
 		if _, known := roleScopes[role]; !known {
 			log.Printf("workflow: PERINGATAN — role %q tidak dikenal, diberi semua bagian. "+
-				"Role bawaan: procurement, tax, finance.", role)
+				"Role bawaan: procurement, tax, treasury.", role)
 		}
 		log.Printf("workflow: role %q memeriksa %v", role, ScopesOf(role))
 	}

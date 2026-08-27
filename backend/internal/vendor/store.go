@@ -9,6 +9,7 @@ package vendor
 import (
 	"database/sql"
 	"errors"
+	"strings"
 
 	"backend/internal/database"
 	"backend/internal/model"
@@ -38,8 +39,18 @@ FROM vendor_tax_mappings m
 JOIN pph_reference r ON r.id = m.pph_reference_id
 ORDER BY m.vendor_id, m.id`
 
+// ContactFullName merakit nama lengkap dari nama depan dan belakang.
+//
+// Satu-satunya tempat kolom `name` dibentuk. Kolom itu disimpan ikut supaya
+// export ke ERP, isi email, dan ringkasan satu baris tidak perlu merakitnya
+// sendiri — tetapi karena ia turunan, ia tidak boleh ditulis dari mana pun
+// selain sini. Nama belakang boleh kosong; hasilnya tidak menyisakan spasi.
+func ContactFullName(first, last string) string {
+	return strings.TrimSpace(strings.TrimSpace(first) + " " + strings.TrimSpace(last))
+}
+
 const selectContacts = `
-SELECT vendor_id, id, name, contact_type, email, phone, phone2
+SELECT vendor_id, id, first_name, last_name, name, contact_type, email, phone, phone2
 FROM vendor_contacts
 ORDER BY vendor_id, sort_order, id`
 
@@ -126,6 +137,49 @@ func LoadOwnedBy(userID int) ([]model.Vendor, error) {
 	return mine, nil
 }
 
+// AttachEditRequestStatus menandai registrasi yang punya permintaan ubah data
+// yang belum diputuskan.
+//
+// Satu query untuk seluruh daftar, bukan satu per registrasi: dashboard staf
+// memuat semua registrasi sekaligus, dan menanyakannya baris demi baris berarti
+// ratusan perjalanan ke database untuk satu kolom lencana.
+//
+// Hanya yang berstatus pending yang ditandai. Permintaan yang sudah disetujui
+// langsung diterapkan dan registrasinya kembali ke antrean verifikasi, jadi
+// menandainya terus-menerus justru menyesatkan.
+func AttachEditRequestStatus(vendors []model.Vendor) error {
+	if len(vendors) == 0 {
+		return nil
+	}
+
+	rows, err := database.DB.Query(`
+		SELECT DISTINCT vendor_id FROM vendor_edit_requests WHERE status = $1`,
+		model.EditRequestPending)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	pending := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		pending[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for i := range vendors {
+		if pending[vendors[i].ID] {
+			vendors[i].EditRequestStatus = model.EditRequestPending
+		}
+	}
+	return nil
+}
+
 // AttachTeamStatus melengkapi tiap registrasi dengan posisi tiap tim
 // verifikator: sudah selesai atau belum, dan siapa yang menyelesaikannya.
 //
@@ -202,10 +256,14 @@ func StatusOf(vendorID int) (string, error) {
 
 // ================= Scan =================
 
-// scanner menyamakan bentuk rows.Scan dan row.Scan.
-type scanner func(dest ...any) error
+// rowScanner menyamakan bentuk rows.Scan dan row.Scan.
+//
+// Namanya bukan lagi "scanner": package ini mengimpor backend/internal/scanner,
+// dan nama tingkat-package bertabrakan dengan nama import di seluruh package —
+// bukan hanya di berkas tempat importnya ditulis.
+type rowScanner func(dest ...any) error
 
-func scanVendor(scan scanner) (model.Vendor, error) {
+func scanVendor(scan rowScanner) (model.Vendor, error) {
 	var v model.Vendor
 	err := scan(
 		&v.ID, &v.RegistrationNo, &v.VendorName, &v.RecordType, &v.VendorTaxCategory,
@@ -269,7 +327,7 @@ func attachContacts(index map[int]*model.Vendor) error {
 	for rows.Next() {
 		var vendorID int
 		var ct model.Contact
-		if err := rows.Scan(&vendorID, &ct.ID, &ct.Name, &ct.ContactType,
+		if err := rows.Scan(&vendorID, &ct.ID, &ct.FirstName, &ct.LastName, &ct.Name, &ct.ContactType,
 			&ct.Email, &ct.Phone, &ct.Phone2); err != nil {
 			return err
 		}

@@ -20,7 +20,7 @@ package vendor
 // permintaannya masih dipertimbangkan.
 //
 // Hanya Procurement yang memutuskan. Verifikasi hasilnya tetap mengikuti
-// pembagian scope biasa: ubah rekening diperiksa Finance, ubah NPWP oleh Tax.
+// pembagian scope biasa: ubah rekening diperiksa Treasury, ubah NPWP oleh Tax.
 
 import (
 	"database/sql"
@@ -539,8 +539,10 @@ func currentValueOf(v *model.Vendor, key string) string {
 				continue
 			}
 			switch p[2] {
-			case "name":
-				return ct.Name
+			case "first_name":
+				return ct.FirstName
+			case "last_name":
+				return ct.LastName
 			case "contact_type":
 				return ct.ContactType
 			case "phone":
@@ -705,12 +707,58 @@ func ListMyEditRequests(c *gin.Context) {
 // ================= Keputusan Procurement =================
 
 // GET /api/edit-requests?status=pending
+// GET /api/edit-requests/summary — berapa yang menunggu, dan siapa pemutusnya.
+//
+// Dihitung langsung dari tabel permintaan, bukan diturunkan dari daftar
+// registrasi. Keduanya harus menghasilkan angka yang sama; kalau berbeda, yang
+// keliru adalah penandaan di daftar registrasi — dan perbedaan itu justru
+// berguna terlihat daripada tersamar jadi "0".
+//
+// can_decide memberi tahu frontend apakah pembacanya Procurement. Semua staf
+// melihat angkanya, tetapi hanya satu tim yang bisa menindaklanjuti, dan
+// dashboard perlu bisa membedakan keduanya.
+func EditRequestSummary(c *gin.Context) {
+	var pending int
+	if err := database.DB.QueryRow(
+		`SELECT COUNT(*) FROM vendor_edit_requests WHERE status = $1`,
+		model.EditRequestPending).Scan(&pending); err != nil {
+		httpx.Internal(c, "vendor.EditRequestSummary", err)
+		return
+	}
+
+	httpx.OK(c, gin.H{
+		"pending":    pending,
+		"decider":    workflow.RoleLabel(RoleProcurement),
+		"can_decide": CanDecideEditRequest(auth.Role(c)),
+	})
+}
+
 func ListEditRequests(c *gin.Context) {
 	query := selectEditRequests
 	args := []any{}
+	where := []string{}
+
 	if status := c.Query("status"); status != "" {
-		query += ` WHERE r.status = $1`
 		args = append(args, status)
+		where = append(where, fmt.Sprintf("r.status = $%d", len(args)))
+	}
+	// ?vendor_id= mempersempit ke satu registrasi.
+	//
+	// Keputusannya diambil di halaman verifikasi registrasi yang bersangkutan —
+	// di sanalah data pembandingnya ada. Dashboard tidak lagi menumpuk seluruh
+	// permintaan dari semua supplier menjadi satu daftar panjang.
+	if raw := c.Query("vendor_id"); raw != "" {
+		id, err := strconv.Atoi(raw)
+		if err != nil || id <= 0 {
+			httpx.BadRequest(c, "vendor_id tidak valid")
+			return
+		}
+		args = append(args, id)
+		where = append(where, fmt.Sprintf("r.vendor_id = $%d", len(args)))
+	}
+
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	query += ` ORDER BY r.id DESC`
 

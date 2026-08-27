@@ -74,6 +74,14 @@ func Fields(v *model.Vendor) []model.FieldRef {
 		b.push(mappingField(m, i))
 	}
 
+	// Pembayaran tunai tidak punya rekening, jadi seluruh kolom bank kosong dan
+	// b.add melewatinya dengan sendirinya. Yang tersisa untuk Treasury hanyalah
+	// metode pembayarannya — dan itu memang yang perlu mereka benarkan: bahwa
+	// supplier ini betul dibayar tunai.
+	//
+	// Metode pembayaran sengaja tetap field biasa yang harus diputuskan, bukan
+	// field sistem. Ia dipilih supplier, bukan dihitung; dan bagian yang kosong
+	// sama sekali akan menghilangkan jejak siapa yang pernah memeriksanya.
 	b.section(groupBank, workflow.ScopeBank)
 	b.add("payment_method", "Metode Pembayaran", v.PaymentMethod)
 	b.add("bank_group", "Bank Grup", v.BankGroup)
@@ -84,7 +92,7 @@ func Fields(v *model.Vendor) []model.FieldRef {
 	b.add("bank_currency", "Mata Uang", v.BankCurrency)
 
 	// Dokumen dikelompokkan menurut bidangnya, bukan ditumpuk jadi satu:
-	// dokumen perpajakan diperiksa Tax, buku rekening diperiksa Finance,
+	// dokumen perpajakan diperiksa Tax, buku rekening diperiksa Treasury,
 	// sisanya (identitas & legalitas usaha) diperiksa Procurement.
 	for _, scope := range workflow.AllScopes {
 		docs := documentsInScope(v.Documents, scope)
@@ -109,7 +117,8 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	}
 
 	details := detailList{}
-	details.add("Nama", ct.Name)
+	details.add("Nama Depan", ct.FirstName)
+	details.add("Nama Belakang", ct.LastName)
 	details.add("Tipe Kontak", ct.ContactType)
 	details.add("No. HP 1", ct.Phone)
 	details.add("No. HP 2", ct.Phone2)
@@ -224,7 +233,7 @@ var taxDocumentTypes = map[string]bool{
 	"Surat Pernyataan Software License":   true,
 }
 
-// bankDocumentTypes adalah dokumen yang menjadi urusan Finance.
+// bankDocumentTypes adalah dokumen yang menjadi urusan Treasury.
 var bankDocumentTypes = map[string]bool{
 	"Buku Rekening / Rekening Koran": true,
 }

@@ -18,8 +18,16 @@ type PphReference struct {
 }
 
 // Contact = contact person yang tersimpan (mapping per vendor).
+//
+// Name adalah gabungan FirstName dan LastName, disimpan ikut supaya pembaca
+// lama — export ke ERP, isi email, ringkasan satu baris — tidak perlu merakit
+// sendiri. Ia hanya ditulis lewat ContactFullName di package vendor; tidak ada
+// jalur lain yang boleh mengisinya, supaya tidak pernah berbeda dari isian
+// depan/belakangnya.
 type Contact struct {
 	ID          int    `json:"id"`
+	FirstName   string `json:"first_name"`
+	LastName    string `json:"last_name"`
 	Name        string `json:"name"`
 	ContactType string `json:"contact_type"`
 	Email       string `json:"email"`
@@ -93,7 +101,7 @@ type Vendor struct {
 	BankCurrency      string `json:"bank_currency"`
 
 	// Kolom master-only: tidak ada di form registrasi, diisi manual di master data
-	// (mis. oleh Procurement/Tax/Finance saat staging ke ERP).
+	// (mis. oleh Procurement/Tax/Treasury saat staging ke ERP).
 	VendorCode           string `json:"vendor_code"`
 	VendorGroup          string `json:"vendor_group"`
 	BusinessRelationship string `json:"business_relationship"`
@@ -118,6 +126,15 @@ type Vendor struct {
 	// Sengaja tidak pernah dikirim ke supplier — nama reviewer internal bukan
 	// urusan mereka.
 	Teams []TeamStatus `json:"teams,omitempty"`
+
+	// EditRequestStatus terisi "pending" bila registrasi ini punya permintaan
+	// ubah data yang belum diputuskan.
+	//
+	// Statusnya sendiri tetap "approved" — datanya memang masih berlaku. Yang
+	// menggantung adalah usulan perubahannya, dan itu keadaan yang berbeda:
+	// dashboard perlu membedakannya supaya permintaan yang menunggu tidak
+	// tersamar di antara ratusan registrasi yang sudah selesai.
+	EditRequestStatus string `json:"edit_request_status,omitempty"`
 
 	CreatedAt string           `json:"created_at"`
 	Contacts  []Contact        `json:"contacts"`
