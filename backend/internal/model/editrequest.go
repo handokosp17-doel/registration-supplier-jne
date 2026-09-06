@@ -96,6 +96,14 @@ type EditDecisionInput struct {
 	Note   string `json:"note"`
 }
 
+// ValidityInput = masa berlaku data yang ditetapkan Procurement.
+//
+// Sengaja tanpa binding:"required": string kosong adalah masukan yang sah, dan
+// artinya "hapus masa berlaku yang pernah ditetapkan".
+type ValidityInput struct {
+	ValidUntil string `json:"valid_until"` // "2027-09-04" atau "" untuk menghapus
+}
+
 // ================= Riwayat perubahan =================
 
 // Jenis baris riwayat.

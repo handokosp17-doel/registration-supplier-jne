@@ -22,6 +22,10 @@ import (
 // tanpa membuat import cycle antara vendor dan review.
 func ReviewFields(v *model.Vendor) []model.FieldRef { return review.Fields(v) }
 
+// SupplierFields = daftar yang sama plus kolom opsional yang masih kosong,
+// supaya supplier bisa melengkapinya belakangan.
+func SupplierFields(v *model.Vendor) []model.FieldRef { return review.FieldsForSupplier(v) }
+
 // New menyusun engine gin lengkap dengan middleware dan seluruh rute.
 func New(cfg config.Config) *gin.Engine {
 	r := gin.Default()
@@ -53,6 +57,7 @@ func registerPublicRoutes(r *gin.Engine) {
 
 	// Referensi tarif PPh dibutuhkan form registrasi sebelum apa pun tersimpan.
 	r.GET("/api/reference/pph", vendor.GetPphReference)
+	r.GET("/api/reference/special-provisions", vendor.GetSpecialProvisions)
 
 	// Aturan pengisian tiap field beserta blok data yang saling bergantung.
 	// Dipakai form registrasi maupun form perbaikan supaya keduanya memakai
@@ -126,6 +131,12 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// Riwayat perubahan data — dipakai verifikator untuk melihat apa yang
 	// benar-benar berubah sejak kiriman sebelumnya.
 	g.GET("/vendors/:id/history", vendor.GetHistory)
+
+	// Masa berlaku data. Satu-satunya hal yang boleh diubah staf pada
+	// registrasi supplier — dan itu bukan data supplier, melainkan keputusan
+	// pengadaan tentang berapa lama data itu dipakai. Pembatasan Procurement
+	// ada di dalam handler, sama seperti keputusan permintaan ubah.
+	g.PUT("/vendors/:id/validity", vendor.SetValidity)
 
 	// Permintaan ubah data dari supplier. Semua staf boleh melihat daftarnya
 	// supaya tahu ada perubahan yang sedang berjalan, tetapi hanya Procurement

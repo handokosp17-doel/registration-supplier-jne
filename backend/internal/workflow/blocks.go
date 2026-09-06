@@ -21,8 +21,18 @@ type FieldBlock struct {
 	Label  string   `json:"label"`
 	Fields []string `json:"fields"`
 
-	// RequiredDoc = jenis dokumen yang wajib diunggah ulang bila blok ini
-	// diubah. Kosong berarti tidak ada kewajiban dokumen.
+	// KeyPrefix mengklaim seluruh key berawalan ini, bukan daftar nama tetap.
+	//
+	// Dipakai untuk data yang jumlahnya bebas: rekening bank punya key
+	// bank.<id> yang barunya tidak bisa ditulis di sini karena id-nya baru ada
+	// setelah rekeningnya dibuat. Blok berawalan tidak melebarkan apa pun —
+	// satu key sudah mewakili seluruh rekening — tetapi tetap membawa
+	// kewajiban dokumennya.
+	KeyPrefix string `json:"key_prefix,omitempty"`
+
+	// RequiredDoc = dokumen pendukung blok ini. Ikut ditawarkan saat supplier
+	// mengajukan perubahan, tetapi tidak dipaksa: berkasnya belum tentu berubah
+	// hanya karena salah satu kolomnya berubah. Kosong berarti tidak ada.
 	RequiredDoc string `json:"required_doc,omitempty"`
 
 	// DocHint menjelaskan ke supplier kenapa dokumennya diminta.
@@ -33,7 +43,8 @@ type FieldBlock struct {
 //
 // Contact person dan objek pajak tidak perlu blok: satu contact.<id> dan satu
 // mapping.<id> sudah mewakili seluruh baris, jadi tidak mungkin sebagian saja
-// yang berubah.
+// yang berubah. Rekening bank sama — tetapi ia tetap punya blok, semata karena
+// perubahan rekening wajib disertai buku rekening terbarunya.
 var Blocks = []FieldBlock{
 	{
 		ID:    "alamat",
@@ -48,22 +59,22 @@ var Blocks = []FieldBlock{
 		Label: "Identitas Pajak",
 		Fields: []string{
 			"vendor.npwp_name", "vendor.npwp_address",
-			"vendor.npwp_nitku", "vendor.pkp_status",
+			"vendor.npwp_16", "vendor.npwp_nitku", "vendor.pkp_status",
 		},
 		RequiredDoc: "NPWP",
-		DocHint: "Perubahan identitas pajak wajib disertai kartu NPWP terbaru " +
-			"supaya nomor dan nama yang diverifikasi ada buktinya.",
+		DocHint: "Nomor atau nama yang berubah sebaiknya ada kartunya, " +
+			"supaya yang diverifikasi punya bukti.",
 	},
 	{
 		ID:    "bank",
 		Label: "Rekening Bank",
-		Fields: []string{
-			"vendor.bank_group", "vendor.bank_account_name",
-			"vendor.bank_account_number", "vendor.bank_currency",
-		},
+		// Tanpa daftar field: satu rekening sudah satu key (bank.<id>), jadi
+		// tidak ada anggota lain yang perlu ikut terbuka.
+		Fields:      []string{},
+		KeyPrefix:   "bank.",
 		RequiredDoc: "Buku Rekening / Rekening Koran",
-		DocHint: "Perubahan rekening wajib disertai buku rekening terbaru — " +
-			"inilah satu-satunya bukti bahwa rekening tujuan pembayaran benar.",
+		DocHint: "Buku rekening adalah satu-satunya bukti bahwa rekening " +
+			"tujuan pembayaran benar.",
 	},
 }
 
@@ -81,7 +92,16 @@ var blockIndex = func() map[string]*FieldBlock {
 // BlockOf mengembalikan blok pemilik sebuah field, atau nil bila field itu
 // berdiri sendiri.
 func BlockOf(fieldKey string) *FieldBlock {
-	return blockIndex[fieldKey]
+	if b, ok := blockIndex[fieldKey]; ok {
+		return b
+	}
+	for i := range Blocks {
+		p := Blocks[i].KeyPrefix
+		if p != "" && strings.HasPrefix(fieldKey, p) {
+			return &Blocks[i]
+		}
+	}
+	return nil
 }
 
 // ExpandBlocks melengkapi daftar field dengan seluruh anggota blok yang

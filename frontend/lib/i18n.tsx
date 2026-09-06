@@ -162,6 +162,9 @@ export function serverLabel(raw: string, { t, tf }: Translate): string {
       : tf("Kontak #{n}", { n: contact[1] });
   }
 
+  const bank = raw.match(/^Rekening #(\d+)( \(utama\))?$/);
+  if (bank) return bank[2] ? tf("Rekening #{n} (utama)", { n: bank[1] }) : tf("Rekening #{n}", { n: bank[1] });
+
   const mapping = raw.match(/^Objek Pajak #(\d+)(?: · BOQ (.+))?$/);
   if (mapping) {
     return mapping[2]

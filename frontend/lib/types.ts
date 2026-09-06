@@ -1,3 +1,22 @@
+/**
+ * Ketentuan khusus: keadaan supplier yang menggantikan tarif objek pajaknya.
+ *
+ * Berlaku untuk kategori pajak apa pun — SKB, SKET, dan surat pernyataan
+ * royalti bisa dimiliki supplier Badan maupun Orang Pribadi. `applies_to`
+ * kosong berarti semua; "Individual" membatasi ke perorangan.
+ */
+export interface SpecialProvision {
+  id: number;
+  code: string;
+  label: string;
+  rate: number | null;
+  pph_category: string;
+  required_doc: string;
+  requires_validity: boolean;
+  applies_to: string;
+  sort_order: number;
+}
+
 export interface PphReference {
   id: number;
   tax_category: string;
@@ -24,6 +43,12 @@ export interface TaxMapping {
   required_doc: string;
   kode_boq: string;
   is_default: boolean;
+  /** Ketentuan khusus yang dipilih; tarifnya menggantikan `rate` di atas. */
+  special_provision_id: number | null;
+  special_provision_label: string;
+  special_provision_rate: number | null;
+  special_provision_doc: string;
+  special_provision_requires_validity: boolean;
 }
 
 // Contact person (mapping): 1-3 kontak per vendor. Kontak pertama = kontak utama.
@@ -52,6 +77,27 @@ export interface VendorDocument {
   // Terisi bila dokumen terikat ke satu objek pajak/BOQ (Surat PKS / Penawaran Harga)
   mapping_id: number | null;
   kode_boq: string;
+  /** Terisi untuk buku rekening: rekening yang dibuktikannya. */
+  bank_account_id: number | null;
+  /** Keterangan rekening siap tampil, mis. "Bank Central Asia (BCA) · 1234567890". */
+  bank_label: string;
+}
+
+/**
+ * Satu rekening bank. Jumlahnya bebas; yang pertama adalah rekening utama dan
+ * itulah yang tersalin ke kolom bank_* di data master vendor.
+ */
+export interface BankAccount {
+  id: number;
+  bank_group: string;
+  /** Singkatan bank, sumber 3 huruf "Nama Bank". */
+  bank_code3: string;
+  /** "@@@_#####", disusun otomatis dari singkatan + 5 digit terakhir rekening. */
+  bank_name: string;
+  bank_account_name: string;
+  bank_account_number: string;
+  bank_currency: string;
+  bank_country: string;
 }
 
 export interface Vendor {
@@ -62,6 +108,8 @@ export interface Vendor {
   vendor_tax_category: string;
   address_type: string;
   address: string;
+  /** Kode ISO 3166-1 alpha-2; menentukan cabang pengisian wilayah. */
+  country: string;
   province: string;
   city: string;
   /** Kecamatan */
@@ -85,6 +133,8 @@ export interface Vendor {
   bank_account_name: string;
   bank_account_number: string;
   bank_currency: string;
+  /** Negara tempat rekening dibuka, kode ISO 3166-1 alpha-2. */
+  bank_country: string;
   // Master-only: tidak ada di form registrasi, diisi manual di master data.
   vendor_code: string;
   vendor_group: string;
@@ -107,8 +157,19 @@ export interface Vendor {
   submitted_at: string | null;
   reviewed_at: string | null;
   created_at: string;
+  /**
+   * Masa berlaku data, "YYYY-MM-DD". Ditetapkan Procurement setelah registrasi
+   * disetujui.
+   *
+   * null berarti BELUM ditetapkan, bukan berlaku selamanya — dashboard
+   * membedakan keduanya, karena yang pertama adalah pekerjaan yang tertinggal.
+   */
+  valid_until: string | null;
+  validity_set_by: string;
+  validity_set_at: string | null;
   contacts: Contact[];
   mappings: TaxMapping[];
+  bank_accounts: BankAccount[];
   documents: VendorDocument[];
   // Hanya ada di endpoint dashboard supplier
   rejected_count?: number;
@@ -182,8 +243,19 @@ export interface FieldRef {
   warning?: string;
   /** true = nilainya dihitung sistem, jadi tidak perlu diputuskan reviewer. */
   system?: boolean;
+  /**
+   * true = kolom opsional yang belum diisi. Hanya muncul di sisi supplier —
+   * reviewer tidak pernah menerimanya, karena tidak ada yang bisa disetujui
+   * dari data yang belum ada.
+   */
+  empty?: boolean;
   /** Penjelasan dari mana nilai otomatis itu berasal. */
   system_note?: string;
+  /**
+   * Data yang dibuktikan dokumen ini: "bank.4" untuk buku rekening, "mapping.7"
+   * untuk Surat PKS. Kosong = dokumen milik vendornya secara umum.
+   */
+  owner_key?: string;
 }
 
 // Penanda satu role sudah mengunci bagiannya.
@@ -193,6 +265,23 @@ export interface ReviewSignoff {
   reviewer: string;
   has_rejection: boolean;
   signed_at: string;
+}
+
+/**
+ * Profil staf yang sedang login — jawaban GET /api/auth/me.
+ *
+ * Dipakai untuk dua hal: mengisi "Tim Anda" tanpa menyuruh penggunanya memilih
+ * sendiri, dan menyembunyikan kendali yang memang bukan haknya. Yang kedua
+ * hanya soal tampilan; hak sesungguhnya diperiksa backend di setiap request.
+ */
+export interface StaffIdentity {
+  username: string;
+  role: string;
+  role_label: string;
+  role_index: number;
+  roles: string[];
+  scopes: Scope[];
+  scope_label: string;
 }
 
 // Kemajuan satu role, untuk ditampilkan di panel verifikasi.
@@ -300,7 +389,14 @@ export const DISPLAY_STATUS_CLASS: Record<DisplayStatus, string> = {
 export type FieldInput = "text" | "textarea" | "email" | "digits" | "select";
 
 /** Daftar pilihan yang dikelola frontend karena panjang & sering berubah. */
-export type OptionSource = "province" | "city" | "district" | "village" | "bank";
+export type OptionSource =
+  | "province"
+  | "city"
+  | "district"
+  | "village"
+  | "bank"
+  | "country"
+  | "currency";
 
 /**
  * Aturan pengisian satu field, dikirim server lewat /api/reference/field-rules.
@@ -325,8 +421,19 @@ export interface FieldBlock {
   id: string;
   label: string;
   fields: string[];
+  /**
+   * Mengklaim seluruh key berawalan ini, untuk data yang jumlahnya bebas.
+   * Rekening bank memakainya: key-nya bank.<id>, dan id-nya baru ada setelah
+   * rekeningnya dibuat sehingga tidak bisa didaftar di `fields`.
+   */
+  key_prefix?: string;
   required_doc?: string;
   doc_hint?: string;
+}
+
+/** Apakah sebuah key masuk blok ini — lewat daftar field atau lewat awalan. */
+export function blockOwns(b: FieldBlock, key: string): boolean {
+  return b.fields.includes(key) || (!!b.key_prefix && key.startsWith(b.key_prefix));
 }
 
 // ================= Permintaan ubah data setelah disetujui =================

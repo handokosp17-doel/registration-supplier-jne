@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminJson, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
+import { apiUrl } from "@/lib/apiBase";
 import { useI18n } from "@/lib/i18n";
 
 interface Preview {
@@ -104,10 +105,11 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
   }, [open, refreshPreview]);
 
   const nothingToExport = preview !== null && preview.count === 0;
-  // Token ikut lewat query karena unduhan adalah navigasi biasa, bukan fetch.
-  const downloadHref = `/api/export?${queryString ? `${queryString}&` : ""}token=${encodeURIComponent(
-    getAdminToken() ?? ""
-  )}`;
+  // Token ikut lewat query karena unduhan adalah navigasi biasa, bukan fetch —
+  // browser tidak mengirim header Authorization saat mengikuti sebuah href.
+  const downloadHref = apiUrl(
+    `/api/export?${queryString ? `${queryString}&` : ""}token=${encodeURIComponent(getAdminToken() ?? "")}`
+  );
 
   return (
     <div className="relative">

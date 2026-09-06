@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import AuthShell, { GoogleButton, Labeled, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, registerWithPassword } from "@/lib/vendorAuth";
+import { apiUrl } from "@/lib/apiBase";
 
 export default function SupplierRegisterPage() {
   const { t, tf } = useI18n();
@@ -102,6 +103,11 @@ export default function SupplierRegisterPage() {
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
           />
+          {/* Tiga ruas kekuatan password: panjang cukup, ada huruf, ada angka.
+              Bukan skor rahasia — tiap ruas mewakili satu syarat yang sudah
+              tertulis di keterangan atas, jadi yang belum menyala langsung
+              memberi tahu apa yang masih kurang. */}
+          <Strength password={password} minLength={minLength} />
         </Labeled>
 
         <SubmitButton busy={busy}>{t("Daftar")}</SubmitButton>
@@ -109,6 +115,34 @@ export default function SupplierRegisterPage() {
 
       <GoogleButton enabled={Boolean(options?.google)} />
     </AuthShell>
+  );
+}
+
+/**
+ * Kekuatan password sebagai tiga ruas, bukan satu kata.
+ *
+ * "Lemah / Sedang / Kuat" tidak memberi tahu apa yang harus diperbaiki. Tiga
+ * ruas yang masing-masing mewakili satu syarat — panjang, ada huruf, ada
+ * angka — menjawabnya tanpa kalimat tambahan.
+ *
+ * aria-hidden: isinya murni pengulangan visual dari keterangan di atas kolom,
+ * dan pembaca layar sudah membacakan keterangan itu.
+ */
+function Strength({ password, minLength }: { password: string; minLength: number }) {
+  const met = [password.length >= minLength, /[a-zA-Z]/.test(password), /\d/.test(password)]
+    .filter(Boolean).length;
+
+  return (
+    <div className="mt-2 flex gap-1.5" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className={`h-[3px] flex-1 rounded-full transition-colors duration-200 ${
+            i < met ? "bg-jne-red" : "bg-jne-border"
+          }`}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -137,7 +171,7 @@ function ActionLink({ err, typedEmail }: { err: AuthError; typedEmail: string })
       );
     case "google":
       return (
-        <a href="/api/auth/google/start" className="mt-2 block font-bold text-jne-red underline">
+        <a href={apiUrl("/api/auth/google/start")} className="mt-2 block font-bold text-jne-red underline">
           {t("Masuk dengan Google")}
         </a>
       );

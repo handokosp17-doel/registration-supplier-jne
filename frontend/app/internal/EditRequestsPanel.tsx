@@ -20,6 +20,7 @@
 // diperiksa Tax.
 
 import { useCallback, useEffect, useState } from "react";
+import { displayCountry } from "@/lib/countries";
 import { EDIT_REQUEST_CLASS, EDIT_REQUEST_LABEL, EditRequest } from "@/lib/types";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -169,13 +170,13 @@ export default function EditRequestsPanel({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                             <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
-                              {f.old_value || "(kosong)"}
+                              {displayCountry(f.label, f.old_value) || "(kosong)"}
                             </span>
                             <span className="text-zinc-300">→</span>
                             <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
                               {f.new_file_name
                                 ? `berkas baru: ${f.new_file_name}`
-                                : f.new_value || "(kosong)"}
+                                : displayCountry(f.label, f.new_value) || "(kosong)"}
                             </span>
                           </div>
                         </li>
@@ -186,8 +187,10 @@ export default function EditRequestsPanel({
               </div>
               {req.required_docs && req.required_docs.length > 0 && (
                 <p className="mt-2 text-[11px] leading-relaxed text-amber-900">
-                  Perubahan ini menyentuh data sensitif — pastikan berkas pendukungnya ikut
-                  dilampirkan: <strong>{req.required_docs.join(", ")}</strong>.
+                  Perubahan ini menyentuh data sensitif. Berkas pendukungnya tidak wajib
+                  dilampirkan — bila memang tidak berubah, tidak apa-apa. Bila menurut Anda
+                  perlu, mintalah sebelum menyetujui:{" "}
+                  <strong>{req.required_docs.join(", ")}</strong>.
                 </p>
               )}
             </div>

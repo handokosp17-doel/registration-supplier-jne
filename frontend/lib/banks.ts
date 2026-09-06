@@ -90,9 +90,15 @@ export function bankCode3(abbr: string): string {
 }
 
 // "Nama Bank" otomatis: 3 huruf pertama bank + "_" + 5 digit terakhir nomor rekening.
+//
+// Bank di luar Indonesia tidak ada di daftar BANKS — namanya diketik bebas.
+// Untuk kasus itu, tiga hurufnya diambil dari nama yang diketik. Tanpa ini,
+// setiap supplier luar negeri berakhir dengan Nama Bank kosong, dan kolom itu
+// ikut kosong sampai ke ERP.
 export function makeNamaBank(bankName: string, accountNumber: string): string {
-  const bank = BANKS.find((b) => b.name === bankName);
+  const known = BANKS.find((b) => b.name === bankName);
+  const code = known ? bankCode3(known.abbr) : bankCode3(bankName);
   const digits = accountNumber.replace(/[^0-9]/g, "");
-  if (!bank || digits.length === 0) return "";
-  return `${bankCode3(bank.abbr)}_${digits.slice(-5)}`;
+  if (!code || digits.length === 0) return "";
+  return `${code}_${digits.slice(-5)}`;
 }

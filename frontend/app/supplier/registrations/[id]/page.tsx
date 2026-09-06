@@ -29,6 +29,7 @@ import {
   FieldReview,
   FieldRule,
   RegistrationStatus,
+  blockOwns,
   UNLOCK_LABEL,
   UnlockReason,
   Vendor,
@@ -39,17 +40,27 @@ import DocumentPreview from "@/components/DocumentPreview";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { serverLabel, useI18n } from "@/lib/i18n";
+import { optionalDocsFor } from "@/lib/optionalDocs";
 import LanguageToggle from "@/components/LanguageToggle";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
 import {
   ADDRESS_KEYS,
-  CONTACT_COLUMNS,
+  columnsOf,
   changedProposals,
+  withPairedBankCode,
   currentValue,
   fixKeysOf,
   groupKeyOf,
+  isNewDocKey,
+  isNewRowKey,
+  newRowComplete,
+  NEW_ROW_MARKER,
+  NEW_ROW_GROUP,
+  NEW_ROW_LABEL,
+  NewRowKind,
   groupTitle,
+  reviewKeyOfFix,
 } from "./fieldKeys";
 
 interface DetailResponse {
@@ -88,6 +99,14 @@ export default function VendorRegistrationDetailPage() {
 
   // Pengajuan perubahan
   const [selecting, setSelecting] = useState(false);
+  /**
+   * Data yang akan DITAMBAHKAN, belum ada di server.
+   *
+   * Disimpan terpisah dari `picked` karena ia bukan menunjuk baris yang sudah
+   * ada melainkan membuat barunya. Isinya tetap masuk `proposals` seperti data
+   * lain, jadi sisa halaman tidak perlu tahu bedanya.
+   */
+  const [draftRows, setDraftRows] = useState<{ key: string; kind: NewRowKind }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   // Nilai usulan, dikunci pada key perbaikan (vendor.city, contact.7.phone, …).
   const [proposals, setProposals] = useState<Record<string, string>>({});
@@ -142,6 +161,20 @@ export default function VendorRegistrationDetailPage() {
     openSelection();
   }, [canRequest]);
 
+  // ?sudah-ada=1 datang dari /supplier/registrations/new, yang mengalihkan ke
+  // sini begitu tahu akun ini sudah punya registrasi.
+  //
+  // Pengalihan tanpa keterangan membingungkan: pengguna menekan tautan menuju
+  // formulir kosong lalu mendarat di halaman lain tanpa tahu sebabnya. Satu
+  // kalimat menjawabnya, dan itu lebih murah daripada halaman perantara.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("sudah-ada") !== "1") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNotice(
+      t("Satu akun hanya bisa mengajukan satu registrasi. Ini registrasi Anda.")
+    );
+  }, [t]);
+
   const reviewByKey = useMemo(() => {
     const m: Record<string, FieldReview> = {};
     (data?.reviews ?? []).forEach((r) => (m[r.field_key] = r));
@@ -155,15 +188,111 @@ export default function VendorRegistrationDetailPage() {
       if (last && last.name === f.group) last.fields.push(f);
       else g.push({ name: f.group, fields: [f] });
     });
+
+    // Dokumen opsional yang belum pernah diunggah.
+    //
+    // Tidak ada barisnya di database — memang tidak pernah dibuat — jadi ia
+    // tidak akan muncul dari daftar field mana pun. Tanpa slot ini, dokumen
+    // yang dilewati saat mendaftar tidak punya jalan untuk dilampirkan
+    // belakangan sama sekali.
+    if (data?.vendor) {
+      const sudahAda = new Set((data.vendor.documents ?? []).map((d) => d.doc_type));
+      const kurang = optionalDocsFor({
+        country: data.vendor.country,
+        recordType: data.vendor.record_type,
+        pkpStatus: data.vendor.pkp_status,
+        anyBadan: (data.vendor.mappings ?? []).some((m) => m.tax_category === "Badan"),
+      }).filter((t) => !sudahAda.has(t));
+
+      kurang.forEach((jenis, i) => {
+        const ref: FieldRef = {
+          key: `document.${NEW_ROW_MARKER}${i + 1}`,
+          group: "Dokumen",
+          scope: "identity",
+          label: jenis,
+          value: "",
+          empty: true,
+        };
+        const target = g.find((x) => x.name.startsWith("Dokumen"));
+        if (target) target.fields.push(ref);
+        else g.push({ name: ref.group, fields: [ref] });
+      });
+    }
+
+    // Data yang sedang disusun supplier ikut masuk kelompoknya, sebagai field
+    // biasa. Dengan begitu ia memakai perender, editor, dan kotak alasan yang
+    // sama persis — tidak ada layar kedua yang harus dijaga tetap seiring.
+    draftRows.forEach((d) => {
+      const ref: FieldRef = {
+        key: d.key,
+        group: NEW_ROW_GROUP[d.kind],
+        // Scope-nya mengikuti tim pemilik datanya: kontak diperiksa
+        // Procurement (identity), rekening diperiksa Treasury (bank).
+        scope: d.kind === "bank" ? "bank" : "identity",
+        label: NEW_ROW_LABEL[d.kind],
+        value: "",
+        empty: true,
+      };
+      const target = g.find((x) => x.name === ref.group);
+      if (target) target.fields.push(ref);
+      else g.push({ name: ref.group, fields: [ref] });
+    });
     return g;
-  }, [data]);
+  }, [data, draftRows]);
+
+  /**
+   * Menambahkan satu data baru, sekaligus mencentangnya.
+   *
+   * Langsung tercentang karena tidak ada gunanya menambah baris lalu meminta
+   * supplier mencentangnya sendiri — ia baru saja menyatakan niatnya lewat
+   * tombol Tambah.
+   */
+  const addDraftRow = (kind: NewRowKind) => {
+    // Nomornya diturunkan dari yang sudah ada, bukan dari jam.
+    //
+    // Selain karena React melarang nilai tak murni saat render, nomor urut
+    // membuat key bisa dibaca manusia — "contact.baru2" jauh lebih berguna di
+    // pesan kesalahan dan riwayat daripada cap waktu base-36.
+    const nomor =
+      draftRows.reduce((maks, d) => {
+        const n = Number(d.key.split(".")[1]?.slice(NEW_ROW_MARKER.length));
+        return Number.isFinite(n) && n > maks ? n : maks;
+      }, 0) + 1;
+
+    const key = `${kind}.${NEW_ROW_MARKER}${nomor}`;
+    setDraftRows((s) => [...s, { key, kind }]);
+    setPicked((s) => [...s, key]);
+  };
+
+  /** Jenis data yang bisa ditambahkan pada sebuah kelompok, bila ada. */
+  const addableKind = (group: string): NewRowKind | undefined =>
+    group === NEW_ROW_GROUP.contact ? "contact" : group === NEW_ROW_GROUP.bank ? "bank" : undefined;
+
+  /** Membuang data baru beserta seluruh isian dan alasannya. */
+  const removeDraftRow = (key: string) => {
+    setDraftRows((s) => s.filter((d) => d.key !== key));
+    setPicked((s) => s.filter((k) => k !== key));
+    setProposals((s) => {
+      const next = { ...s };
+      Object.keys(next).forEach((k) => {
+        if (k.startsWith(key + ".")) delete next[k];
+      });
+      return next;
+    });
+    setReasons((s) => {
+      const next = { ...s };
+      delete next[key];
+      return next;
+    });
+  };
 
   const blockOf = useCallback(
     (key: string) => data?.blocks?.find((b) => b.fields.includes(key)),
     [data]
   );
 
-  const setEdit = (fixKey: string, value: string) => setEdits((s) => ({ ...s, [fixKey]: value }));
+  const setEdit = (fixKey: string, value: string) =>
+    setEdits((s) => (canWrite(fixKey) ? { ...s, [fixKey]: value } : s));
 
   // "Sudah sesuai" = kirim nilai yang sekarang apa adanya. Server menghitungnya
   // sebagai peninjauan, bukan sebagai perubahan.
@@ -184,7 +313,7 @@ export default function VendorRegistrationDetailPage() {
       const res = await vendorJson<{ message?: string }>(`/api/vendor/registrations/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fields: edits }),
+        body: JSON.stringify({ fields: withPairedBankCode(edits) }),
       });
       setNotice(res.message ?? t("Perubahan tersimpan dan masih bisa Anda ubah lagi."));
       load();
@@ -205,7 +334,7 @@ export default function VendorRegistrationDetailPage() {
         await vendorJson(`/api/vendor/registrations/${id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: edits }),
+          body: JSON.stringify({ fields: withPairedBankCode(edits) }),
         });
       }
       const result = await vendorJson<{ message?: string }>(
@@ -282,7 +411,7 @@ export default function VendorRegistrationDetailPage() {
       : []
   );
   const requiredDocs = (data.blocks ?? [])
-    .filter((b) => b.required_doc && b.fields.some((f) => picked.includes(f)))
+    .filter((b) => b.required_doc && picked.some((k) => blockOwns(b, k)))
     .map((b) => b.required_doc as string);
 
   // Field alamat diedit lewat satu pemilih bertingkat. Pemimpinnya adalah field
@@ -292,7 +421,26 @@ export default function VendorRegistrationDetailPage() {
   // Berlaku untuk kedua mode: perbaikan (field terbuka) maupun pengajuan
   // (baris tercentang). Tanpa ini, provinsi dan kota jatuh ke kotak teks polos
   // saat mengajukan perubahan — persis kekeliruan yang mau dihindari.
+  /**
+   * Boleh ditulis atau tidak — satu jawaban untuk seluruh halaman.
+   *
+   * Ini menutup lubang yang membuat "tolak satu kolom" berujung menolak
+   * penyimpanan: editor alamat bertingkat menulis provinsi, kota, kecamatan,
+   * dan kelurahan sekaligus, sehingga kiriman memuat tiga kolom yang tidak
+   * pernah dibuka dan server menolaknya. Sekarang setiap penulisan disaring
+   * lebih dulu, apa pun editor yang memanggilnya.
+   *
+   * Pencocokannya memakai key review (contact.7), bukan key perbaikan
+   * (contact.7.phone) — persis seperti CanEditField di server.
+   */
+  const canWrite = (fixKey: string) => {
+    const review = reviewKeyOfFix(fixKey) || fixKey;
+    if (selecting) return picked.includes(review);
+    return Boolean(unlocked[review]);
+  };
+
   const addressActive = (k: string) => Boolean(unlocked[k]) || (selecting && picked.includes(k));
+
   const addressLead = ADDRESS_KEYS.find(
     (k) => addressActive(k) && data.fields.some((f) => f.key === k)
   );
@@ -304,17 +452,39 @@ export default function VendorRegistrationDetailPage() {
     const block = blockOf(key);
 
     // Satu blok menarik dua hal: kolom-kolom yang saling bergantung, DAN
-    // dokumen pendukungnya. Mengubah nama pada NPWP tanpa mengganti kartunya
-    // menghasilkan data yang tidak bisa dibuktikan — yang tercatat nama baru,
-    // yang terlampir kartu lama.
-    const family = block
-      ? [
-          ...block.fields.filter((f) => data.fields.some((x) => x.key === f)),
-          ...data.fields
-            .filter((f) => f.key.startsWith("document.") && f.label === block.required_doc)
-            .map((f) => f.key),
-        ]
-      : [key];
+    // dokumen pendukungnya — supaya berkasnya mudah ikut diganti bila memang
+    // berubah. Ikut tercentang bukan berarti wajib diunggah.
+    //
+    // Dokumen yang PUNYA pemilik hanya ikut bila pemiliknya memang data ini.
+    // Tanpa syarat itu, mengubah rekening #1 akan menyeret buku rekening #2
+    // dan #3 — ketiganya berjenis sama dan namanya cuma dibedakan keterangan
+    // rekeningnya.
+    const supporting = (f: FieldRef) => {
+      if (!f.key.startsWith("document.") || !block?.required_doc) return false;
+      if (!f.label.startsWith(block.required_doc)) return false;
+      return f.owner_key ? f.owner_key === key : true;
+    };
+
+    // Data yang diklik SELALU ikut, dan disebut lebih dulu.
+    //
+    // Sebelumnya keluarga disusun hanya dari anggota blok, jadi blok yang tidak
+    // punya daftar field — rekening, yang mengklaim key lewat awalan "bank." —
+    // menghasilkan keluarga tanpa data yang barusan diklik. Mencentang sebuah
+    // rekening malah hanya memilih buku rekeningnya.
+    const family = Array.from(
+      new Set([
+        key,
+        ...(block?.fields ?? []).filter((f) => data.fields.some((x) => x.key === f)),
+        ...data.fields.filter(supporting).map((f) => f.key),
+      ])
+    );
+
+    // Slot dokumen membawa jenisnya sebagai nilai usulan: itulah satu-satunya
+    // penentu baris apa yang dibuat server nanti.
+    if (isNewDocKey(key)) {
+      const jenis = data.fields.find((f) => f.key === key)?.label ?? "";
+      setProposals((s) => (picked.includes(key) ? s : { ...s, [key]: jenis }));
+    }
 
     setPicked((s) => {
       const on = s.includes(key);
@@ -332,7 +502,7 @@ export default function VendorRegistrationDetailPage() {
   };
 
   const setProposal = (fixKey: string, value: string) =>
-    setProposals((s) => ({ ...s, [fixKey]: value }));
+    setProposals((s) => (canWrite(fixKey) ? { ...s, [fixKey]: value } : s));
 
   const setFile = (key: string, file: File | null) =>
     setFiles((s) => {
@@ -349,6 +519,17 @@ export default function VendorRegistrationDetailPage() {
     new Set(pendingChanges.map((p) => groupKeyOf(p.key, data.blocks ?? [])))
   );
   const missingReasons = activeGroups.filter((g) => !(reasons[g] ?? "").trim());
+
+  // Data baru yang kolom wajibnya belum lengkap.
+  //
+  // Diperiksa di sini, bukan dibiarkan ditolak server: supplier yang menekan
+  // Ajukan lalu menerima pesan "Nomor Handphone 1 wajib diisi" harus mencari
+  // sendiri baris mana yang dimaksud, di antara beberapa data baru sekaligus.
+  const incompleteDrafts = draftRows.filter((d) => !newRowComplete(d.key, proposals));
+
+  // Slot dokumen yang dicentang tetapi berkasnya belum dilampirkan. Tanpa
+  // berkas, dokumen baru tidak ada isinya sama sekali.
+  const docsWithoutFile = picked.filter((k) => isNewDocKey(k) && !files[k]);
 
   const setReason = (group: string, value: string) =>
     setReasons((s) => ({ ...s, [group]: value }));
@@ -400,7 +581,7 @@ export default function VendorRegistrationDetailPage() {
 
           <p className="mt-4 border-t border-jne-border/60 pt-3 text-sm leading-relaxed text-zinc-600">
             {selecting &&
-              t("Centang data yang ingin diubah, isi nilai barunya langsung di baris itu, lalu tulis alasannya.")}
+              t("Mode ajukan perubahan. Data yang bisa diubah punya kotak centang di sebelah kirinya; ikuti tiga langkah di bilah bawah.")}
             {!selecting && data.open_request?.status === "pending" &&
               tf("Permintaan perubahan Anda sedang menunggu keputusan tim {team}. Anda akan menerima email begitu ada hasilnya.", { team: data.request_owner })}
             {!selecting && status === "approved" && openCount === 0 && !data.open_request &&
@@ -477,13 +658,34 @@ export default function VendorRegistrationDetailPage() {
                   ruleFor={ruleFor}
                   onEdit={setEdit}
                   onProposal={setProposal}
+                  canWrite={canWrite}
                   onFile={setFile}
                   onConfirm={confirmField}
                   onTogglePick={togglePick}
+                  onRemoveDraft={removeDraftRow}
                   onDocumentReplaced={load}
                 />
               ))}
             </ul>
+
+            {/* Tombol tambah hanya muncul saat mengajukan perubahan, di kaki
+                kelompok yang memang bisa bertambah. Kontak dan rekening boleh;
+                objek pajak tidak, karena ia mewajibkan surat per objek dan
+                terikat kategori pajak vendor. */}
+            {selecting && addableKind(g.name) && (
+              <div className="border-t border-jne-border/50 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => addDraftRow(addableKind(g.name) as NewRowKind)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-jne-navy/20 py-2.5 text-sm font-semibold text-jne-navy transition-all duration-200 hover:border-jne-navy/40 hover:bg-jne-navy/5"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                  </svg>
+                  {t(addableKind(g.name) === "bank" ? "Tambah Rekening" : "Tambah Kontak")}
+                </button>
+              </div>
+            )}
           </section>
         ))}
       </main>
@@ -492,40 +694,62 @@ export default function VendorRegistrationDetailPage() {
       {selecting ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-jne-border bg-white/95 p-4 shadow-lg backdrop-blur">
           <div className="mx-auto max-w-4xl">
-            <p className="mb-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-900">
-              {t("Centang data yang ingin diubah, lalu")}{" "}
-              <strong>{t("isi langsung nilai barunya")}</strong>{" "}
-              {t("di baris itu. Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap dipakai selama menunggu.")}
-              {requiredDocs.length > 0 && (
-                <>
-                  {" "}
-                  {tf("Baris {docs} ikut tercentang di atas — berkas terbarunya wajib dilampirkan karena perubahan ini harus bisa dibuktikan.", { docs: requiredDocs.join(", ") })}
-                </>
-              )}
-            </p>
+            {/* Tiga langkah, bukan satu paragraf.
+                Sebelumnya seluruh cara kerja pengajuan dijejalkan ke satu blok
+                teks, dan keadaannya diringkas jadi satu kalimat prosa. Yang
+                dicari orang di bilah ini bukan penjelasan melainkan jawaban
+                atas "apa lagi yang kurang" — jadi itu yang ditampilkan, dengan
+                langkah yang belum selesai disorot. */}
+            <ol className="mb-2.5 flex flex-wrap items-stretch gap-1.5">
+              <StepChip
+                n={1}
+                label={t("Pilih data")}
+                value={tf("{n} dipilih", { n: picked.length })}
+                done={picked.length > 0}
+                active={picked.length === 0}
+                hint={t("Centang kotak di kiri data yang ingin diubah.")}
+              />
+              <StepChip
+                n={2}
+                label={t("Isi nilai baru")}
+                value={
+                  incompleteDrafts.length > 0
+                    ? tf("{n} data baru belum lengkap", { n: incompleteDrafts.length })
+                    : tf("{n} berubah", { n: pendingChanges.length })
+                }
+                done={pendingChanges.length > 0 && incompleteDrafts.length === 0}
+                active={picked.length > 0 && (pendingChanges.length === 0 || incompleteDrafts.length > 0)}
+                hint={t("Kolom isiannya muncul di baris yang dicentang.")}
+              />
+              <StepChip
+                n={3}
+                label={t("Tulis alasan")}
+                value={tf("{done}/{total} paket", {
+                  done: activeGroups.length - missingReasons.length,
+                  total: activeGroups.length,
+                })}
+                done={activeGroups.length > 0 && missingReasons.length === 0}
+                active={pendingChanges.length > 0 && missingReasons.length > 0}
+                hint={t("Satu alasan per paket, di baris pertama paketnya.")}
+              />
+            </ol>
+
+            {requiredDocs.length > 0 && (
+              <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                {tf("Perubahan ini menyentuh {docs}. Bila berkasnya ikut berubah, unggah yang terbaru di baris dokumennya — bila tidak berubah, biarkan saja.", { docs: requiredDocs.join(", ") })}
+              </p>
+            )}
+
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-600">
-                {pendingChanges.length === 0 ? (
-                  <>{t("Belum ada isi yang berbeda dari data sekarang.")}</>
-                ) : missingReasons.length > 0 ? (
-                  <>
-                    <strong className="text-jne-red">
-                      {tf("{n} alasan belum diisi.", { n: missingReasons.length })}
-                    </strong>{" "}
-                    {t("Setiap paket dijelaskan sendiri-sendiri — kotak alasannya ada di baris pertama tiap paket di atas.")}
-                  </>
-                ) : (
-                  <>
-                    <strong>{pendingChanges.length} perubahan</strong> dalam {activeGroups.length}{" "}
-                    paket, semuanya sudah ada alasannya.
-                  </>
-                )}
+                {t("Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap dipakai selama menunggu.")}
               </p>
               <div className="flex shrink-0 gap-2">
                 <button
                   onClick={() => {
                     setSelecting(false);
                     setPicked([]);
+                    setDraftRows([]);
                     setProposals({});
                     setFiles({});
                     setReasons({});
@@ -536,17 +760,33 @@ export default function VendorRegistrationDetailPage() {
                 </button>
                 <button
                   onClick={() => setConfirmRequest(true)}
-                  disabled={pendingChanges.length === 0 || missingReasons.length > 0 || requesting}
+                  disabled={
+                    pendingChanges.length === 0 ||
+                    missingReasons.length > 0 ||
+                    incompleteDrafts.length > 0 ||
+                    docsWithoutFile.length > 0 ||
+                    requesting
+                  }
                   title={
-                    pendingChanges.length === 0
-                      ? t("Belum ada isi yang berbeda dari data sekarang")
-                      : missingReasons.length > 0
-                        ? t("Masih ada paket yang belum diberi alasan")
-                        : ""
+                    docsWithoutFile.length > 0
+                      ? t("Ada dokumen baru yang berkasnya belum dilampirkan")
+                      : incompleteDrafts.length > 0
+                      ? t("Masih ada data baru yang kolom wajibnya belum lengkap")
+                      : picked.length === 0
+                      ? t("Centang dulu data yang ingin diubah")
+                      : pendingChanges.length === 0
+                        ? t("Belum ada isi yang berbeda dari data sekarang")
+                        : missingReasons.length > 0
+                          ? t("Masih ada paket yang belum diberi alasan")
+                          : ""
                   }
                   className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
                 >
-                  {requesting ? t("Mengirim…") : tf("Ajukan {n} Perubahan", { n: pendingChanges.length })}
+                  {requesting
+                    ? t("Mengirim…")
+                    : pendingChanges.length === 0
+                      ? t("Ajukan Perubahan")
+                      : tf("Ajukan {n} Perubahan", { n: pendingChanges.length })}
                 </button>
               </div>
             </div>
@@ -648,6 +888,55 @@ function CenterMessage({ text, showBack }: { text: string; showBack?: boolean })
 
 // ================= Satu baris data =================
 
+/**
+ * Satu langkah pada bilah pengajuan perubahan.
+ *
+ * Tiga keadaan, tiga tampilan: selesai (hijau, bercentang), sedang dikerjakan
+ * (merah, dengan petunjuk apa yang harus dilakukan), dan belum giliran (abu).
+ * Petunjuknya hanya muncul pada langkah yang sedang aktif — kalau ketiganya
+ * menjelaskan diri sekaligus, kembalilah ia menjadi paragraf yang tadi
+ * digantikan.
+ */
+function StepChip({
+  n,
+  label,
+  value,
+  done,
+  active,
+  hint,
+}: {
+  n: number;
+  label: string;
+  value: string;
+  done: boolean;
+  active: boolean;
+  hint: string;
+}) {
+  const tone = done
+    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+    : active
+      ? "border-jne-red/30 bg-red-50 text-jne-navy"
+      : "border-jne-border bg-white text-zinc-400";
+
+  return (
+    <li className={`flex min-w-0 flex-1 basis-40 items-start gap-2 rounded-lg border px-2.5 py-1.5 ${tone}`}>
+      <span
+        className={`mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+          done ? "bg-emerald-600 text-white" : active ? "bg-jne-red text-white" : "bg-zinc-200 text-zinc-500"
+        }`}
+        aria-hidden
+      >
+        {done ? "✓" : n}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[11px] font-bold leading-tight">{label}</span>
+        <span className="block text-[11px] leading-tight opacity-80">{value}</span>
+        {active && <span className="mt-0.5 block text-[10px] leading-snug opacity-70">{hint}</span>}
+      </span>
+    </li>
+  );
+}
+
 function FieldRow({
   vendor,
   field,
@@ -673,9 +962,11 @@ function FieldRow({
   ruleFor,
   onEdit,
   onProposal,
+  canWrite,
   onFile,
   onConfirm,
   onTogglePick,
+  onRemoveDraft,
   onDocumentReplaced,
 }: {
   vendor: Vendor;
@@ -709,17 +1000,31 @@ function FieldRow({
   ruleFor: (fixKey: string) => FieldRule | undefined;
   onEdit: (fixKey: string, value: string) => void;
   onProposal: (fixKey: string, value: string) => void;
+  /** Tingkat wilayah mana yang boleh diubah — lihat canWrite di halaman. */
+  canWrite: (fixKey: string) => boolean;
   onFile: (key: string, file: File | null) => void;
   onConfirm: (reviewKey: string) => void;
   onTogglePick: (reviewKey: string) => void;
+  /** Membuang data baru yang sedang disusun; tidak berlaku untuk data lama. */
+  onRemoveDraft: (key: string) => void;
   onDocumentReplaced: () => void;
 }) {
   const { t, tf } = useI18n();
   const rejected = review?.status === "rejected";
   const approved = review?.status === "approved";
   const isDocument = field.key.startsWith("document.");
-  const isContact = field.key.startsWith("contact.");
-  const selectable = selecting && !field.system;
+  // Dua bentuk data baru, dengan perilaku berbeda:
+  //
+  //   slot dokumen — selalu tampil sebagai tawaran, dicentang seperti data
+  //                  lain, dan hilang sendiri kalau tidak dipilih
+  //   data baru    — dibuat lewat tombol Tambah, jadi sudah pasti diinginkan;
+  //                  ia tidak butuh centang, tetapi butuh tombol batal
+  const isNewDoc = isNewDocKey(field.key);
+  const isDraft = isNewRowKey(field.key) && !isNewDoc;
+  // Kolom-kolom yang membentuk baris ini: kontak punya enam, rekening lima,
+  // sisanya nol (satu nilai tunggal). Lihat columnsOf di fieldKeys.
+  const columns = columnsOf(field.key);
+  const selectable = selecting && !field.system && !isDraft;
 
   const isAddressLead = addressRole === "lead";
   const isAddressFollower = addressRole === "follower";
@@ -728,10 +1033,19 @@ function FieldRow({
   // perbaikan menulis ke `edits` (langsung tersimpan), pengajuan ke `proposals`
   // (baru diterapkan bila Procurement menyetujui).
   const proposing = selecting && picked;
-  const editing = Boolean(reason) || proposing;
+  // Data baru selalu terbuka: ia ada justru untuk diisi.
+  const editing = Boolean(reason) || proposing || isDraft;
   const store = proposing ? proposals : edits;
   const write = proposing ? onProposal : onEdit;
   const valueOf = (fk: string) => store[fk] ?? currentValue(vendor, fk);
+
+  /** true = ada isian baris ini yang benar-benar berbeda dari isi sekarang. */
+  const changedHere =
+    Boolean(files[field.key]) ||
+    fixKeysOf(field.key).some((fk) => {
+      const next = (store[fk] ?? "").trim();
+      return next !== "" && next !== currentValue(vendor, fk);
+    });
 
   return (
     <li
@@ -780,10 +1094,58 @@ function FieldRow({
                 {t("Ikut terbuka")}
               </span>
             )}
+            {/* Kolom opsional yang masih kosong. Ditandai supaya supplier tahu
+                ia BOLEH dilengkapi, bukan sekadar baris yang tidak terisi. */}
+            {field.empty && !picked && !isDraft && (
+              <span className="rounded-full bg-jne-bg px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">
+                {t(isNewDoc ? "Belum diunggah — opsional" : "Bisa ditambahkan")}
+              </span>
+            )}
+            {isDraft && (
+              <>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                  {t("Data baru")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onRemoveDraft(field.key)}
+                  title={t("Batalkan penambahan ini")}
+                  className="ml-auto rounded-full p-1 text-zinc-400 transition hover:bg-red-50 hover:text-jne-red"
+                >
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </>
+            )}
+            {/* Baris yang dicentang menyatakan sendiri sudah diisi atau belum.
+                Tanpa ini, satu-satunya cara mengetahuinya adalah menghitung
+                sendiri berapa baris yang sudah diketik. */}
+            {proposing && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  changedHere ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
+                }`}
+              >
+                {changedHere ? t("Isi baru terisi") : t("Menunggu diisi")}
+              </span>
+            )}
           </div>
 
-          <FieldValue field={field} />
-          <FieldWarning field={field} />
+          {isNewDoc ? (
+            <p className="mt-0.5 text-sm italic text-zinc-400">
+              {t("Dokumen ini tidak wajib dan belum pernah diunggah. Centang bila ingin melampirkannya sekarang.")}
+            </p>
+          ) : isDraft ? (
+            <p className="mt-0.5 text-sm italic text-zinc-400">
+              {t("Isi kolom di bawah. Data ini baru berlaku setelah Procurement menyetujui.")}
+            </p>
+          ) : (
+            <>
+              <FieldValue field={field} />
+              <FieldWarning field={field} />
+            </>
+          )}
 
           {field.system && field.system_note && (
             <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">{field.system_note}</p>
@@ -812,9 +1174,14 @@ function FieldRow({
               {tf("Ikut terbuka bersama {block} karena isinya saling terkait — harus diperiksa bersama supaya datanya tidak bertentangan.", { block: t(block.label) })}
             </p>
           )}
-          {block?.required_doc && reason && (
+          {/* Hanya saat MENGAJUKAN perubahan, dan sebagai anjuran.
+              Pada perbaikan setelah penolakan, verifikator sudah memegang
+              berkasnya dan menolak hal lain — menyuruh mengunggah ulang berkas
+              yang sama tidak menambah bukti apa pun. */}
+          {block?.required_doc && proposing && (
             <p className="mt-1.5 text-[11px] leading-relaxed text-amber-900">
-              <strong>{tf("Wajib unggah ulang {doc}.", { doc: t(block.required_doc) })}</strong> {t(block.doc_hint ?? "")}
+              <strong>{tf("Bila {doc} ikut berubah, unggah yang terbaru di bawah.", { doc: t(block.required_doc) })}</strong>{" "}
+              {t(block.doc_hint ?? "")}
             </p>
           )}
 
@@ -842,16 +1209,17 @@ function FieldRow({
                 <AddressEditor
                   values={Object.fromEntries(ADDRESS_KEYS.map((k) => [k, valueOf(k)]))}
                   onChange={write}
+                  editable={canWrite}
                 />
-              ) : isContact ? (
+              ) : columns.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {CONTACT_COLUMNS.map(({ col, label }) => {
-                    const fk = `${field.key}.${String(col)}`;
+                  {columns.map(({ col, label }) => {
+                    const fk = `${field.key}.${col}`;
                     const rule = ruleFor(fk);
                     const err = fk in store ? validateValue(rule, valueOf(fk), { t, tf }) : null;
                     return (
-                      <label key={String(col)} className="block">
-                        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{label}</span>
+                      <label key={col} className="block">
+                        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t(label)}</span>
                         <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
                         {err && <p className="mt-1 text-[11px] font-medium text-jne-red">{err}</p>}
                       </label>
@@ -870,21 +1238,38 @@ function FieldRow({
 
               {/* Alasan dan mitigasi paket, hanya di baris pertamanya. */}
               {proposing && isGroupLead && (
-                <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50/60 p-3">
+                <div
+                  className={`mt-3 rounded-lg border p-3 ${
+                    groupReason.trim() ? "border-emerald-200 bg-emerald-50/50" : "border-jne-red/30 bg-red-50/50"
+                  }`}
+                >
+                  {/* Judul paketnya disebut lebih dulu, baru isinya.
+                      "Paket" adalah istilah yang cuma ada di kepala sistem —
+                      supplier perlu tahu ia sedang menjelaskan APA, bukan
+                      sekadar diminta mengisi satu kotak lagi. */}
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full bg-jne-navy px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                      {t("Paket")}
+                    </span>
+                    <span className="text-[11px] font-bold text-jne-navy">{t(groupName)}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        groupReason.trim() ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-jne-red"
+                      }`}
+                    >
+                      {groupReason.trim() ? t("Alasan terisi") : t("Alasan wajib")}
+                    </span>
+                  </div>
+
                   {groupSize > 1 && (
-                    <p className="mb-2 text-[11px] leading-relaxed text-sky-900">
-                      {tf("Paket {name} membuka {n} data.", { name: t(groupName), n: groupSize })}{" "}
-                      <strong>
-                        {groupChanged === 0
-                          ? t("Belum ada yang berubah")
-                          : tf("{n} di antaranya berubah", { n: groupChanged })}
-                      </strong>{" "}
-                      {t("— yang isinya Anda biarkan sama tidak ikut diajukan. Pindah alamat di kecamatan yang sama? Cukup ubah Alamat Lengkap; Provinsi dan Kota tidak perlu disentuh.")}
+                    <p className="mb-2 text-[11px] leading-relaxed text-zinc-600">
+                      {tf("{changed} dari {size} data di paket ini berubah.", { changed: groupChanged, size: groupSize })}{" "}
+                      {t("Yang isinya Anda biarkan sama tidak ikut diajukan.")}
                     </p>
                   )}
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-sky-900">
-                      {tf("Alasan perubahan {name}", { name: t(groupName) })} <span className="text-jne-red">*</span>
+                    <span className="mb-1 block text-[11px] font-semibold text-jne-navy">
+                      {t("Kenapa data ini perlu diubah?")} <span className="text-jne-red">*</span>
                     </span>
                     <input
                       className={fixInputCls}

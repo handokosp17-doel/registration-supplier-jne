@@ -1,11 +1,16 @@
 package export
 
-// Ekspor seluruh registrasi ke Excel, 4 sheet:
+// Ekspor seluruh registrasi ke Excel, 5 sheet:
 //
-//	Vendor Master     — satu baris per vendor (+ kontak utama)
+//	Vendor Master     — satu baris per vendor (+ kontak & rekening utama)
 //	Vendor Tax        — satu baris per objek pajak
 //	Contact Person    — satu baris per kontak
+//	Bank Account      — satu baris per rekening
 //	Vendor Documents  — satu baris per dokumen
+//
+// Vendor Master tetap memuat satu rekening — yang utama — supaya kolomnya sama
+// seperti sebelum rekening boleh lebih dari satu dan staging ke ERP yang sudah
+// berjalan tidak perlu diubah. Rekening selebihnya ada di sheet Bank Account.
 
 import (
 	"fmt"
@@ -50,6 +55,7 @@ func Excel(c *gin.Context) {
 	w.writeVendorMaster(vendors)
 	w.writeTaxMapping(vendors)
 	w.writeContacts(vendors)
+	w.writeBankAccounts(vendors)
 	w.writeDocuments(vendors)
 	w.applyStyling()
 
@@ -184,28 +190,29 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) {
 	w.startSheet(sheet, []any{
 		"Registration No", "Vendor ID", "Vendor Name", "Vendor Group",
 		"Record Type", "Business Relationship", "Vendor Tax Category", "Sales Tax Group",
-		"NPWP Name", "NPWP 16 / NITKU", "NPWP Address", "PKP Status",
-		"Address Type", "Address", "Province", "City", "District", "Village", "Postal Code",
+		"NPWP Name", "NPWP 16 / TIN", "NITKU", "NPWP Address", "PKP Status",
+		"Address Type", "Address", "Country", "Province", "City", "District", "Village", "Postal Code",
 		"Contact Name", "Contact Type", "Email", "Phone", "Fax",
 		"Business Unit / Operating Unit",
 		"Payment Method", "Payment Terms", "Pay Group",
 		"Bank Name", "Bank Group", "Bank Description", "Bank Code",
-		"Bank Account Name", "Bank Account Number",
+		"Bank Account Name", "Bank Account Number", "Bank Currency", "Bank Country",
 		"Status", "Submitted At", "Registered At",
 	})
 
 	for i, v := range vendors {
 		name, contactType, phone := primaryContact(v)
+		bank := primaryBank(v)
 		w.writeRow(sheet, i+2, []any{
 			v.RegistrationNo, v.VendorCode, v.VendorName, v.VendorGroup,
 			v.RecordType, v.BusinessRelationship, v.VendorTaxCategory, v.SalesTaxGroup,
-			v.NpwpName, v.NpwpNitku, v.NpwpAddress, v.PkpStatus,
-			v.AddressType, v.Address, v.Province, v.City, v.District, v.Village, v.PostalCode,
+			v.NpwpName, v.Npwp16, v.NpwpNitku, v.NpwpAddress, v.PkpStatus,
+			v.AddressType, v.Address, v.Country, v.Province, v.City, v.District, v.Village, v.PostalCode,
 			name, contactType, v.Email, phone, v.Fax,
 			v.BusinessUnit,
 			v.PaymentMethod, v.PaymentTerms, v.PayGroup,
-			v.BankName, v.BankGroup, v.BankDescription, v.BankCode,
-			v.BankAccountName, v.BankAccountNumber,
+			bank.BankName, bank.BankGroup, v.BankDescription, v.BankCode,
+			bank.AccountName, bank.AccountNo, bank.Currency, bank.Country,
 			v.Status, derefString(v.SubmittedAt), v.CreatedAt,
 		})
 	}
@@ -221,6 +228,23 @@ func primaryContact(v model.Vendor) (name, contactType, phone string) {
 	return v.ContactName, v.ContactType, v.Phone
 }
 
+// primaryBank mengambil rekening utama, dengan cadangan ke kolom salinan di
+// tabel vendors. Pembayaran tunai tidak punya rekening; hasilnya kosong dan
+// kolom banknya memang ikut kosong.
+func primaryBank(v model.Vendor) model.BankAccount {
+	if len(v.BankAccounts) > 0 {
+		return v.BankAccounts[0]
+	}
+	return model.BankAccount{
+		BankGroup:   v.BankGroup,
+		BankName:    v.BankName,
+		AccountName: v.BankAccountName,
+		AccountNo:   v.BankAccountNumber,
+		Currency:    v.BankCurrency,
+		Country:     v.BankCountry,
+	}
+}
+
 // ================= Sheet 2: Vendor Tax =================
 
 func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
@@ -228,7 +252,7 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
 	header := []any{
 		"Registration No", "Vendor Name", "Vendor Tax Category",
 		"Tax Object Category", "PPh Object Type", "Qualification / Condition",
-		"PPh Rate", "PPh Category", "Kode Pajak BOQ",
+		"PPh Rate", "PPh Category", "Kode Pajak BOQ", "Special Provision",
 		"PKS / Penawaran Document", "Nomor Surat", "Document Link",
 	}
 	w.startSheet(sheet, header)
@@ -246,7 +270,8 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
 			w.writeRow(sheet, row, []any{
 				v.RegistrationNo, v.VendorName, m.TaxCategory,
 				m.ObjectCategory, m.ObjectType, m.Qualification,
-				review.FormatRate(m.Rate, m.RateNote), m.PphCategory, m.KodeBoq,
+				review.FormatRate(m.EffectiveRate(), m.RateNote), m.PphCategory, m.KodeBoq,
+				m.ProvisionLabel,
 				docName, docNumber, docLink,
 			})
 			w.linkCell(sheet, row, len(header), docLink)
@@ -288,13 +313,67 @@ func (w *workbook) writeContacts(vendors []model.Vendor) {
 	}
 }
 
-// ================= Sheet 4: Vendor Documents =================
+// ================= Sheet 4: Bank Account =================
+
+// Satu baris per rekening, lengkap dengan tautan buku rekeningnya.
+//
+// Buku rekening ikut di sini, bukan hanya di sheet Vendor Documents: yang
+// diperiksa Treasury adalah pasangan rekening–buktinya, dan memisahkan
+// keduanya ke dua sheet membuat pemeriksaan itu jadi pekerjaan mencocokkan.
+func (w *workbook) writeBankAccounts(vendors []model.Vendor) {
+	const sheet = "Bank Account"
+	header := []any{
+		"Registration No", "Vendor Name", "No", "Primary",
+		"Bank Group", "Bank Name", "Bank Account Name", "Bank Account Number",
+		"Bank Currency", "Bank Country",
+		"Passbook Document", "Uploaded At", "Document Link",
+	}
+	w.startSheet(sheet, header)
+
+	row := 2
+	for _, v := range vendors {
+		byAccount := documentsByBankAccount(v)
+		for i, acc := range v.BankAccounts {
+			primary := ""
+			if i == 0 {
+				primary = "Yes"
+			}
+			docName, uploadedAt, docLink := "", "", ""
+			if d, ok := byAccount[acc.ID]; ok {
+				docName = d.FileName
+				uploadedAt = d.UploadedAt
+				docLink = w.fileURL(d.StoredName)
+			}
+			w.writeRow(sheet, row, []any{
+				v.RegistrationNo, v.VendorName, i + 1, primary,
+				acc.BankGroup, acc.BankName, acc.AccountName, acc.AccountNo,
+				acc.Currency, acc.Country,
+				docName, uploadedAt, docLink,
+			})
+			w.linkCell(sheet, row, len(header), docLink)
+			row++
+		}
+	}
+}
+
+// documentsByBankAccount mengindeks buku rekening menurut rekeningnya.
+func documentsByBankAccount(v model.Vendor) map[int]model.VendorDocument {
+	out := map[int]model.VendorDocument{}
+	for _, d := range v.Documents {
+		if d.BankAccountID != nil {
+			out[*d.BankAccountID] = d
+		}
+	}
+	return out
+}
+
+// ================= Sheet 5: Vendor Documents =================
 
 func (w *workbook) writeDocuments(vendors []model.Vendor) {
 	const sheet = "Vendor Documents"
 	header := []any{
 		"Registration No", "Vendor Name", "Document Type", "Document Number", "File Name",
-		"Kode Pajak BOQ", "Valid From / Issued", "Valid To", "Uploaded At", "File Link",
+		"Kode Pajak BOQ", "Bank Account", "Valid From / Issued", "Valid To", "Uploaded At", "File Link",
 	}
 	w.startSheet(sheet, header)
 
@@ -304,7 +383,7 @@ func (w *workbook) writeDocuments(vendors []model.Vendor) {
 			link := w.fileURL(d.StoredName)
 			w.writeRow(sheet, row, []any{
 				v.RegistrationNo, v.VendorName, d.DocType, d.DocNumber, d.FileName,
-				d.KodeBoq, derefString(d.ValidFrom), derefString(d.ValidTo), d.UploadedAt, link,
+				d.KodeBoq, d.BankLabel, derefString(d.ValidFrom), derefString(d.ValidTo), d.UploadedAt, link,
 			})
 			w.linkCell(sheet, row, len(header), link)
 			row++

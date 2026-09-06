@@ -5,6 +5,7 @@
 // sessionStorage, terpisah dari sesi supplier.
 
 import { claimBrowser, clearSession, readSession, writeSession } from "./session";
+import { apiUrl } from "./apiBase";
 
 export const ADMIN_TOKEN_KEY = "jne_admin_token";
 
@@ -32,7 +33,7 @@ export async function adminFetch(input: string, init: RequestInit = {}): Promise
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const res = await fetch(input, { ...init, headers });
+  const res = await fetch(apiUrl(input), { ...init, headers });
   if (res.status === 401) {
     clearAdminSession();
     throw new Error("SESSION_EXPIRED");

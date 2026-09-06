@@ -18,7 +18,15 @@ package vendor
 //	rejected  — ditolak reviewer, wajib diperbaiki
 //	requested — diminta sendiri oleh supplier dan disetujui Procurement
 //	block     — ikut terbuka karena satu blok dengan field di atas
-//	            (lihat workflow.Blocks)
+//
+// "block" tidak diproduksi lagi; ia hanya dibaca dari baris lama. Blok berlaku
+// saat supplier MENGAJUKAN perubahan atas data yang sudah disetujui — di sana
+// tidak ada verifikator yang sedang memeriksa, jadi konsistensi antar kolom
+// harus dijaga sendiri oleh supplier. Pada perbaikan setelah penolakan
+// keadaannya kebalikannya: verifikator baru saja membaca seluruh data dan
+// menunjuk persis mana yang salah. Melebarkannya ke satu blok penuh membuat
+// supplier meninjau ulang lima kolom yang sudah dinyatakan benar, hanya karena
+// satu tetangganya salah ketik.
 
 import (
 	"database/sql"
@@ -41,18 +49,12 @@ type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// Unlock membuka sejumlah field, lengkap dengan anggota bloknya.
+// Unlock membuka sejumlah field untuk diperbaiki supplier.
 //
-// Mengembalikan seluruh key yang akhirnya terbuka, termasuk yang ikut karena
-// blok — pemanggil memakainya untuk menjelaskan ke pengguna apa saja yang
-// tersentuh.
+// Yang dibuka persis yang diminta — tidak lebih. Mengembalikan daftarnya
+// setelah disaring, karena field yang tidak tampil pada registrasi ini dibuang.
 func Unlock(db execer, vendorID int, keys []string, reason string, requestID *int) ([]string, error) {
-	all, added := workflow.ExpandBlocks(keys)
-
-	fromBlock := make(map[string]bool, len(added))
-	for _, k := range added {
-		fromBlock[k] = true
-	}
+	all := append([]string(nil), keys...)
 
 	// Hanya field yang benar-benar tampil di registrasi ini yang dibuka.
 	//
@@ -76,10 +78,6 @@ func Unlock(db execer, vendorID int, keys []string, reason string, requestID *in
 	}
 
 	for _, key := range all {
-		r := reason
-		if fromBlock[key] {
-			r = UnlockBlock
-		}
 		// Field yang sudah terbuka tidak diturunkan derajatnya menjadi "block":
 		// alasan asli lebih informatif untuk supplier.
 		if _, err := db.Exec(`
@@ -89,7 +87,7 @@ func Unlock(db execer, vendorID int, keys []string, reason string, requestID *in
 			SET reason = CASE WHEN vendor_edit_unlocks.reason = $5
 			                  THEN EXCLUDED.reason ELSE vendor_edit_unlocks.reason END,
 			    request_id = COALESCE(EXCLUDED.request_id, vendor_edit_unlocks.request_id)`,
-			vendorID, key, r, requestID, UnlockBlock); err != nil {
+			vendorID, key, reason, requestID, UnlockBlock); err != nil {
 			return nil, err
 		}
 	}
@@ -108,7 +106,7 @@ func visibleFieldKeys(vendorID int) (map[string]bool, error) {
 		return nil, nil
 	}
 	out := map[string]bool{}
-	for _, f := range listFields(v) {
+	for _, f := range listSupplierFields(v) {
 		out[f.Key] = true
 	}
 	return out, nil

@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getAdminToken, saveAdminToken } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
+import { apiUrl } from "@/lib/apiBase";
 
 export default function AdminLoginPage() {
   return (
@@ -36,7 +37,7 @@ function LoginForm() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch(apiUrl("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),

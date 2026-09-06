@@ -9,6 +9,7 @@
 import Image from "next/image";
 import PublicNavbar from "@/components/PublicNavbar";
 import { useI18n } from "@/lib/i18n";
+import { apiUrl } from "@/lib/apiBase";
 
 export default function AuthShell({
   title,
@@ -129,7 +130,7 @@ export function GoogleButton({ enabled }: { enabled: boolean }) {
         <span className="h-px flex-1 bg-jne-border" />
       </div>
       <a
-        href="/api/auth/google/start"
+        href={apiUrl("/api/auth/google/start")}
         className="flex w-full items-center justify-center gap-3 rounded-lg border border-jne-border bg-white px-5 py-3 text-sm font-semibold text-zinc-700 shadow-sm transition-all duration-200 hover:bg-jne-bg hover:shadow"
       >
         <svg className="h-5 w-5" viewBox="0 0 48 48" aria-hidden>

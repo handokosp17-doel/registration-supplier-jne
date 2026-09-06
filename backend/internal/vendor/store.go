@@ -2,8 +2,8 @@ package vendor
 
 // Seluruh query baca untuk registrasi supplier.
 //
-// Data satu registrasi tersebar di empat tabel (vendors, vendor_contacts,
-// vendor_tax_mappings, vendor_documents). Daripada N+1 query per vendor,
+// Data satu registrasi tersebar di lima tabel (vendors, vendor_contacts,
+// vendor_tax_mappings, vendor_bank_accounts, vendor_documents). Daripada N+1 query per vendor,
 // masing-masing tabel dibaca sekali lalu digabungkan di memori.
 
 import (
@@ -18,26 +18,55 @@ import (
 
 const selectVendors = `
 SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_category,
-       v.address_type, v.address, v.province, v.city, v.district, v.village, v.postal_code,
+       v.address_type, v.address, v.country, v.province, v.city, v.district, v.village, v.postal_code,
        v.contact_name, v.contact_type, v.email, v.phone, v.mobile, v.fax, v.primary_contact,
-       v.npwp_name, v.npwp_address, v.npwp_nitku, v.pkp_status,
-       v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency,
+       v.npwp_name, v.npwp_address, v.npwp_16, v.npwp_nitku, v.pkp_status,
+       v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency, v.bank_country,
        v.vendor_code, v.vendor_group, v.business_relationship, v.business_unit, v.sales_tax_group,
        v.payment_terms, v.pay_group, v.bank_group, v.bank_description, v.bank_code,
        v.status, v.review_stage, v.revision, v.owner_user_id, COALESCE(u.email, ''),
        to_char(v.submitted_at, 'YYYY-MM-DD HH24:MI'),
        to_char(v.reviewed_at,  'YYYY-MM-DD HH24:MI'),
-       to_char(v.created_at,   'YYYY-MM-DD HH24:MI')
+       to_char(v.created_at,   'YYYY-MM-DD HH24:MI'),
+       to_char(v.valid_until,     'YYYY-MM-DD'),
+       v.validity_set_by,
+       to_char(v.validity_set_at, 'YYYY-MM-DD HH24:MI')
 FROM vendors v
 LEFT JOIN vendor_users u ON u.id = v.owner_user_id`
 
 const selectMappings = `
 SELECT m.vendor_id, m.id, m.pph_reference_id, r.tax_category, r.object_category,
        r.object_type, r.qualification, r.rate, r.rate_note, r.pph_category, r.required_doc,
-       m.kode_boq, m.is_default
+       m.kode_boq, m.is_default,
+       m.special_provision_id, COALESCE(sp.label, ''), sp.rate,
+       COALESCE(sp.required_doc, ''), COALESCE(sp.requires_validity, FALSE)
 FROM vendor_tax_mappings m
 JOIN pph_reference r ON r.id = m.pph_reference_id
+LEFT JOIN special_provisions sp ON sp.id = m.special_provision_id
 ORDER BY m.vendor_id, m.id`
+
+// SpecialProvisions mengembalikan seluruh ketentuan khusus, urut tampil.
+func SpecialProvisions() ([]model.SpecialProvision, error) {
+	rows, err := database.DB.Query(`
+		SELECT id, code, label, rate, pph_category, required_doc, requires_validity,
+		       applies_to, sort_order
+		FROM special_provisions ORDER BY sort_order, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.SpecialProvision{}
+	for rows.Next() {
+		var p model.SpecialProvision
+		if err := rows.Scan(&p.ID, &p.Code, &p.Label, &p.Rate, &p.PphCategory,
+			&p.RequiredDoc, &p.RequiresValidity, &p.AppliesTo, &p.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
 
 // ContactFullName merakit nama lengkap dari nama depan dan belakang.
 //
@@ -54,13 +83,59 @@ SELECT vendor_id, id, first_name, last_name, name, contact_type, email, phone, p
 FROM vendor_contacts
 ORDER BY vendor_id, sort_order, id`
 
+const selectBankAccounts = `
+SELECT vendor_id, id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
+       bank_currency, bank_country
+FROM vendor_bank_accounts
+ORDER BY vendor_id, sort_order, id`
+
+// BankDisplayName merakit kolom "Nama Bank": 3 huruf singkatan bank, garis
+// bawah, lalu 5 digit terakhir nomor rekening — mis. BCA_54321.
+//
+// Satu-satunya tempat kolom itu dibentuk, sama seperti ContactFullName. Ia
+// turunan dari singkatan dan nomor rekening, jadi setiap perubahan pada
+// keduanya harus melewati sini; kalau tidak, Nama Bank yang sudah tersimpan
+// akan menunjuk rekening yang sudah bukan itu lagi.
+//
+// Singkatannya disimpan, tidak diturunkan dari nama bank: "Bank BJB (Jabar
+// Banten)" bersingkatan BJB dan bukan JAB.
+func BankDisplayName(code3, accountNumber string) string {
+	var code, digits strings.Builder
+	for _, r := range strings.ToUpper(code3) {
+		if code.Len() == 3 {
+			break
+		}
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			code.WriteRune(r)
+		}
+	}
+	for _, r := range accountNumber {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		}
+	}
+	d := digits.String()
+	if code.Len() == 0 || d == "" {
+		return ""
+	}
+	if len(d) > 5 {
+		d = d[len(d)-5:]
+	}
+	return code.String() + "_" + d
+}
+
+// Label rekening dirakit di SQL supaya dokumen tahu rekening mana yang
+// dibuktikannya tanpa perlu query kedua: "BCA · 1234567890".
 const selectDocuments = `
 SELECT d.vendor_id, d.id, d.doc_type, d.doc_number, d.file_name, d.stored_name,
        to_char(d.valid_from, 'YYYY-MM-DD'), to_char(d.valid_to, 'YYYY-MM-DD'),
        to_char(d.uploaded_at, 'YYYY-MM-DD HH24:MI'),
-       d.mapping_id, COALESCE(m.kode_boq, '')
+       d.mapping_id, COALESCE(m.kode_boq, ''),
+       d.bank_account_id,
+       COALESCE(NULLIF(btrim(b.bank_group || ' · ' || b.bank_account_number), '·'), '')
 FROM vendor_documents d
 LEFT JOIN vendor_tax_mappings m ON m.id = d.mapping_id
+LEFT JOIN vendor_bank_accounts b ON b.id = d.bank_account_id
 ORDER BY d.vendor_id, d.id`
 
 // LoadAll mengembalikan seluruh registrasi, terbaru lebih dulu, lengkap dengan
@@ -91,6 +166,9 @@ func LoadAll() ([]model.Vendor, error) {
 	if err := attachContacts(index); err != nil {
 		return nil, err
 	}
+	if err := attachBankAccounts(index); err != nil {
+		return nil, err
+	}
 	if err := attachDocuments(index); err != nil {
 		return nil, err
 	}
@@ -116,6 +194,9 @@ func LoadByID(id int) (*model.Vendor, error) {
 	if err := attachContacts(index); err != nil {
 		return nil, err
 	}
+	if err := attachBankAccounts(index); err != nil {
+		return nil, err
+	}
 	if err := attachDocuments(index); err != nil {
 		return nil, err
 	}
@@ -135,6 +216,40 @@ func LoadOwnedBy(userID int) ([]model.Vendor, error) {
 		}
 	}
 	return mine, nil
+}
+
+// ExistingRegistrationID mengembalikan id registrasi yang sudah dimiliki akun
+// ini, atau 0 bila belum ada.
+//
+// Satu akun supplier hanya boleh punya satu registrasi. Yang diwakili sebuah
+// akun adalah satu badan usaha atau satu orang, dan satu badan usaha hanya
+// punya satu kedudukan perpajakan, satu NPWP, satu susunan rekening. Dua
+// registrasi dari akun yang sama berarti dua data master untuk vendor yang
+// sama — persis keadaan yang membuat pembayaran salah alamat.
+//
+// SEMUA status ikut dihitung, termasuk draft dan rejected. Registrasi yang
+// ditolak bukan alasan membuat yang baru: alurnya adalah memperbaiki yang itu
+// lalu mengirimnya ulang, dan riwayat perbaikannya justru yang dibaca
+// verifikator pada putaran berikutnya.
+//
+// Query langsung, bukan lewat LoadOwnedBy: yang ditanyakan hanya "ada atau
+// tidak", dan LoadOwnedBy memuat seluruh registrasi beserta kontak, objek
+// pajak, rekening, dan dokumennya lebih dulu.
+func ExistingRegistrationID(userID int) (int, error) {
+	if userID <= 0 {
+		return 0, nil
+	}
+	var id int
+	err := database.DB.QueryRow(
+		`SELECT id FROM vendors WHERE owner_user_id = $1 ORDER BY id LIMIT 1`,
+		userID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // AttachEditRequestStatus menandai registrasi yang punya permintaan ubah data
@@ -267,18 +382,20 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 	var v model.Vendor
 	err := scan(
 		&v.ID, &v.RegistrationNo, &v.VendorName, &v.RecordType, &v.VendorTaxCategory,
-		&v.AddressType, &v.Address, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
+		&v.AddressType, &v.Address, &v.Country, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
 		&v.ContactName, &v.ContactType, &v.Email, &v.Phone, &v.Mobile, &v.Fax, &v.PrimaryContact,
-		&v.NpwpName, &v.NpwpAddress, &v.NpwpNitku, &v.PkpStatus,
-		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency,
+		&v.NpwpName, &v.NpwpAddress, &v.Npwp16, &v.NpwpNitku, &v.PkpStatus,
+		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency, &v.BankCountry,
 		&v.VendorCode, &v.VendorGroup, &v.BusinessRelationship, &v.BusinessUnit, &v.SalesTaxGroup,
 		&v.PaymentTerms, &v.PayGroup, &v.BankGroup, &v.BankDescription, &v.BankCode,
 		&v.Status, &v.ReviewStage, &v.Revision, &v.OwnerUserID, &v.OwnerEmail,
 		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
+		&v.ValidUntil, &v.ValiditySetBy, &v.ValiditySetAt,
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.
 	v.Contacts = []model.Contact{}
 	v.Mappings = []model.TaxMapping{}
+	v.BankAccounts = []model.BankAccount{}
 	v.Documents = []model.VendorDocument{}
 	return v, err
 }
@@ -307,7 +424,9 @@ func attachMappings(index map[int]*model.Vendor) error {
 		var m model.TaxMapping
 		if err := rows.Scan(&vendorID, &m.ID, &m.PphReferenceID, &m.TaxCategory, &m.ObjectCategory,
 			&m.ObjectType, &m.Qualification, &m.Rate, &m.RateNote, &m.PphCategory, &m.RequiredDoc,
-			&m.KodeBoq, &m.IsDefault); err != nil {
+			&m.KodeBoq, &m.IsDefault,
+			&m.ProvisionID, &m.ProvisionLabel, &m.ProvisionRate,
+			&m.ProvisionDoc, &m.ProvisionValidity); err != nil {
 			return err
 		}
 		if v, ok := index[vendorID]; ok {
@@ -338,6 +457,27 @@ func attachContacts(index map[int]*model.Vendor) error {
 	return rows.Err()
 }
 
+func attachBankAccounts(index map[int]*model.Vendor) error {
+	rows, err := database.DB.Query(selectBankAccounts)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var vendorID int
+		var b model.BankAccount
+		if err := rows.Scan(&vendorID, &b.ID, &b.BankGroup, &b.Code3, &b.BankName, &b.AccountName,
+			&b.AccountNo, &b.Currency, &b.Country); err != nil {
+			return err
+		}
+		if v, ok := index[vendorID]; ok {
+			v.BankAccounts = append(v.BankAccounts, b)
+		}
+	}
+	return rows.Err()
+}
+
 func attachDocuments(index map[int]*model.Vendor) error {
 	rows, err := database.DB.Query(selectDocuments)
 	if err != nil {
@@ -349,7 +489,8 @@ func attachDocuments(index map[int]*model.Vendor) error {
 		var vendorID int
 		var d model.VendorDocument
 		if err := rows.Scan(&vendorID, &d.ID, &d.DocType, &d.DocNumber, &d.FileName, &d.StoredName,
-			&d.ValidFrom, &d.ValidTo, &d.UploadedAt, &d.MappingID, &d.KodeBoq); err != nil {
+			&d.ValidFrom, &d.ValidTo, &d.UploadedAt, &d.MappingID, &d.KodeBoq,
+			&d.BankAccountID, &d.BankLabel); err != nil {
 			return err
 		}
 		if v, ok := index[vendorID]; ok {

@@ -40,21 +40,43 @@ const (
 )
 
 // Fields membangun daftar field yang bisa direview dari satu registrasi.
+//
+// Field kosong dilewati: reviewer tidak perlu memutuskan data yang tidak ada.
 func Fields(v *model.Vendor) []model.FieldRef {
-	b := &fieldBuilder{out: make([]model.FieldRef, 0, 32)}
+	return build(v, false)
+}
+
+// FieldsForSupplier sama, tetapi ikut menyertakan kolom OPSIONAL yang masih
+// kosong, ditandai Empty.
+//
+// Alasannya: kolom yang dilewati saat mendaftar — Fax, NITKU, No. HP 2 — tidak
+// pernah muncul lagi di portal supplier, sehingga tidak ada jalan untuk
+// melengkapinya belakangan. Yang hilang bukan tampilannya melainkan
+// kemampuannya: data yang sah dan diminta tim internal jadi tidak bisa
+// ditambahkan sama sekali.
+//
+// Hanya sisi supplier yang menerimanya. Panel verifikasi tetap bersih, karena
+// "belum diisi" bukan sesuatu yang bisa disetujui atau ditolak.
+func FieldsForSupplier(v *model.Vendor) []model.FieldRef {
+	return build(v, true)
+}
+
+func build(v *model.Vendor, withEmpty bool) []model.FieldRef {
+	b := &fieldBuilder{out: make([]model.FieldRef, 0, 32), keepEmpty: withEmpty}
 
 	b.section(groupSupplier, workflow.ScopeIdentity)
 	b.add("vendor_name", "Nama Supplier", v.VendorName)
 	b.add("record_type", "Record Type", v.RecordType)
 	b.add("address_type", "Jenis Alamat", v.AddressType)
 	b.add("address", "Alamat", v.Address)
+	b.add("country", "Negara", v.Country)
 	b.add("province", "Provinsi", v.Province)
 	b.add("city", "Kota/Kabupaten", v.City)
 	b.add("district", "Kecamatan", v.District)
 	b.add("village", "Kelurahan/Desa", v.Village)
 	b.add("postal_code", "Kode Pos", v.PostalCode)
 	b.add("email", "Email Supplier", v.Email)
-	b.add("fax", "Fax", v.Fax)
+	b.addOptional("fax", "Fax", v.Fax)
 
 	b.section(groupContact, workflow.ScopeIdentity)
 	for i, ct := range v.Contacts {
@@ -63,7 +85,8 @@ func Fields(v *model.Vendor) []model.FieldRef {
 
 	b.section(groupTax, workflow.ScopeTax)
 	b.add("npwp_name", "Nama NPWP", v.NpwpName)
-	b.add("npwp_nitku", "NPWP / NITKU", v.NpwpNitku)
+	b.add("npwp_16", npwpNumberLabel(v), v.Npwp16)
+	b.add("npwp_nitku", "NITKU", v.NpwpNitku)
 	b.add("npwp_address", "Alamat NPWP", v.NpwpAddress)
 	b.add("pkp_status", "Status PKP", v.PkpStatus)
 	b.addSystem("vendor_tax_category", "Vendor Tax Category", v.VendorTaxCategory,
@@ -74,22 +97,18 @@ func Fields(v *model.Vendor) []model.FieldRef {
 		b.push(mappingField(m, i))
 	}
 
-	// Pembayaran tunai tidak punya rekening, jadi seluruh kolom bank kosong dan
-	// b.add melewatinya dengan sendirinya. Yang tersisa untuk Treasury hanyalah
-	// metode pembayarannya — dan itu memang yang perlu mereka benarkan: bahwa
-	// supplier ini betul dibayar tunai.
+	// Pembayaran tunai tidak punya rekening, jadi daftarnya kosong dan yang
+	// tersisa untuk Treasury hanyalah metode pembayarannya — dan itu memang yang
+	// perlu mereka benarkan: bahwa supplier ini betul dibayar tunai.
 	//
 	// Metode pembayaran sengaja tetap field biasa yang harus diputuskan, bukan
 	// field sistem. Ia dipilih supplier, bukan dihitung; dan bagian yang kosong
 	// sama sekali akan menghilangkan jejak siapa yang pernah memeriksanya.
 	b.section(groupBank, workflow.ScopeBank)
 	b.add("payment_method", "Metode Pembayaran", v.PaymentMethod)
-	b.add("bank_group", "Bank Grup", v.BankGroup)
-	b.addSystem("bank_name", "Nama Bank", v.BankName,
-		"Disusun otomatis dari Bank Grup dan 5 digit terakhir nomor rekening.")
-	b.add("bank_account_name", "Nama Pemilik Rekening", v.BankAccountName)
-	b.add("bank_account_number", "Nomor Rekening", v.BankAccountNumber)
-	b.add("bank_currency", "Mata Uang", v.BankCurrency)
+	for i, acc := range v.BankAccounts {
+		b.push(bankAccountField(acc, i))
+	}
 
 	// Dokumen dikelompokkan menurut bidangnya, bukan ditumpuk jadi satu:
 	// dokumen perpajakan diperiksa Tax, buku rekening diperiksa Treasury,
@@ -122,12 +141,55 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("Tipe Kontak", ct.ContactType)
 	details.add("No. HP 1", ct.Phone)
 	details.add("No. HP 2", ct.Phone2)
-	details.add("Email", ct.Email)
 
 	return model.FieldRef{
 		Key:     fmt.Sprintf("contact.%d", ct.ID),
 		Label:   label,
-		Value:   join(ct.Name, ct.ContactType, ct.Phone, ct.Phone2, ct.Email),
+		// Email tidak ikut: satu supplier punya satu email di level vendor, dan
+		// kolom email per kontak tidak pernah diisi form registrasi. Menampilkan
+		// kolom yang selalu kosong hanya membuat reviewer mengira ada yang lupa.
+		Value:   join(ct.Name, ct.ContactType, ct.Phone, ct.Phone2),
+		Details: details,
+	}
+}
+
+// bankAccountField menyusun satu rekening menjadi satu field yang diputuskan
+// sekali oleh Treasury.
+//
+// Satu kartu per rekening, bukan enam field terpisah per rekening: yang
+// diperiksa Treasury adalah rekeningnya sebagai satu kesatuan — nama pemilik
+// yang cocok dengan nomor yang cocok dengan banknya. Memecahnya berarti
+// meminta enam keputusan untuk satu pertanyaan, dikali jumlah rekening.
+// npwpNumberLabel menamai kolom nomor pajak sesuai asal supplier.
+//
+// Kolomnya satu, artinya dua: NPWP untuk supplier Indonesia, TIN untuk yang di
+// luar. Verifikator perlu tahu yang mana yang sedang dilihatnya — "NPWP 16
+// Digit" berisi nomor Singapura hanya akan terbaca sebagai data salah.
+func npwpNumberLabel(v *model.Vendor) string {
+	if v.Country != "" && v.Country != "ID" {
+		return "Tax Identification Number (TIN)"
+	}
+	return "NPWP 16 Digit"
+}
+
+func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
+	label := fmt.Sprintf("Rekening #%d", index+1)
+	if index == 0 {
+		label += " (utama)"
+	}
+
+	details := detailList{}
+	details.add("Bank Grup", acc.BankGroup)
+	details.add("Nama Pemilik Rekening", acc.AccountName)
+	details.add("Nomor Rekening", acc.AccountNo)
+	details.add("Mata Uang", acc.Currency)
+	details.add("Negara Bank", acc.Country)
+	details.add("Nama Bank", acc.BankName)
+
+	return model.FieldRef{
+		Key:     fmt.Sprintf("bank.%d", acc.ID),
+		Label:   label,
+		Value:   join(acc.BankGroup, acc.AccountNo, acc.AccountName, acc.Currency),
 		Details: details,
 	}
 }
@@ -143,17 +205,31 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 	details.add("Kategori Objek Pajak", m.ObjectCategory)
 	details.add("Jenis PPh", m.ObjectType)
 	details.add("Kualifikasi / Kondisi", m.Qualification)
-	details.add("Tarif", FormatRate(m.Rate, m.RateNote))
+	details.add("Tarif", FormatRate(m.EffectiveRate(), m.RateNote))
 	details.add("Kategori PPh", m.PphCategory)
 	details.add("Kode BOQ", m.KodeBoq)
-	details.add("Dokumen Wajib", m.RequiredDoc)
+	details.add("Ketentuan Khusus", m.ProvisionLabel)
+	details.add("Dokumen Wajib", requiredDocOf(m))
 
 	return model.FieldRef{
 		Key:   fmt.Sprintf("mapping.%d", m.ID),
 		Label: label,
 		Value: join(m.TaxCategory, m.ObjectCategory, m.ObjectType, m.Qualification,
-			FormatRate(m.Rate, m.RateNote)),
+			FormatRate(m.EffectiveRate(), m.RateNote)),
 		Details: details,
+	}
+}
+
+// requiredDocOf menggabungkan dokumen wajib objek pajaknya dengan dokumen
+// ketentuan khususnya — keduanya sama-sama harus ada bila keduanya berlaku.
+func requiredDocOf(m model.TaxMapping) string {
+	switch {
+	case m.RequiredDoc == "":
+		return m.ProvisionDoc
+	case m.ProvisionDoc == "":
+		return m.RequiredDoc
+	default:
+		return m.RequiredDoc + ", " + m.ProvisionDoc
 	}
 }
 
@@ -162,15 +238,35 @@ func documentField(d model.VendorDocument) model.FieldRef {
 	details.add("Nama Berkas", d.FileName)
 	details.add("Nomor Dokumen", d.DocNumber)
 	details.add("Kode BOQ", d.KodeBoq)
+	details.add("Rekening", d.BankLabel)
 	details.add("Berlaku Dari", derefDate(d.ValidFrom))
 	details.add("Berlaku Sampai", derefDate(d.ValidTo))
 	details.add("Diunggah", d.UploadedAt)
 
 	level, text := documentWarning(d)
 
+	// Buku rekening milik rekening kedua dan seterusnya diberi keterangan
+	// rekeningnya. Tanpa itu, panel Treasury menampilkan beberapa baris
+	// "Buku Rekening / Rekening Koran" yang tidak bisa dibedakan satu sama lain.
+	label := d.DocType
+	if d.BankLabel != "" {
+		label += " — " + d.BankLabel
+	}
+
+	// Pemilik dokumen: rekening untuk buku rekening, objek pajak untuk Surat
+	// PKS. Kosong berarti dokumen milik vendornya secara umum (NPWP, KTP).
+	owner := ""
+	switch {
+	case d.BankAccountID != nil:
+		owner = fmt.Sprintf("bank.%d", *d.BankAccountID)
+	case d.MappingID != nil:
+		owner = fmt.Sprintf("mapping.%d", *d.MappingID)
+	}
+
 	return model.FieldRef{
 		Key:          fmt.Sprintf("document.%d", d.ID),
-		Label:        d.DocType,
+		OwnerKey:     owner,
+		Label:        label,
 		Value:        describeDocument(d),
 		Details:      details,
 		FileName:     d.StoredName,
@@ -231,6 +327,10 @@ var taxDocumentTypes = map[string]bool{
 	"SKB PPh 23 (Legalisir KPP)":          true,
 	"Bukti Setor PPh 0,5%":                true,
 	"Surat Pernyataan Software License":   true,
+	// Dokumen vendor luar negeri. Keduanya menentukan tarif potong: tanpa DGT
+	// dan SKD/COR yang sah, PPh Pasal 26 dipotong penuh 20%.
+	"Form DGT":                            true,
+	"Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": true,
 }
 
 // bankDocumentTypes adalah dokumen yang menjadi urusan Treasury.
@@ -350,6 +450,9 @@ type fieldBuilder struct {
 	out   []model.FieldRef
 	group string
 	scope string
+	// keepEmpty: ikut menyertakan kolom opsional yang masih kosong. Hanya
+	// dinyalakan untuk daftar milik supplier.
+	keepEmpty bool
 }
 
 func (b *fieldBuilder) section(group, scope string) {
@@ -360,6 +463,19 @@ func (b *fieldBuilder) section(group, scope string) {
 // add menambahkan kolom tabel vendors; field kosong dilewati.
 func (b *fieldBuilder) add(column, label, value string) {
 	b.push(model.FieldRef{Key: "vendor." + column, Label: label, Value: value})
+}
+
+// addOptional menambahkan kolom yang boleh kosong DAN tetap ditawarkan saat
+// kosong — tapi hanya kepada supplier (lihat FieldsForSupplier).
+func (b *fieldBuilder) addOptional(column, label, value string) {
+	f := model.FieldRef{Key: "vendor." + column, Label: label, Value: value}
+	if strings.TrimSpace(value) == "" {
+		if !b.keepEmpty {
+			return
+		}
+		f.Empty = true
+	}
+	b.push(f)
 }
 
 // addSystem menambahkan kolom yang nilainya dihitung sistem, bukan diisi
@@ -377,7 +493,9 @@ func (b *fieldBuilder) addSystem(column, label, value, note string) {
 
 // push melengkapi field dengan kelompok & scope yang sedang aktif, lalu menyimpannya.
 func (b *fieldBuilder) push(f model.FieldRef) {
-	if strings.TrimSpace(f.Value) == "" {
+	// Field kosong dilewati, kecuali yang sengaja ditandai Empty oleh
+	// addOptional — itu satu-satunya jalan masuk bagi kolom tanpa isi.
+	if strings.TrimSpace(f.Value) == "" && !f.Empty {
 		return
 	}
 	f.Group = b.group

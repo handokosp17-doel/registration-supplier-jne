@@ -16,6 +16,7 @@ import (
 	"backend/internal/mailer"
 	"backend/internal/router"
 	"backend/internal/scanner"
+	"backend/internal/validity"
 	"backend/internal/vendor"
 	"backend/internal/workflow"
 )
@@ -32,6 +33,7 @@ func main() {
 
 	database.Migrate()
 	database.SeedPphReference()
+	database.SeedSpecialProvisions()
 
 	// Periksa pembagian tugas verifikator dan catat peringatan bila ada bagian
 	// tanpa pemeriksa atau role yang tidak dikenal.
@@ -42,6 +44,7 @@ func main() {
 	// sendiri bergantung pada package vendor. Ketergantungannya disambung di sini
 	// supaya tidak terjadi import cycle.
 	vendor.SetFieldLister(router.ReviewFields)
+	vendor.SetSupplierFieldLister(router.SupplierFields)
 
 	// Keadaan pemindai virus dicatat sekali di awal, supaya salah konfigurasi
 	// ketahuan dari log startup — bukan dari supplier yang gagal mengunggah.
@@ -56,6 +59,11 @@ func main() {
 	// Ringkasan harian ke tiap tim internal. Berjalan di latar belakang dan
 	// tidak menghalangi server menyala.
 	digest.Start()
+
+	// Pengingat masa berlaku data vendor. Saklarnya sendiri (lihat
+	// config.Validity) supaya mematikan ringkasan harian tidak ikut mematikan
+	// satu-satunya peringatan bahwa sebuah data akan berhenti berlaku.
+	validity.Start()
 
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)

@@ -8,6 +8,7 @@
 // dibaca baris per baris, bukan sebagai satu kalimat panjang dipisah titik.
 
 import { FieldRef } from "../lib/types";
+import { displayCountry } from "@/lib/countries";
 import { serverLabel, useI18n } from "@/lib/i18n";
 
 export function FieldValue({ field }: { field: FieldRef }) {
@@ -16,7 +17,16 @@ export function FieldValue({ field }: { field: FieldRef }) {
   const details = field.details ?? [];
 
   if (details.length === 0) {
-    return <p className="mt-0.5 break-words text-sm text-jne-navy">{field.value ? t(field.value) : "-"}</p>;
+    // Kolom opsional yang belum diisi tampil sebagai ajakan, bukan sebagai
+    // tanda hubung. Tanda hubung menyatakan "tidak ada"; yang perlu diketahui
+    // supplier justru bahwa kolom ini masih bisa dilengkapi.
+    if (field.empty) {
+      return (
+        <p className="mt-0.5 text-sm italic text-zinc-400">{t("Belum diisi — opsional")}</p>
+      );
+    }
+    const value = displayCountry(field.label, field.value);
+    return <p className="mt-0.5 break-words text-sm text-jne-navy">{value ? t(value) : "-"}</p>;
   }
 
   return (
@@ -26,7 +36,9 @@ export function FieldValue({ field }: { field: FieldRef }) {
           <dt className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 sm:pt-0.5">
             {serverLabel(d.label, i18n)}
           </dt>
-          <dd className="mb-1 break-words text-sm text-jne-navy sm:mb-0">{t(d.value)}</dd>
+          <dd className="mb-1 break-words text-sm text-jne-navy sm:mb-0">
+            {t(displayCountry(d.label, d.value))}
+          </dd>
         </div>
       ))}
     </dl>

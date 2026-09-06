@@ -41,6 +41,7 @@ var allowedExtensions = map[string]bool{
 //	doc_number          (opsional) nomor dokumen
 //	valid_from/valid_to (opsional) masa berlaku, format YYYY-MM-DD
 //	mapping_id          (opsional) mengikat dokumen ke satu objek pajak/BOQ
+//	bank_account_id     (opsional) mengikat dokumen ke satu rekening bank
 //	replace_document_id (opsional) mengganti dokumen lama yang ditolak reviewer
 func UploadDocument(c *gin.Context) {
 	vendorID, ok := pathID(c)
@@ -115,6 +116,10 @@ func UploadDocument(c *gin.Context) {
 	if !ok {
 		return
 	}
+	bankAccountID, ok := resolveBankAccountID(c, vendorID)
+	if !ok {
+		return
+	}
 
 	storedName := fmt.Sprintf("%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
 	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, storedName)); err != nil {
@@ -140,10 +145,10 @@ func UploadDocument(c *gin.Context) {
 
 	var documentID int
 	if err := database.DB.QueryRow(`INSERT INTO vendor_documents
-		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, mapping_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, mapping_id, bank_account_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
 		vendorID, docType, strings.TrimSpace(c.PostForm("doc_number")),
-		file.Filename, storedName, validFrom, validTo, mappingID).Scan(&documentID); err != nil {
+		file.Filename, storedName, validFrom, validTo, mappingID, bankAccountID).Scan(&documentID); err != nil {
 		httpx.Internal(c, "vendor.UploadDocument/insert", err)
 		return
 	}
@@ -220,13 +225,42 @@ func resolveMappingID(c *gin.Context, vendorID int) (any, bool) {
 	return mappingID, true
 }
 
+// resolveBankAccountID memvalidasi bank_account_id (bila diisi) memang milik
+// vendor ini.
+//
+// Buku rekening membuktikan satu rekening tertentu. Menerima id rekening milik
+// vendor lain berarti membiarkan satu registrasi menunjuk bukti milik orang
+// lain, jadi kepemilikannya diperiksa, bukan dipercaya.
+func resolveBankAccountID(c *gin.Context, vendorID int) (any, bool) {
+	raw := c.PostForm("bank_account_id")
+	if raw == "" {
+		return nil, true
+	}
+
+	accountID, err := strconv.Atoi(raw)
+	if err != nil {
+		httpx.BadRequest(c, "Rekening yang dirujuk tidak valid")
+		return nil, false
+	}
+
+	var count int
+	if err := database.DB.QueryRow(
+		`SELECT COUNT(*) FROM vendor_bank_accounts WHERE id=$1 AND vendor_id=$2`,
+		accountID, vendorID).Scan(&count); err != nil || count == 0 {
+		httpx.BadRequest(c, "Rekening yang dirujuk tidak ditemukan pada registrasi ini")
+		return nil, false
+	}
+	return accountID, true
+}
+
 // replaceExistingDocument memperbarui berkas satu dokumen yang sudah ada.
 //
 // Mengembalikan id dokumen yang diganti, atau 0 bila permintaannya memang
 // unggahan baru. ok=false berarti responsnya sudah ditulis dan pemanggil cukup
 // return.
 //
-// Nomor dokumen, masa berlaku, dan mapping_id sengaja tidak disentuh: form
+// Nomor dokumen, masa berlaku, mapping_id, dan bank_account_id sengaja tidak
+// disentuh: form
 // penggantian hanya mengirim berkas, dan menimpanya dengan nilai kosong akan
 // menghapus data yang masih benar.
 func replaceExistingDocument(c *gin.Context, vendorID int, fileName, storedName string) (int, bool) {

@@ -41,7 +41,7 @@ func reviewKeyOf(fixKey string) string {
 	switch {
 	case len(parts) == 2 && parts[0] == "vendor":
 		return fixKey
-	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping"):
+	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping" || parts[0] == "bank"):
 		return parts[0] + "." + parts[1]
 	default:
 		return ""

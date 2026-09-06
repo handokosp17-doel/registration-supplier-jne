@@ -8,6 +8,7 @@ package vendor
 //	vendor.<kolom>          → kolom di tabel vendors
 //	contact.<id>.<kolom>    → satu kolom pada satu contact person
 //	mapping.<id>.kode_boq   → Kode BOQ satu objek pajak
+//	bank.<id>.<kolom>       → satu kolom pada satu rekening bank
 //
 // Dokumen tidak lewat sini — penggantiannya butuh unggah berkas
 // (lihat replace_document_id di document.go).
@@ -24,18 +25,34 @@ import (
 // Kolom master ERP (vendor_code, payment_terms, dst.) sengaja tidak ada di sini.
 var vendorEditableColumns = map[string]bool{
 	"vendor_name": true, "record_type": true, "address_type": true, "address": true,
-	"province": true, "city": true, "district": true, "village": true,
+	"country": true, "province": true, "city": true, "district": true, "village": true,
 	"postal_code": true, "email": true, "fax": true,
-	"npwp_name": true, "npwp_address": true, "npwp_nitku": true, "pkp_status": true,
-	"payment_method": true, "bank_group": true, "bank_name": true,
-	"bank_account_name": true, "bank_account_number": true, "bank_currency": true,
+	"npwp_name": true, "npwp_address": true, "npwp_16": true, "npwp_nitku": true, "pkp_status": true,
+	// Kolom bank_* di tabel vendors tidak ada di sini. Sejak rekening pindah ke
+	// tabelnya sendiri, kolom itu hanya salinan rekening utama — menulisinya
+	// langsung akan tertimpa syncPrimaryBankFromAccounts pada sinkron berikutnya,
+	// jadi perbaikannya tampak berhasil lalu diam-diam hilang.
+	"payment_method": true,
+}
+
+// `bank_name` sengaja TIDAK ada di sini: ia turunan dari bank_code3 + nomor
+// rekening, dan hanya boleh berubah lewat fixBankColumn yang menghitungnya
+// ulang. `bank_code3` ada karena ia pasangan bank_group — mengganti bank tanpa
+// mengganti singkatannya menghasilkan Nama Bank yang menunjuk bank lama.
+var bankEditableColumns = map[string]bool{
+	"bank_group": true, "bank_code3": true,
+	"bank_account_name": true, "bank_account_number": true,
+	"bank_currency": true, "bank_country": true,
 }
 
 // `name` sengaja TIDAK ada di sini: ia turunan dari first_name + last_name,
 // dan hanya boleh berubah lewat fixContactColumn yang menghitungnya ulang.
+// `email` tidak ada di sini: email supplier tunggal dan disimpan di level
+// vendor. Kolom email per kontak tetap ada di tabel tetapi tidak pernah diisi
+// maupun diubah dari mana pun.
 var contactEditableColumns = map[string]bool{
 	"first_name": true, "last_name": true,
-	"contact_type": true, "email": true, "phone": true, "phone2": true,
+	"contact_type": true, "phone": true, "phone2": true,
 }
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa
@@ -71,6 +88,12 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 			before = currentFieldValue(tx, "vendor_contacts", parts[2], "id", id, vendorID)
 		}
 		err = fixContactColumn(tx, vendorID, parts[1], parts[2], value)
+
+	case len(parts) == 3 && parts[0] == "bank":
+		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
+			before = currentFieldValue(tx, "vendor_bank_accounts", parts[2], "id", id, vendorID)
+		}
+		err = fixBankColumn(tx, vendorID, parts[1], parts[2], value)
 
 	case len(parts) == 3 && parts[0] == "mapping" && parts[2] == "kode_boq":
 		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
@@ -148,6 +171,45 @@ func fixContactColumn(tx *sql.Tx, vendorID int, rawID, column, value string) err
 	return nil
 }
 
+func fixBankColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error {
+	accountID, err := strconv.Atoi(rawID)
+	if err != nil {
+		return fmt.Errorf("Rekening tidak valid: bank.%s", rawID)
+	}
+	if !bankEditableColumns[column] {
+		return fmt.Errorf("Field rekening tidak bisa diubah: %s", column)
+	}
+	if column == "bank_country" {
+		value = countryOr(value)
+	}
+
+	// Nama kolom berasal dari whitelist di atas, jadi aman diinterpolasi.
+	query := fmt.Sprintf(`UPDATE vendor_bank_accounts SET %s = $1 WHERE id = $2 AND vendor_id = $3`, column)
+	res, err := tx.Exec(query, value, accountID, vendorID)
+	if err != nil {
+		return errors.New("Gagal menyimpan perubahan rekening")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("Rekening tidak ditemukan pada registrasi ini")
+	}
+
+	// Nama Bank dirakit ulang dari nilai yang baru tersimpan, bukan dari nilai
+	// yang masuk: perbaikan bisa menyentuh singkatan atau nomor rekening, dan
+	// membacanya kembali membuat kedua jalur itu tidak perlu dibedakan.
+	if column == "bank_code3" || column == "bank_account_number" {
+		var code3, accountNo string
+		if err := tx.QueryRow(`SELECT bank_code3, bank_account_number
+			FROM vendor_bank_accounts WHERE id = $1`, accountID).Scan(&code3, &accountNo); err != nil {
+			return errors.New("Gagal menyusun ulang Nama Bank")
+		}
+		if _, err := tx.Exec(`UPDATE vendor_bank_accounts SET bank_name = $1 WHERE id = $2`,
+			BankDisplayName(code3, accountNo), accountID); err != nil {
+			return errors.New("Gagal menyusun ulang Nama Bank")
+		}
+	}
+	return nil
+}
+
 func fixMappingBoq(tx *sql.Tx, vendorID int, rawID, value string) error {
 	mappingID, err := strconv.Atoi(rawID)
 	if err != nil {
@@ -162,6 +224,32 @@ func fixMappingBoq(tx *sql.Tx, vendorID int, rawID, value string) error {
 		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
 	}
 	return nil
+}
+
+// syncPrimaryBankFromAccounts menyalin rekening pertama ke kolom bank_* di tabel
+// vendors.
+//
+// Kolom-kolom itu tetap ada setelah rekening dipindah ke tabel sendiri: staging
+// ke ERP, sheet Vendor Master, dan seluruh kode lama membacanya. Menghapusnya
+// berarti mengubah semua itu sekaligus; menyalinnya berarti keduanya selalu
+// sama tanpa ada yang perlu tahu.
+//
+// Vendor tanpa rekening (pembayaran tunai, atau rekening terakhirnya dihapus)
+// mengosongkan kolomnya — bukan membiarkan rekening lama tertinggal di sana.
+func syncPrimaryBankFromAccounts(tx *sql.Tx, vendorID int) error {
+	_, err := tx.Exec(`UPDATE vendors v SET
+			bank_group          = COALESCE(b.bank_group, ''),
+			bank_name           = COALESCE(b.bank_name, ''),
+			bank_account_name   = COALESCE(b.bank_account_name, ''),
+			bank_account_number = COALESCE(b.bank_account_number, ''),
+			bank_currency       = COALESCE(b.bank_currency, ''),
+			bank_country        = COALESCE(b.bank_country, $2)
+		FROM (SELECT $1::int AS id) x
+		LEFT JOIN vendor_bank_accounts b
+		  ON b.id = (SELECT id FROM vendor_bank_accounts
+		             WHERE vendor_id = $1 ORDER BY sort_order, id LIMIT 1)
+		WHERE v.id = x.id`, vendorID, DefaultCountry)
+	return err
 }
 
 // syncPrimaryContactFromContacts menyalin kontak pertama ke kolom kontak di tabel

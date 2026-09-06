@@ -11,10 +11,23 @@ type ContactInput struct {
 	Phone2      string `json:"phone2"`
 }
 
+// BankAccountInput = satu rekening yang dikirim formulir registrasi.
+type BankAccountInput struct {
+	BankGroup   string `json:"bank_group"`
+	Code3       string `json:"bank_code3"`
+	BankName    string `json:"bank_name"`
+	AccountName string `json:"bank_account_name"`
+	AccountNo   string `json:"bank_account_number"`
+	Currency    string `json:"bank_currency"`
+	Country     string `json:"bank_country"`
+}
+
 type TaxMappingInput struct {
 	PphReferenceID int    `json:"pph_reference_id" binding:"required"`
 	KodeBoq        string `json:"kode_boq"`
 	IsDefault      bool   `json:"is_default"`
+	// 0 = tidak ada ketentuan khusus, tarifnya normal.
+	SpecialProvisionID int `json:"special_provision_id"`
 }
 
 type VendorInput struct {
@@ -23,6 +36,7 @@ type VendorInput struct {
 	VendorTaxCategory string `json:"vendor_tax_category"`            // dihitung otomatis bila kosong
 	AddressType       string `json:"address_type"`
 	Address           string `json:"address"`
+	Country           string `json:"country"`
 	Province          string `json:"province"`
 	City              string `json:"city"`
 	District          string `json:"district"` // kecamatan
@@ -37,6 +51,7 @@ type VendorInput struct {
 	PrimaryContact    string `json:"primary_contact"`
 	NpwpName          string `json:"npwp_name"`
 	NpwpAddress       string `json:"npwp_address"`
+	Npwp16            string `json:"npwp_16"`
 	NpwpNitku         string `json:"npwp_nitku"`
 	PkpStatus         string `json:"pkp_status"`
 	PaymentMethod     string `json:"payment_method"`
@@ -45,9 +60,17 @@ type VendorInput struct {
 	BankAccountName   string `json:"bank_account_name"`
 	BankAccountNumber string `json:"bank_account_number"`
 	BankCurrency      string `json:"bank_currency"`
+	BankCountry       string `json:"bank_country"`
 
 	Contacts []ContactInput    `json:"contacts"`
-	Mappings []TaxMappingInput `json:"mappings" binding:"required"`
+	// Mappings boleh kosong untuk vendor luar negeri: mereka tidak memilih objek
+	// pajak sama sekali. Kewajibannya ditegakkan di handler, yang tahu negara
+	// suppliernya — binding "required" di sini akan menolak keduanya.
+	Mappings []TaxMappingInput `json:"mappings"`
+	// BankAccounts boleh kosong: pembayaran tunai tidak punya rekening, dan
+	// klien lama mengirim rekeningnya lewat kolom BankGroup/BankAccountNumber
+	// di atas. Keduanya ditangani di handler.
+	BankAccounts []BankAccountInput `json:"bank_accounts"`
 }
 
 // VendorFixInput = perbaikan data oleh supplier setelah ada field yang ditolak.
@@ -96,7 +119,21 @@ type FieldRef struct {
 	WarningLevel string        `json:"warning_level,omitempty"`
 	Warning      string        `json:"warning,omitempty"`
 	System       bool          `json:"system,omitempty"`
+
+	// Empty menandai kolom opsional yang belum diisi, dan hanya pernah terisi
+	// pada daftar untuk supplier. Reviewer tidak pernah menerimanya: tidak ada
+	// yang bisa disetujui dari data yang belum ada.
+	Empty bool `json:"empty,omitempty"`
 	SystemNote   string        `json:"system_note,omitempty"`
+
+	// OwnerKey menunjuk data yang dibuktikan sebuah dokumen: "bank.4" untuk
+	// buku rekening, "mapping.7" untuk Surat PKS.
+	//
+	// Tanpa ini, "dokumen pendukung blok ini" hanya bisa dicocokkan lewat nama
+	// jenisnya — dan begitu satu vendor punya tiga buku rekening, ketiganya
+	// bernama sama sehingga mengubah satu rekening menyeret bukti dua rekening
+	// lain yang tidak disentuh.
+	OwnerKey string `json:"owner_key,omitempty"`
 }
 
 // Decidable menjawab apakah field ini perlu keputusan reviewer.

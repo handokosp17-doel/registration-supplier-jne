@@ -5,7 +5,7 @@
 // Aktivasi tidak menerbitkan sesi: setelah akun aktif, pengguna diarahkan ke
 // halaman masuk. Jadi tidak ada jalan masuk yang melewati form login.
 
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import AuthShell, { Labeled, SubmitButton, authInputCls } from "../AuthShell";
@@ -118,16 +118,7 @@ function ActivateForm() {
           label={tf("Kode Aktivasi ({n} angka)", { n: CODE_LENGTH })}
           hint={t("Kode berlaku 24 jam. Salah 5 kali membuat kode hangus dan Anda perlu meminta yang baru.")}
         >
-          <input
-            required
-            autoFocus
-            className="w-full rounded-lg border border-jne-border bg-white px-3 py-3 text-center font-mono text-2xl tracking-[0.4em] text-jne-navy focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="000000"
-          />
+          <CodeInput value={code} onChange={setCode} />
         </Labeled>
 
         <SubmitButton busy={busy} disabled={code.length < CODE_LENGTH || !email}>
@@ -143,6 +134,65 @@ function ActivateForm() {
         {t("Tidak menerima kode? Kirim ulang")}
       </button>
     </AuthShell>
+  );
+}
+
+/**
+ * Enam kotak angka, satu state.
+ *
+ * Satu kolom per angka, bukan satu kotak panjang: kodenya disalin dari email,
+ * dan enam kotak membuat jumlah angkanya terlihat sebelum diketik. Tempel tetap
+ * bekerja — enam angka yang di-paste mengisi semua kotak sekaligus, karena yang
+ * dibaca adalah seluruh isi yang masuk, bukan satu karakter terakhir.
+ *
+ * Nilainya tetap SATU string di state. Enam state terpisah akan membuat
+ * "kodenya sudah lengkap atau belum" jadi perhitungan, padahal itu pertanyaan
+ * yang ditanyakan tombol kirim di setiap render.
+ */
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const refs = useRef<Array<HTMLInputElement | null>>([]);
+  const digits = value.padEnd(CODE_LENGTH, " ").slice(0, CODE_LENGTH).split("");
+
+  const write = (i: number, raw: string) => {
+    const typed = raw.replace(/\D/g, "");
+    if (!typed) return;
+    const next = (value.slice(0, i) + typed + value.slice(i + typed.length))
+      .replace(/\D/g, "")
+      .slice(0, CODE_LENGTH);
+    onChange(next);
+    refs.current[Math.min(i + typed.length, CODE_LENGTH - 1)]?.focus();
+  };
+
+  // Backspace di kotak kosong memundurkan kursor, bukan diam. Tanpa ini,
+  // menghapus satu angka yang salah butuh klik ke kotaknya lebih dulu.
+  const back = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Backspace") return;
+    e.preventDefault();
+    const at = value[i] ? i : Math.max(i - 1, 0);
+    onChange((value.slice(0, at) + value.slice(at + 1)).slice(0, CODE_LENGTH));
+    refs.current[at]?.focus();
+  };
+
+  return (
+    <div className="grid grid-cols-6 gap-2">
+      {digits.map((d, i) => (
+        <input
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          value={d.trim()}
+          onChange={(e) => write(i, e.target.value)}
+          onKeyDown={(e) => back(i, e)}
+          onFocus={(e) => e.target.select()}
+          inputMode="numeric"
+          autoComplete={i === 0 ? "one-time-code" : "off"}
+          aria-label={`${i + 1}`}
+          autoFocus={i === 0}
+          className="w-full rounded-lg border border-jne-border bg-white py-3 text-center text-xl font-bold tabular-nums text-jne-navy focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
+        />
+      ))}
+    </div>
   );
 }
 

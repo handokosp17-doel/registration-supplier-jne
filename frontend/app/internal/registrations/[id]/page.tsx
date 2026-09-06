@@ -15,6 +15,7 @@ import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth"
 import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
+import ValidityCard from "./ValidityCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
 
@@ -137,6 +138,22 @@ export default function VendorDetailPage() {
 
           <SystemFields data={data} />
         </div>
+
+        {/* Masa berlaku hanya berarti untuk data yang sudah dinyatakan benar,
+            jadi kartunya baru muncul setelah registrasi disetujui. Sebelum itu
+            pertanyaannya masih "datanya benar atau tidak", bukan "dipakai
+            sampai kapan". */}
+        {status === "approved" && (
+          <ValidityCard
+            vendorId={v.id}
+            validUntil={v.valid_until}
+            setBy={v.validity_set_by}
+            setAt={v.validity_set_at}
+            myRole={data.my_role}
+            onSaved={load}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
 
         {/* Permintaan ubah diletakkan SEBELUM panel verifikasi.
             Menyetujuinya mengubah data yang akan diperiksa, jadi memeriksa

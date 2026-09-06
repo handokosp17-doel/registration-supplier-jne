@@ -297,6 +297,102 @@ mengajukan permintaan baru kapan saja lewat portal supplier:
 	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Perubahan Data %s Ditolak", v.RegistrationNo), body)
 }
 
+// ================= Masa berlaku data =================
+
+// ValidityExpiring mengingatkan supplier bahwa masa berlaku datanya akan habis.
+//
+// daysLeft negatif berarti sudah lewat. Satu fungsi untuk keduanya, bukan dua:
+// yang berbeda hanya kalimat pembukanya, dan memisahkannya membuat dua redaksi
+// yang harus dijaga tetap sejalan.
+func ValidityExpiring(to string, v *model.Vendor, validUntil time.Time, daysLeft int) {
+	var pembuka, tindakan string
+	if daysLeft < 0 {
+		pembuka = fmt.Sprintf(
+			"Masa berlaku data supplier Anda SUDAH BERAKHIR pada %s.", formatDate(validUntil))
+		tindakan = "Silakan hubungi tim Procurement JNE untuk memperbarui data dan dokumen Anda.\n" +
+			"Selama belum diperbarui, data Anda tidak dapat dipakai untuk transaksi baru."
+	} else {
+		pembuka = fmt.Sprintf(
+			"Masa berlaku data supplier Anda akan berakhir dalam %d hari, yaitu pada %s.",
+			daysLeft, formatDate(validUntil))
+		tindakan = "Mohon periksa kembali dokumen Anda yang akan kedaluwarsa dan hubungi tim\n" +
+			"Procurement JNE bila ada yang perlu diperbarui."
+	}
+
+	body := fmt.Sprintf(`Halo %s,
+
+%s
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+Berlaku sampai   : %s
+
+%s
+
+Data registrasi Anda bisa dilihat kapan saja di:
+%s%s`,
+		greeting(v.VendorName), pembuka,
+		v.RegistrationNo, v.VendorName, formatDate(validUntil),
+		tindakan, portalURL(), signature)
+
+	subjek := fmt.Sprintf("[JNE] Masa Berlaku Data %s Berakhir dalam %d Hari",
+		v.RegistrationNo, daysLeft)
+	if daysLeft < 0 {
+		subjek = fmt.Sprintf("[JNE] Masa Berlaku Data %s Sudah Berakhir", v.RegistrationNo)
+	}
+	SendAsync(to, subjek, body)
+}
+
+// ExpiringItem = satu vendor dalam ringkasan pengingat untuk tim internal.
+type ExpiringItem struct {
+	Name           string
+	RegistrationNo string
+	ValidUntil     time.Time
+	DaysLeft       int // negatif = sudah lewat
+}
+
+// ValidityDigestInternal mengabarkan tim Procurement sekaligus, bukan satu email
+// per vendor.
+//
+// Supplier menerima pengingatnya masing-masing karena itu memang urusannya
+// sendiri. Procurement memegang seluruh daftar; dua puluh email terpisah pada
+// pagi yang sama akan dibaca sebagai gangguan, bukan sebagai pekerjaan.
+func ValidityDigestInternal(to string, items []ExpiringItem) {
+	if len(items) == 0 {
+		return
+	}
+
+	var daftar strings.Builder
+	for _, it := range items {
+		keterangan := fmt.Sprintf("%d hari lagi", it.DaysLeft)
+		if it.DaysLeft < 0 {
+			keterangan = fmt.Sprintf("LEWAT %d hari", -it.DaysLeft)
+		} else if it.DaysLeft == 0 {
+			keterangan = "berakhir hari ini"
+		}
+		daftar.WriteString(fmt.Sprintf("  - %s (%s) — %s, %s\n",
+			it.Name, it.RegistrationNo, formatDate(it.ValidUntil), keterangan))
+	}
+
+	body := fmt.Sprintf(`Halo tim %s,
+
+Ada %d data supplier yang masa berlakunya perlu diperhatikan:
+
+%s
+Masa berlaku ditetapkan oleh tim Procurement setelah registrasi disetujui, dan
+bisa diperpanjang dari halaman registrasi masing-masing supplier:
+%s%s`,
+		workflowProcurementLabel, len(items), daftar.String(),
+		config.Get().Server.FrontendURL, signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] %d data supplier mendekati/melewati masa berlaku", len(items)), body)
+}
+
+// workflowProcurementLabel ditulis apa adanya, bukan diambil dari package
+// workflow: mailer sengaja tidak mengimpor workflow supaya tidak ada lingkaran
+// impor lewat model yang dipakai keduanya.
+const workflowProcurementLabel = "Procurement"
+
 // ================= Ringkasan harian untuk tim internal =================
 
 // DigestData adalah isi satu email ringkasan harian.

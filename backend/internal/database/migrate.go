@@ -20,6 +20,10 @@ func Migrate() {
 		{"perubahan data setelah disetujui", schemaEditRequests},
 		{"ringkasan harian", schemaDigest},
 		{"antrean email", schemaEmailOutbox},
+		{"masa berlaku data vendor", schemaValidity},
+		// Selalu TERAKHIR: ia bekerja atas tabel yang sudah ada, jadi tabel apa
+		// pun yang ditambahkan di langkah sebelumnya ikut tertutup.
+		{"kunci akses tabel (RLS)", schemaRowLevelSecurity},
 	}
 	for _, s := range steps {
 		if _, err := DB.Exec(s.sql); err != nil {
@@ -132,6 +136,34 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS fax TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS district TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS village TEXT NOT NULL DEFAULT '';
 
+-- Negara alamat supplier dan negara bank, kode ISO 3166-1 alpha-2.
+--
+-- Bawaannya ID: seluruh registrasi yang sudah ada memang supplier Indonesia,
+-- dan kolom kosong akan membuat mereka tampak "tanpa negara" di export.
+--
+-- Untuk supplier Indonesia, province/city/district/village tetap diisi dari
+-- daftar wilayah. Untuk negara lain keempatnya diketik bebas — kolomnya sama,
+-- hanya cara mengisinya yang berbeda.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT 'ID';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_country TEXT NOT NULL DEFAULT 'ID';
+
+-- NPWP 16 digit dan NITKU dipisah.
+--
+-- Keduanya nomor yang berbeda: NPWP 16 digit milik wajib pajaknya, NITKU
+-- (22 digit) milik unit/cabangnya. Sebelumnya keduanya dijejalkan ke satu
+-- kolom bebas, sehingga Tax harus memilah sendiri mana yang mana dan tidak
+-- ada panjang yang bisa diperiksa.
+--
+-- Kolom npwp_nitku dipertahankan dan kini menampung NITKU saja. Isi lama yang
+-- berbentuk "<npwp>-<nitku>" dipecah sekali; yang isinya hanya 16 digit pindah
+-- seluruhnya ke npwp_16.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS npwp_16 TEXT NOT NULL DEFAULT '';
+
+UPDATE vendors
+SET npwp_16   = btrim(split_part(npwp_nitku, '-', 1)),
+    npwp_nitku = btrim(substr(npwp_nitku, length(split_part(npwp_nitku, '-', 1)) + 2))
+WHERE npwp_16 = '' AND npwp_nitku <> '';
+
 -- Kolom master-only: tidak ada di form registrasi, diisi manual saat staging ke ERP.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS vendor_code TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS vendor_group TEXT NOT NULL DEFAULT '';
@@ -144,6 +176,29 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_group TEXT NOT NULL DEFAULT ''
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_description TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_code TEXT NOT NULL DEFAULT '';
 
+-- Ketentuan khusus: keadaan supplier yang mengubah tarif objek pajak apa pun.
+--
+-- Sebelumnya ia sebuah object_category di dalam kategori "Supplier Khusus",
+-- sehingga hanya bisa dicapai oleh supplier yang kategori pajaknya itu.
+-- Padahal SKB, SKET, dan surat pernyataan royalti bisa dimiliki supplier Badan
+-- maupun Orang Pribadi — keduanya tetap punya objek pajak normal, hanya
+-- tarifnya yang berbeda karena selembar surat. Jadi ia dipisah menjadi
+-- pertanyaan tersendiri yang menempel pada objek pajak mana pun.
+CREATE TABLE IF NOT EXISTS special_provisions (
+	id SERIAL PRIMARY KEY,
+	code TEXT UNIQUE NOT NULL,
+	label TEXT NOT NULL,
+	rate DOUBLE PRECISION,
+	pph_category TEXT NOT NULL DEFAULT '',
+	required_doc TEXT NOT NULL DEFAULT '',
+	requires_validity BOOLEAN NOT NULL DEFAULT FALSE,
+	-- applies_to kosong = berlaku untuk semua; "Individual" = hanya perorangan.
+	-- Satu-satunya yang dibatasi adalah UMKM orang pribadi, karena namanya
+	-- sendiri sudah menyebut siapa yang berhak.
+	applies_to TEXT NOT NULL DEFAULT '',
+	sort_order INT NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS vendor_tax_mappings (
 	id SERIAL PRIMARY KEY,
 	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
@@ -154,11 +209,50 @@ CREATE TABLE IF NOT EXISTS vendor_tax_mappings (
 
 -- Validitas dokumen dipindah dari tax mapping ke level dokumen.
 ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_from;
-ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_to;`
+ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_to;
+
+-- Ketentuan khusus yang melekat pada satu objek pajak. NULL = tarif normal.
+ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS special_provision_id INT
+	REFERENCES special_provisions(id) ON DELETE SET NULL;`
 
 // ---------- Dokumen & kontak ----------
 
 const schemaDocumentsContacts = `
+-- Rekening bank vendor. Dibuat lebih dulu karena vendor_documents merujuknya.
+--
+-- Sebelumnya rekening adalah sekumpulan kolom di tabel vendors, jadi satu
+-- vendor hanya bisa punya satu. Kolom-kolom itu tetap ada dan tetap berisi
+-- rekening utama — persis seperti vendors.contact_name yang menyalin kontak
+-- pertama — supaya staging ke ERP dan sheet Vendor Master tidak perlu berubah.
+CREATE TABLE IF NOT EXISTS vendor_bank_accounts (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	bank_group TEXT NOT NULL DEFAULT '',
+	-- Singkatan bank (BCA, Mandiri, BJB). Disimpan karena tidak bisa diturunkan
+	-- dari nama banknya: "Bank BJB (Jabar Banten)" bersingkatan BJB, bukan JAB,
+	-- dan delapan bank lain sama menyimpangnya. Nama Bank dirakit darinya.
+	bank_code3 TEXT NOT NULL DEFAULT '',
+	bank_name TEXT NOT NULL DEFAULT '',
+	bank_account_name TEXT NOT NULL DEFAULT '',
+	bank_account_number TEXT NOT NULL DEFAULT '',
+	bank_currency TEXT NOT NULL DEFAULT 'IDR',
+	bank_country TEXT NOT NULL DEFAULT 'ID',
+	sort_order INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_bank_accounts_vendor ON vendor_bank_accounts (vendor_id, sort_order, id);
+
+-- Rekening tunggal yang sudah tersimpan dipindahkan menjadi baris pertama.
+-- Hanya menyentuh vendor yang belum punya baris sama sekali, jadi aman
+-- dijalankan ulang dan tidak menimpa rekening yang ditambahkan kemudian.
+INSERT INTO vendor_bank_accounts
+	(vendor_id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
+	 bank_currency, bank_country, sort_order)
+SELECT v.id, v.bank_group, split_part(v.bank_name, '_', 1), v.bank_name, v.bank_account_name, v.bank_account_number,
+       COALESCE(NULLIF(v.bank_currency, ''), 'IDR'), COALESCE(NULLIF(v.bank_country, ''), 'ID'), 0
+FROM vendors v
+WHERE v.bank_account_number <> ''
+  AND NOT EXISTS (SELECT 1 FROM vendor_bank_accounts b WHERE b.vendor_id = v.id);
+
 CREATE TABLE IF NOT EXISTS vendor_documents (
 	id SERIAL PRIMARY KEY,
 	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
@@ -176,6 +270,14 @@ ALTER TABLE vendor_documents ADD COLUMN IF NOT EXISTS doc_number TEXT NOT NULL D
 -- NULL = dokumen level vendor (NPWP, KTP, dll.)
 ALTER TABLE vendor_documents ADD COLUMN IF NOT EXISTS mapping_id INT
 	REFERENCES vendor_tax_mappings(id) ON DELETE CASCADE;
+
+-- Buku rekening terikat ke satu rekening, bukan ke vendor.
+--
+-- Sejak rekening boleh lebih dari satu, "buku rekening" tanpa keterangan
+-- rekening mana menjadi tidak bisa diverifikasi: Treasury tidak bisa
+-- mencocokkan nomor rekening #2 dengan buku tabungan rekening #1.
+ALTER TABLE vendor_documents ADD COLUMN IF NOT EXISTS bank_account_id INT
+	REFERENCES vendor_bank_accounts(id) ON DELETE CASCADE;
 
 CREATE TABLE IF NOT EXISTS vendor_contacts (
 	id SERIAL PRIMARY KEY,
@@ -381,6 +483,78 @@ CREATE TABLE IF NOT EXISTS daily_digest_log (
 	registrations INT NOT NULL DEFAULT 0,
 	recipients INT NOT NULL DEFAULT 0
 );`
+
+// ---------- Masa berlaku data vendor ----------
+
+const schemaValidity = `
+-- Sampai berapa lama data vendor ini dianggap masih berlaku.
+--
+-- Ditetapkan Procurement SETELAH registrasi disetujui, bukan diisi supplier:
+-- yang menentukan lamanya adalah kontrak dan kebijakan pengadaan, bukan
+-- pendaftarnya. NULL berarti belum ditetapkan — bukan "berlaku selamanya",
+-- karena keduanya perlu dibedakan di dashboard.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS valid_until DATE;
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS validity_set_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS validity_set_at TIMESTAMPTZ;
+
+-- Dicari saat penjadwal memilih siapa yang perlu diingatkan hari ini.
+CREATE INDEX IF NOT EXISTS idx_vendors_valid_until ON vendors(valid_until)
+	WHERE valid_until IS NOT NULL;
+
+-- Penanda pengingat yang sudah terkirim.
+--
+-- Kunci primernya memuat valid_until, bukan hanya (vendor, jenis). Itu disengaja:
+-- kalau Procurement memperpanjang masa berlakunya, tanggalnya berubah, barisnya
+-- jadi baris lain, dan rangkaian pengingat berjalan lagi untuk tanggal yang baru.
+-- Kalau kuncinya hanya (vendor, jenis), perpanjangan pertama akan membuat vendor
+-- itu tidak pernah diingatkan lagi seumur hidup.
+CREATE TABLE IF NOT EXISTS vendor_validity_notices (
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	valid_until DATE NOT NULL,
+	sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (vendor_id, kind, valid_until)
+);`
+
+// ---------- Kunci akses tabel ----------
+
+const schemaRowLevelSecurity = `
+-- Row Level Security dinyalakan untuk SETIAP tabel, tanpa satu pun policy.
+--
+-- Ini bukan fitur yang dipakai aplikasi. Aplikasi terhubung sebagai pemilik
+-- tabel, dan pemilik tabel tidak tunduk pada RLS — jadi seluruh query berjalan
+-- persis seperti sebelumnya. Yang berubah hanya nasib SEMUA role lain: tanpa
+-- policy, mereka tidak mendapat satu baris pun.
+--
+-- Alasannya ada di luar Postgres. Pada Supabase, schema public diterbitkan
+-- sebagai REST API, dan tabel di dalamnya menerima grant untuk role "anon"
+-- secara bawaan. anon key memang dirancang untuk publik — ia ikut terkirim ke
+-- setiap browser. Tanpa baris-baris di bawah, NPWP, nomor rekening, dan seluruh
+-- rujukan dokumen supplier bisa dibaca dan diubah oleh siapa pun yang punya
+-- kunci itu, lewat pintu yang aplikasi ini sendiri tidak pernah pakai.
+--
+-- Pada Postgres biasa (Docker lokal, server sendiri) ini tidak mengubah apa pun
+-- yang terlihat: tidak ada REST API, dan pemilik tabel tetap bisa membaca
+-- semuanya. Jadi satu perilaku untuk semua tempat, bukan cabang khusus Supabase
+-- yang hanya diuji di satu sisi.
+--
+-- Berulang atas isi schema, bukan daftar 18 nama yang ditulis tangan. Daftar
+-- seperti itu selalu tertinggal satu tabel di kemudian hari, dan tabel yang
+-- tertinggal justru yang terbuka — kegagalan yang tidak menimbulkan galat apa
+-- pun dan karena itu tidak akan ketahuan.
+DO $$
+DECLARE
+	t record;
+	n int := 0;
+BEGIN
+	FOR t IN
+		SELECT tablename FROM pg_tables WHERE schemaname = current_schema()
+	LOOP
+		EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t.tablename);
+		n := n + 1;
+	END LOOP;
+	RAISE NOTICE 'RLS aktif untuk % tabel di schema %', n, current_schema();
+END $$;`
 
 // ---------- Antrean email ----------
 

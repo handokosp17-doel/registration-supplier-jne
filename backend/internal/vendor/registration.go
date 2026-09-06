@@ -112,8 +112,20 @@ type FieldLister func(*model.Vendor) []model.FieldRef
 
 var listFields FieldLister = func(*model.Vendor) []model.FieldRef { return nil }
 
+// listSupplierFields sama, plus kolom opsional yang masih kosong.
+//
+// Dua daftar, bukan satu, karena keduanya menjawab pertanyaan yang berbeda:
+// "apa yang perlu diputuskan reviewer" tidak sama dengan "apa yang boleh
+// diisi supplier". Menyatukannya berarti salah satunya jadi keliru — entah
+// reviewer diminta menyetujui kolom kosong, atau supplier kehilangan jalan
+// untuk melengkapinya.
+var listSupplierFields FieldLister = func(*model.Vendor) []model.FieldRef { return nil }
+
 // SetFieldLister dipanggil sekali saat startup.
 func SetFieldLister(f FieldLister) { listFields = f }
+
+// SetSupplierFieldLister dipanggil sekali saat startup.
+func SetSupplierFieldLister(f FieldLister) { listSupplierFields = f }
 
 // GET /api/vendor/registrations/:id — detail registrasi + status tiap field.
 func GetMine(c *gin.Context) {
@@ -150,7 +162,7 @@ func GetMine(c *gin.Context) {
 
 	httpx.OK(c, gin.H{
 		"vendor":  v,
-		"fields":  listFields(v),
+		"fields":  listSupplierFields(v),
 		"reviews": reviews,
 
 		// Field mana yang boleh disentuh sekarang. Dulu frontend menyimpulkannya
@@ -231,7 +243,15 @@ func SubmitMine(c *gin.Context) {
 			return
 		}
 	}
-	if len(v.Mappings) == 0 {
+	// Sama seperti saat registrasi dibuat: objek pajak wajib untuk supplier
+	// Indonesia, tidak untuk vendor luar negeri.
+	//
+	// Pemeriksaan ini kembar dengan yang di handler.Create, dan itu memang
+	// perlu — keduanya menjaga pintu yang berbeda. Yang tidak boleh terjadi
+	// adalah keduanya berbeda pendapat, seperti sempat terjadi: pembuatan
+	// sudah membolehkan vendor luar negeri, tetapi pengirimannya masih menolak,
+	// sehingga registrasinya tersimpan sebagai draf yang tidak bisa dikirim.
+	if len(v.Mappings) == 0 && countryOr(v.Country) == DefaultCountry {
 		httpx.BadRequest(c, "Minimal satu objek pajak wajib diisi")
 		return
 	}
@@ -430,6 +450,10 @@ func UpdateMine(c *gin.Context) {
 
 	if err := syncPrimaryContactFromContacts(tx, id); err != nil {
 		httpx.Internal(c, "vendor.UpdateMine/sync", err)
+		return
+	}
+	if err := syncPrimaryBankFromAccounts(tx, id); err != nil {
+		httpx.Internal(c, "vendor.UpdateMine/bank-sync", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {

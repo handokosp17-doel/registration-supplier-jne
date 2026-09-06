@@ -21,6 +21,16 @@ import (
 	"backend/internal/workflow"
 )
 
+// GET /api/reference/special-provisions — ketentuan khusus yang bisa dipilih.
+func GetSpecialProvisions(c *gin.Context) {
+	list, err := SpecialProvisions()
+	if err != nil {
+		httpx.Internal(c, "vendor.GetSpecialProvisions", err)
+		return
+	}
+	httpx.OK(c, list)
+}
+
 // GET /api/reference/pph — daftar datar; frontend yang membangun cascade-nya.
 func GetPphReference(c *gin.Context) {
 	rows, err := database.DB.Query(`SELECT id, tax_category, object_category, object_type, qualification,
@@ -45,18 +55,43 @@ func GetPphReference(c *gin.Context) {
 	httpx.OK(c, refs)
 }
 
-// POST /api/vendors — membuat registrasi baru milik supplier yang sedang login.
+// POST /api/vendors — membuat registrasi milik supplier yang sedang login.
 //
 // Registrasi lahir dengan status "draft". Frontend mengunggah dokumen setelah
 // ini, lalu memanggil /api/vendor/registrations/:id/submit — supaya reviewer
 // tidak pernah menerima registrasi yang dokumennya belum lengkap.
+//
+// Satu akun hanya boleh punya SATU registrasi; lihat ExistingRegistrationID.
 func Create(c *gin.Context) {
 	var in model.VendorInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
 		return
 	}
-	if len(in.Mappings) == 0 {
+
+	// Penjaga terakhir aturan "satu akun satu registrasi".
+	//
+	// Frontend sudah mengalihkan sebelum formulirnya terbuka, tetapi itu
+	// kenyamanan, bukan penjagaan: siapa pun yang memanggil endpoint ini
+	// langsung akan melewatinya. Pemeriksaan ini yang tidak bisa dilewati.
+	if uid := auth.VendorID(c); uid > 0 {
+		existing, err := ExistingRegistrationID(uid)
+		if err != nil {
+			httpx.Internal(c, "vendor.Create/existing", err)
+			return
+		}
+		if existing > 0 {
+			httpx.ConflictWith(c,
+				"Akun ini sudah punya registrasi. Satu akun hanya bisa mengajukan satu registrasi supplier.",
+				gin.H{"registration_id": existing})
+			return
+		}
+	}
+	// Objek pajak wajib untuk supplier Indonesia, tetapi tidak untuk vendor
+	// luar negeri: tabel referensi PPh hanya memuat objek pajak dalam negeri,
+	// dan yang menentukan pemotongan bagi mereka adalah ada tidaknya Form DGT
+	// dan SKD/COR — bukan objek pajak yang dipilih sendiri.
+	if len(in.Mappings) == 0 && countryOr(in.Country) == DefaultCountry {
 		httpx.BadRequest(c, "Minimal satu objek pajak wajib diisi")
 		return
 	}
@@ -76,20 +111,23 @@ func Create(c *gin.Context) {
 
 	var vendorID int
 	err = tx.QueryRow(`INSERT INTO vendors
-		(vendor_name, record_type, vendor_tax_category, address_type, address, province, city,
+		(vendor_name, record_type, vendor_tax_category, address_type, address, country, province, city,
 		 district, village, postal_code,
 		 contact_name, contact_type, email, phone, mobile, fax, primary_contact,
-		 npwp_name, npwp_address, npwp_nitku, pkp_status,
-		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_group,
+		 npwp_name, npwp_address, npwp_16, npwp_nitku, pkp_status,
+		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_country, bank_group,
 		 owner_user_id, status, review_stage)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,0)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,0)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
-		in.Province, in.City, in.District, in.Village, in.PostalCode,
+		countryOr(in.Country), in.Province, in.City, in.District, in.Village, in.PostalCode,
 		in.ContactName, in.ContactType, in.Email,
 		in.Phone, in.Mobile, in.Fax, in.PrimaryContact,
-		in.NpwpName, in.NpwpAddress, in.NpwpNitku, in.PkpStatus,
-		in.PaymentMethod, in.BankName, in.BankAccountName, in.BankAccountNumber, in.BankCurrency, in.BankGroup,
+		in.NpwpName, in.NpwpAddress, in.Npwp16, in.NpwpNitku, in.PkpStatus,
+		// Kolom bank sengaja dikosongkan di sini. Isinya disalin dari rekening
+		// utama oleh syncPrimaryBankFromAccounts di bawah, supaya hanya ada satu
+		// jalur yang menuliskannya dan keduanya tidak bisa berbeda.
+		in.PaymentMethod, "", "", "", "", DefaultCountry, "",
 		ownerID, workflow.StatusDraft,
 	).Scan(&vendorID)
 	if err != nil {
@@ -110,10 +148,14 @@ func Create(c *gin.Context) {
 	mappingIDs := make([]int, 0, len(in.Mappings))
 	for _, m := range in.Mappings {
 		var mappingID int
+		var provisionID any
+		if m.SpecialProvisionID > 0 {
+			provisionID = m.SpecialProvisionID
+		}
 		if err := tx.QueryRow(`INSERT INTO vendor_tax_mappings
-			(vendor_id, pph_reference_id, kode_boq, is_default)
-			VALUES ($1,$2,$3,$4) RETURNING id`,
-			vendorID, m.PphReferenceID, m.KodeBoq, m.IsDefault).Scan(&mappingID); err != nil {
+			(vendor_id, pph_reference_id, kode_boq, is_default, special_provision_id)
+			VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+			vendorID, m.PphReferenceID, m.KodeBoq, m.IsDefault, provisionID).Scan(&mappingID); err != nil {
 			httpx.BadRequest(c, "Objek pajak tidak valid: "+err.Error())
 			return
 		}
@@ -133,6 +175,32 @@ func Create(c *gin.Context) {
 			httpx.Internal(c, "vendor.Create/contacts", err)
 			return
 		}
+	}
+
+	// Rekening bank. Jumlahnya bebas; yang pertama menjadi rekening utama.
+	//
+	// Klien lama tidak mengirim bank_accounts sama sekali — rekeningnya ada di
+	// kolom BankGroup/BankAccountNumber di badan permintaan. normalizeBankAccounts
+	// menyatukan kedua bentuk itu supaya sisa kode hanya mengenal satu.
+	accounts := normalizeBankAccounts(in)
+	bankAccountIDs := make([]int, 0, len(accounts))
+	for i, b := range accounts {
+		var accountID int
+		if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
+			(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
+			 bank_account_number, bank_currency, bank_country, sort_order)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+			vendorID, b.BankGroup, b.Code3, BankDisplayName(b.Code3, b.AccountNo),
+			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i,
+		).Scan(&accountID); err != nil {
+			httpx.Internal(c, "vendor.Create/bank", err)
+			return
+		}
+		bankAccountIDs = append(bankAccountIDs, accountID)
+	}
+	if err := syncPrimaryBankFromAccounts(tx, vendorID); err != nil {
+		httpx.Internal(c, "vendor.Create/bank-sync", err)
+		return
 	}
 
 	// Vendor Tax Category diturunkan dari objek pajak yang dipilih —
@@ -156,7 +224,52 @@ func Create(c *gin.Context) {
 		"id":              vendorID,
 		"registration_no": registrationNo,
 		"mapping_ids":     mappingIDs,
+		// Dikembalikan supaya form bisa mengunggah buku rekening tiap rekening
+		// tepat setelah registrasi dibuat, sama seperti mapping_ids.
+		"bank_account_ids": bankAccountIDs,
 	})
+}
+
+// countryOr memberi nilai bawaan untuk kolom negara.
+//
+// Registrasi yang dikirim klien lama tidak memuat kolom ini sama sekali.
+// Mengosongkannya membuat mereka tampak "tanpa negara" di export dan di
+// halaman verifikasi, padahal semuanya memang supplier Indonesia.
+func countryOr(code string) string {
+	if strings.TrimSpace(code) == "" {
+		return DefaultCountry
+	}
+	return strings.ToUpper(strings.TrimSpace(code))
+}
+
+// normalizeBankAccounts mengubah dua bentuk kiriman menjadi satu daftar.
+//
+// Rekening tanpa nomor dibuang: baris kosong yang tersimpan akan muncul di
+// panel verifikasi sebagai rekening yang tidak bisa diperiksa siapa pun.
+func normalizeBankAccounts(in model.VendorInput) []model.BankAccountInput {
+	list := in.BankAccounts
+	if len(list) == 0 && strings.TrimSpace(in.BankAccountNumber) != "" {
+		list = []model.BankAccountInput{{
+			BankGroup:   in.BankGroup,
+			Code3:       in.BankName, // klien lama mengirim "BCA_54321"; dipotong di bawah
+			AccountName: in.BankAccountName,
+			AccountNo:   in.BankAccountNumber,
+			Currency:    in.BankCurrency,
+			Country:     in.BankCountry,
+		}}
+		if before, _, found := strings.Cut(list[0].Code3, "_"); found {
+			list[0].Code3 = before
+		}
+	}
+
+	out := make([]model.BankAccountInput, 0, len(list))
+	for _, b := range list {
+		if strings.TrimSpace(b.AccountNo) == "" {
+			continue
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 // ensureSingleDefault memastikan tepat satu objek pajak ditandai default.

@@ -1,0 +1,40 @@
+// Ke mana panggilan /api/* ditujukan.
+//
+// Ada dua susunan penempatan, dan berkas ini satu-satunya tempat yang
+// membedakannya:
+//
+//   Satu asal (lokal, Docker, satu server)
+//     NEXT_PUBLIC_API_URL kosong. URL tetap relatif — "/api/vendors" — dan
+//     rewrite di next.config.ts meneruskannya ke backend. Browser hanya
+//     mengenal satu origin, jadi tidak ada CORS sama sekali.
+//
+//   Dua asal (frontend di Vercel, backend di Railway)
+//     NEXT_PUBLIC_API_URL diisi alamat backend. Browser memanggilnya langsung,
+//     dan backend mengizinkannya lewat ALLOWED_ORIGIN.
+//
+// Susunan kedua bukan selera. Vercel membatasi body permintaan 4,5 MB, sedangkan
+// aplikasi ini menerima dokumen sampai 10 MB — foto KTP atau akta dari ponsel
+// rutin melewatinya. Selama unggahan menumpang rewrite Vercel, berkas sebesar
+// itu ditolak sebelum sampai ke backend, dengan galat yang tidak berasal dari
+// aplikasi ini dan karena itu tidak bisa dijelaskan kepada supplier. Memanggil
+// backend langsung membuat Vercel tidak pernah menyentuh isinya.
+//
+// NEXT_PUBLIC_ wajib: nilainya dibaca di browser. Ini alamat publik, bukan
+// rahasia — ia memang akan terlihat di panel jaringan peramban.
+
+/** Alamat backend, tanpa garis miring di ujung. Kosong = satu asal. */
+const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
+
+/**
+ * URL penuh sebuah endpoint API.
+ *
+ * Menerima path yang diawali "/api/". Path lain dikembalikan apa adanya, supaya
+ * fungsi ini aman dipanggil untuk apa pun tanpa perlu memeriksa lebih dulu.
+ */
+export function apiUrl(path: string): string {
+  if (!BASE || !path.startsWith("/api/")) return path;
+  return BASE + path;
+}
+
+/** true bila frontend dan backend berada di origin berbeda. */
+export const isCrossOrigin = BASE !== "";

@@ -4,6 +4,7 @@
 // localStorage, terpisah dari sesi staf.
 
 import { claimBrowser, clearSession, readSession, writeSession } from "./session";
+import { apiUrl } from "./apiBase";
 
 export const VENDOR_TOKEN_KEY = "jne_vendor_token";
 export const VENDOR_PROFILE_KEY = "jne_vendor_profile";
@@ -47,7 +48,7 @@ export async function vendorFetch(input: string, init: RequestInit = {}): Promis
   const token = getVendorToken();
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(input, { ...init, headers });
+  const res = await fetch(apiUrl(input), { ...init, headers });
   if (res.status === 401) {
     clearVendorSession();
     throw new Error("SESSION_EXPIRED");
@@ -89,7 +90,7 @@ export class AuthError extends Error {
 
 /** postJson memanggil endpoint publik dan melempar pesan error dari backend apa adanya. */
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -115,7 +116,7 @@ export interface AuthOptions {
 }
 
 export function fetchAuthOptions(): Promise<AuthOptions> {
-  return fetch("/api/auth/vendor/options").then((r) => r.json());
+  return fetch(apiUrl("/api/auth/vendor/options")).then((r) => r.json());
 }
 
 /** Respons login/reset yang langsung memberi sesi. */

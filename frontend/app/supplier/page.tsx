@@ -74,14 +74,12 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
               <p className="text-[11px] text-zinc-400">{profile?.email || t("Registrasi & status verifikasi")}</p>
             </div>
           </div>
+          {/* Tidak ada tombol "registrasi baru" di sini.
+              Satu akun hanya punya satu registrasi, jadi tombolnya hanya masuk
+              akal saat belum ada satu pun — dan di keadaan itu ia sudah berdiri
+              di tengah halaman, tempat mata jatuh lebih dulu. */}
           <div className="flex items-center gap-2">
             <LanguageToggle />
-            <Link
-              href="/supplier/registrations/new"
-              className="rounded-lg bg-jne-red px-4 py-2 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
-            >
-              {t("+ Registrasi Baru")}
-            </Link>
             <button
               onClick={onLogout}
               className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
@@ -105,9 +103,11 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
         )}
 
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-jne-navy">
-            {items.length > 1 ? t("Registrasi Saya") : t("Registrasi")}
-          </h2>
+          {/* Selalu tunggal. Judul jamak dulu muncul saat satu akun punya lebih
+              dari satu registrasi; sejak satu akun = satu registrasi, keadaan
+              itu hanya mungkin pada data lama, dan judulnya tidak perlu ikut
+              merawat kemungkinan yang sudah ditutup. */}
+          <h2 className="text-sm font-bold text-jne-navy">{t("Registrasi")}</h2>
           <button onClick={load} className="text-xs font-semibold text-zinc-500 hover:text-jne-navy">
             ↻ {t("Refresh")}
           </button>

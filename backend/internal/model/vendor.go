@@ -35,6 +35,21 @@ type Contact struct {
 	Phone2      string `json:"phone2"`
 }
 
+// SpecialProvision = ketentuan khusus yang bisa menempel pada objek pajak apa
+// pun dan menggantikan tarifnya.
+type SpecialProvision struct {
+	ID               int      `json:"id"`
+	Code             string   `json:"code"`
+	Label            string   `json:"label"`
+	Rate             *float64 `json:"rate"`
+	PphCategory      string   `json:"pph_category"`
+	RequiredDoc      string   `json:"required_doc"`
+	RequiresValidity bool     `json:"requires_validity"`
+	// AppliesTo kosong = semua supplier; "Individual" = hanya perorangan.
+	AppliesTo string `json:"applies_to"`
+	SortOrder int    `json:"sort_order"`
+}
+
 // TaxMapping = satu objek pajak milik vendor, sudah digabung dengan data referensinya.
 type TaxMapping struct {
 	ID             int      `json:"id"`
@@ -49,6 +64,43 @@ type TaxMapping struct {
 	RequiredDoc    string   `json:"required_doc"`
 	KodeBoq        string   `json:"kode_boq"`
 	IsDefault      bool     `json:"is_default"`
+
+	// Ketentuan khusus yang dipilih supplier untuk objek pajak ini, bila ada.
+	// Tarifnya menggantikan Rate di atas — itulah gunanya ketentuan khusus.
+	ProvisionID       *int     `json:"special_provision_id"`
+	ProvisionLabel    string   `json:"special_provision_label"`
+	ProvisionRate     *float64 `json:"special_provision_rate"`
+	ProvisionDoc      string   `json:"special_provision_doc"`
+	ProvisionValidity bool     `json:"special_provision_requires_validity"`
+}
+
+// EffectiveRate mengembalikan tarif yang benar-benar berlaku.
+//
+// Ketentuan khusus ada justru untuk mengubah tarif, jadi tarif objek pajaknya
+// tidak boleh dipakai begitu saja di mana pun. Fungsi ini satu-satunya jawaban
+// atas "berapa tarifnya" supaya panel verifikasi, export, dan ringkasan tidak
+// bisa berbeda.
+func (m TaxMapping) EffectiveRate() *float64 {
+	if m.ProvisionID != nil {
+		return m.ProvisionRate
+	}
+	return m.Rate
+}
+
+// BankAccount = satu rekening bank milik vendor.
+//
+// Vendor boleh punya berapa pun rekening, tanpa batas atas. Rekening pertama
+// adalah rekening utama: ia yang disalin ke kolom bank_* di tabel vendors dan
+// yang ikut ke sheet Vendor Master, sama seperti kontak pertama.
+type BankAccount struct {
+	ID          int    `json:"id"`
+	BankGroup   string `json:"bank_group"`
+	Code3       string `json:"bank_code3"` // singkatan bank, sumber 3 huruf Nama Bank
+	BankName    string `json:"bank_name"`  // "@@@_#####", disusun otomatis
+	AccountName string `json:"bank_account_name"`
+	AccountNo   string `json:"bank_account_number"`
+	Currency    string `json:"bank_currency"`
+	Country     string `json:"bank_country"`
 }
 
 // VendorDocument = satu dokumen yang diupload.
@@ -67,6 +119,10 @@ type VendorDocument struct {
 	UploadedAt string  `json:"uploaded_at"`
 	MappingID  *int    `json:"mapping_id"`
 	KodeBoq    string  `json:"kode_boq"`
+	// BankAccountID terisi untuk buku rekening / rekening koran: dokumen itu
+	// membuktikan satu rekening tertentu, bukan vendornya secara umum.
+	BankAccountID *int   `json:"bank_account_id"`
+	BankLabel     string `json:"bank_label"` // denormalisasi untuk tampilan
 }
 
 // Vendor = satu registrasi supplier beserta seluruh data turunannya.
@@ -78,6 +134,9 @@ type Vendor struct {
 	VendorTaxCategory string `json:"vendor_tax_category"`
 	AddressType       string `json:"address_type"`
 	Address           string `json:"address"`
+	// Country: kode ISO 3166-1 alpha-2. Menentukan apakah kolom wilayah di
+	// bawah dipilih dari daftar (Indonesia) atau diketik bebas (negara lain).
+	Country           string `json:"country"`
 	Province          string `json:"province"`
 	City              string `json:"city"`
 	District          string `json:"district"`
@@ -92,6 +151,13 @@ type Vendor struct {
 	PrimaryContact    string `json:"primary_contact"`
 	NpwpName          string `json:"npwp_name"`
 	NpwpAddress       string `json:"npwp_address"`
+	// Npwp16: NPWP 16 digit wajib pajaknya. Untuk vendor luar negeri kolom ini
+	// menampung Tax Identification Number (TIN) negaranya — nomor yang sama
+	// fungsinya, hanya penerbitnya berbeda.
+	Npwp16            string `json:"npwp_16"`
+	// NpwpNitku: NITKU 22 digit, nomor identitas tempat kegiatan usaha. Kosong
+	// bila supplier tidak punya cabang/unit terdaftar, dan selalu kosong untuk
+	// vendor luar negeri.
 	NpwpNitku         string `json:"npwp_nitku"`
 	PkpStatus         string `json:"pkp_status"`
 	PaymentMethod     string `json:"payment_method"`
@@ -99,6 +165,9 @@ type Vendor struct {
 	BankAccountName   string `json:"bank_account_name"`
 	BankAccountNumber string `json:"bank_account_number"`
 	BankCurrency      string `json:"bank_currency"`
+	// BankCountry: negara tempat rekeningnya dibuka, kode ISO 3166-1 alpha-2.
+	// Tidak selalu sama dengan negara supplier.
+	BankCountry       string `json:"bank_country"`
 
 	// Kolom master-only: tidak ada di form registrasi, diisi manual di master data
 	// (mis. oleh Procurement/Tax/Treasury saat staging ke ERP).
@@ -122,6 +191,15 @@ type Vendor struct {
 	SubmittedAt *string `json:"submitted_at"`
 	ReviewedAt  *string `json:"reviewed_at"`
 
+	// Masa berlaku data, ditetapkan Procurement setelah registrasi disetujui.
+	//
+	// Nil berarti BELUM ditetapkan, bukan berlaku selamanya. Dashboard perlu
+	// membedakan keduanya: yang belum ditetapkan adalah pekerjaan yang belum
+	// selesai, sedangkan yang sudah ditetapkan adalah data yang sedang berjalan.
+	ValidUntil    *string `json:"valid_until"`
+	ValiditySetBy string  `json:"validity_set_by"`
+	ValiditySetAt *string `json:"validity_set_at"`
+
 	// Teams hanya diisi untuk endpoint staf (lihat vendor.AttachTeamStatus).
 	// Sengaja tidak pernah dikirim ke supplier — nama reviewer internal bukan
 	// urusan mereka.
@@ -136,10 +214,11 @@ type Vendor struct {
 	// tersamar di antara ratusan registrasi yang sudah selesai.
 	EditRequestStatus string `json:"edit_request_status,omitempty"`
 
-	CreatedAt string           `json:"created_at"`
-	Contacts  []Contact        `json:"contacts"`
-	Mappings  []TaxMapping     `json:"mappings"`
-	Documents []VendorDocument `json:"documents"`
+	CreatedAt    string           `json:"created_at"`
+	Contacts     []Contact        `json:"contacts"`
+	Mappings     []TaxMapping     `json:"mappings"`
+	BankAccounts []BankAccount    `json:"bank_accounts"`
+	Documents    []VendorDocument `json:"documents"`
 }
 
 // TeamStatus merangkum posisi satu tim verifikator terhadap satu registrasi,

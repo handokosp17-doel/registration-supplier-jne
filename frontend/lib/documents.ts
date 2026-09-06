@@ -5,6 +5,8 @@
 //   staf     → /api/files/<stored_name>
 //   supplier → /api/vendor/files/<stored_name>   (kepemilikan diperiksa server)
 
+import { apiUrl } from "./apiBase";
+
 export type FileKind = "image" | "pdf" | "other";
 
 /** Ekstensi yang bisa ditampilkan langsung sebagai gambar. */
@@ -26,10 +28,10 @@ export function extensionLabel(fileName: string): string {
 
 /** URL dokumen untuk staf JNE. */
 export function staffFileUrl(storedName: string, token: string): string {
-  return `/api/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`;
+  return apiUrl(`/api/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`);
 }
 
 /** URL dokumen untuk supplier — server memeriksa kepemilikannya. */
 export function vendorFileUrl(storedName: string, token: string): string {
-  return `/api/vendor/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`;
+  return apiUrl(`/api/vendor/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`);
 }

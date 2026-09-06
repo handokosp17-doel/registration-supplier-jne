@@ -24,7 +24,18 @@ type Server struct {
 	Port          string // port HTTP backend, mis. "8080"
 	UploadDir     string // folder penyimpanan dokumen
 	FrontendURL   string // base URL frontend, dipakai untuk redirect & link email
-	AllowedOrigin string // nilai Access-Control-Allow-Origin
+	// AllowedOrigin = daftar origin yang boleh memanggil API, dipisah koma.
+	//
+	// Berupa daftar, bukan satu nilai, karena Vercel memberi URL berbeda untuk
+	// setiap deployment: satu untuk produksi dan satu lagi setiap kali ada
+	// preview. Menyimpan hanya satu berarti memilih antara produksi berjalan
+	// atau preview bisa diuji.
+	//
+	// "*" tetap diterima dan berarti semua origin. Itu aman di sini hanya karena
+	// autentikasinya memakai header Authorization, bukan cookie — tidak ada
+	// kredensial yang ikut terkirim otomatis oleh browser. Tetap tidak pantas
+	// dipakai di produksi, dan warn() menyebutnya.
+	AllowedOrigin string
 }
 
 type Database struct {
@@ -65,6 +76,19 @@ type Digest struct {
 	Minute  int
 }
 
+// Validity mengatur pengingat masa berlaku data vendor.
+//
+// Terpisah dari Digest walaupun jamnya sama secara default: ringkasan harian
+// adalah laporan yang boleh dimatikan tanpa akibat, sedangkan pengingat
+// kedaluwarsa adalah satu-satunya cara sistem memberi tahu bahwa sebuah data
+// akan berhenti berlaku. Menggabungkan keduanya di balik satu saklar berarti
+// mematikan yang pertama diam-diam mematikan yang kedua.
+type Validity struct {
+	Enabled bool
+	Hour    int
+	Minute  int
+}
+
 type Review struct {
 	Stages []string // urutan role yang harus menyetujui (maks. 3)
 }
@@ -99,6 +123,7 @@ type Config struct {
 	Accounts      Accounts
 	Review        Review
 	Digest        Digest
+	Validity      Validity
 	Google        Google
 	VendorAccount VendorAccount
 	SMTP          SMTP
@@ -163,6 +188,13 @@ func Load() Config {
 			Enabled: envBool("DAILY_DIGEST_ENABLED", true),
 			Hour:    envHour("DAILY_DIGEST_HOUR", 8),
 			Minute:  envRange("DAILY_DIGEST_MINUTE", 0, 0, 59),
+		},
+		Validity: Validity{
+			Enabled: envBool("VALIDITY_REMINDER_ENABLED", true),
+			// Sejam setelah ringkasan harian: tim internal sudah membuka
+			// dashboard-nya, jadi pengingat yang masuk punya konteks.
+			Hour:   envHour("VALIDITY_REMINDER_HOUR", 9),
+			Minute: envRange("VALIDITY_REMINDER_MINUTE", 0, 0, 59),
 		},
 		Google: Google{
 			ClientID:     envOr("GOOGLE_CLIENT_ID", ""),

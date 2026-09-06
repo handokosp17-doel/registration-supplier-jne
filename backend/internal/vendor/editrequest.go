@@ -342,7 +342,7 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	}
 
 	known := map[string]model.FieldRef{}
-	for _, f := range listFields(v) {
+	for _, f := range listSupplierFields(v) {
 		known[f.Key] = f
 	}
 
@@ -361,12 +361,17 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		key := strings.TrimSpace(f.Key)
 		reviewKey := reviewKeyOfRequest(key)
 
-		ref, ok := known[reviewKey]
-		if !ok {
-			return nil, fmt.Errorf("Data tidak ditemukan pada registrasi ini: %s", key)
-		}
-		if ref.System {
-			return nil, fmt.Errorf("%s dihitung otomatis oleh sistem, jadi tidak bisa diubah", ref.Label)
+		// Data baru belum ada di registrasi ini — memang itu maksudnya. Ia
+		// diperiksa dengan cara lain: kelengkapan kolomnya diuji setelah semua
+		// isian terkumpul (lihat ValidateNewRow di bawah).
+		if !IsNewRowKey(key) && !IsNewDocKey(key) {
+			ref, ok := known[reviewKey]
+			if !ok {
+				return nil, fmt.Errorf("Data tidak ditemukan pada registrasi ini: %s", key)
+			}
+			if ref.System {
+				return nil, fmt.Errorf("%s dihitung otomatis oleh sistem, jadi tidak bisa diubah", ref.Label)
+			}
 		}
 
 		sent[key] = f.NewValue
@@ -376,6 +381,23 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		if !seenReview[reviewKey] {
 			seenReview[reviewKey] = true
 			askedReview = append(askedReview, reviewKey)
+		}
+	}
+
+	// Data baru diperiksa sebagai satu kesatuan: kolom wajibnya harus lengkap
+	// dan isinya sah. Diperiksa di sini, bukan saat Procurement menyetujui,
+	// supaya persetujuan tidak pernah gagal di tengah jalan.
+	{
+		kunci := make([]string, 0, len(sent))
+		for k := range sent {
+			kunci = append(kunci, k)
+		}
+		sortStrings(kunci)
+		urut, perBaris := groupNewRows(kunci, func(k string) string { return sent[k] })
+		for _, row := range urut {
+			if err := ValidateNewRow(row, perBaris[row]); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -400,12 +422,14 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		sent[key] = "" // wajib diisi; ketiadaan isi ditangkap di bawah
 	}
 
-	// Dokumen pendukungnya ikut ditarik, bukan sekadar disebut di keterangan.
+	// Dokumen pendukungnya ikut ditarik supaya terlihat dan mudah diganti —
+	// tetapi tidak dipaksa.
 	//
-	// Mengubah nama pada NPWP tanpa mengganti kartunya menghasilkan data yang
-	// tidak bisa dibuktikan: yang tercatat nama baru, yang terlampir kartu lama.
-	// Jadi begitu blok yang punya dokumen wajib tersentuh, baris dokumennya ikut
-	// masuk permintaan dan berkas penggantinya wajib dilampirkan.
+	// Berkasnya belum tentu berubah. Mengubah alamat pada NPWP tidak membuat
+	// kartu NPWP-nya menjadi kartu lain, dan meminta supplier mengunggah ulang
+	// berkas yang sama persis hanya memindahkan pekerjaan tanpa menambah bukti.
+	// Kalau memang perlu bukti baru, Procurement yang menilainya saat menyetujui
+	// — mereka melihat isi usulannya, bukan hanya daftar namanya.
 	for _, b := range workflow.BlocksTouched(askedReview) {
 		if strings.TrimSpace(b.RequiredDoc) == "" {
 			continue
@@ -442,22 +466,63 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 			reason = fallbackReason
 		}
 
+		label := FieldLabel(v, key)
+		if IsNewRowKey(key) {
+			// FieldLabel mencari di daftar field yang ada; data baru belum ada
+			// di sana, jadi namanya dirakit dari jenis dan kolomnya.
+			label = NewRowLabel(key) + " — " + columnLabel(key)
+		}
+		if IsNewDocKey(key) {
+			// Jenis dokumennya dikirim sebagai nilai, bukan sebagai bagian key:
+			// nama jenis memuat spasi, garis miring, dan tanda kurung.
+			jenis := strings.TrimSpace(sent[key])
+			if jenis == "" {
+				return nil, errors.New("Jenis dokumen baru belum dipilih")
+			}
+			label = "Dokumen Baru — " + jenis
+		}
+
 		p := proposal{
 			Key:       key,
-			Label:     FieldLabel(v, key),
+			Label:     label,
 			Requested: !fromBlock[key],
-			OldValue:  currentValueOf(v, key),
+			// Data baru tidak punya isi sebelumnya; itu yang membedakannya dari
+			// perubahan, dan panel Procurement menampilkannya sebagai "(kosong)".
+			OldValue: currentValueOf(v, key),
 			Reason:    reason,
 			GroupKey:  group,
 		}
 
 
 		if strings.HasPrefix(key, "document.") {
-			file, stored, err := saveProposedFile(c, v.ID, key, p.Label)
+			file, stored, err := saveProposedFile(c, v.ID, key)
+			if errors.Is(err, errNoProposedFile) && IsNewDocKey(key) {
+				// Dokumen baru tanpa berkas tidak ada isinya sama sekali —
+				// berbeda dari dokumen lama yang berkasnya memang tidak diganti.
+				return nil, fmt.Errorf("Berkas untuk %s belum dilampirkan", p.Label)
+			}
+			if errors.Is(err, errNoProposedFile) {
+				// Dokumen yang ikut karena bloknya: tanpa berkas berarti memang
+				// tidak diganti, jadi barisnya dibuang — persis seperti anggota
+				// blok yang isinya tidak berubah.
+				if !p.Requested {
+					continue
+				}
+				// Dokumen yang dipilih sendiri: supplier bermaksud menggantinya
+				// tetapi berkasnya belum terlampir. Itu memang perlu dikatakan.
+				return nil, fmt.Errorf("Berkas pengganti untuk %s belum dilampirkan", p.Label)
+			}
 			if err != nil {
 				return nil, err
 			}
-			p.FileName, p.StoredName, p.NewValue = file, stored, file
+			p.FileName, p.StoredName = file, stored
+			if IsNewDocKey(key) {
+				// Jenis dokumen harus bertahan sampai penerapan — itulah yang
+				// menentukan baris apa yang dibuat nanti.
+				p.NewValue = strings.TrimSpace(sent[key])
+			} else {
+				p.NewValue = file
+			}
 		} else {
 			value := strings.TrimSpace(sent[key])
 
@@ -523,7 +588,7 @@ func currentValueOf(v *model.Vendor, key string) string {
 
 	switch {
 	case len(p) == 2 && (p[0] == "vendor" || p[0] == "document"):
-		for _, f := range listFields(v) {
+		for _, f := range listSupplierFields(v) {
 			if f.Key == key {
 				return f.Value
 			}
@@ -572,12 +637,16 @@ func currentValueOf(v *model.Vendor, key string) string {
 //
 // Berkasnya sudah masuk direktori unggahan sejak diajukan, tetapi belum
 // menggantikan apa pun. Kalau permintaannya ditolak, berkas ini dihapus.
-func saveProposedFile(c *gin.Context, vendorID int, key, label string) (fileName, storedName string, err error) {
+// errNoProposedFile menandai "tidak ada berkas dilampirkan" sebagai keadaan
+// biasa, bukan kesalahan. Pemanggilnya yang memutuskan artinya: dokumen yang
+// dipilih sendiri berarti supplier memang mau menggantinya, sedangkan dokumen
+// yang ikut karena bloknya cukup dilewati.
+var errNoProposedFile = errors.New("tidak ada berkas pengganti")
+
+func saveProposedFile(c *gin.Context, vendorID int, key string) (fileName, storedName string, err error) {
 	file, ferr := c.FormFile("file." + key)
 	if ferr != nil {
-		return "", "", fmt.Errorf(
-			"Berkas %s terbaru wajib dilampirkan — perubahan ini tidak bisa dibuktikan dengan berkas lama",
-			label)
+		return "", "", errNoProposedFile
 	}
 	if file.Size > maxDocumentSize {
 		return "", "", fmt.Errorf("Ukuran berkas %s melebihi 10 MB", file.Filename)
@@ -903,8 +972,48 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	}
 	rows.Close()
 
+	// Data baru disisipkan lebih dulu, sebagai satu baris utuh.
+	//
+	// Kolomnya tersimpan terpisah seperti perubahan biasa, tetapi tidak bisa
+	// diterapkan satu per satu: sebuah kontak lahir sekali dengan seluruh
+	// kolomnya, bukan lima kali sebagian-sebagian.
+	{
+		kunci := make([]string, 0, len(list))
+		isi := map[string]string{}
+		for _, a := range list {
+			kunci = append(kunci, a.key)
+			isi[a.key] = a.newValue
+		}
+		urut, perBaris := groupNewRows(kunci, func(k string) string { return isi[k] })
+		for _, row := range urut {
+			ringkas, err := insertNewRow(tx, v.ID, row, perBaris[row])
+			if err != nil {
+				httpx.BadRequest(c, err.Error())
+				return
+			}
+			LogFieldChange(tx, v.ID, v.Revision, row, NewRowLabel(row), "", ringkas, ActorSupplier)
+		}
+	}
+
 	for _, a := range list {
+		// Kolom data baru sudah ikut tersisip di atas.
+		if IsNewRowKey(a.key) {
+			continue
+		}
+
 		label := FieldLabel(v, a.key)
+
+		// Dokumen yang belum pernah ada dibuat barisnya, bukan ditukar
+		// berkasnya — tidak ada berkas lama untuk ditukar.
+		if IsNewDocKey(a.key) {
+			if err := insertNewDocument(tx, v.ID, a.newValue, a.fileName, a.storedName); err != nil {
+				httpx.BadRequest(c, err.Error())
+				return
+			}
+			LogFieldChange(tx, v.ID, v.Revision, a.key, "Dokumen Baru — "+a.newValue,
+				"", a.fileName, ActorSupplier)
+			continue
+		}
 
 		if a.storedName != "" {
 			if err := replaceDocumentFile(tx, v.ID, a.key, a.fileName, a.storedName); err != nil {
@@ -922,6 +1031,10 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 
 	if err := syncPrimaryContactFromContacts(tx, v.ID); err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/sync", err)
+		return
+	}
+	if err := syncPrimaryBankFromAccounts(tx, v.ID); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/bank-sync", err)
 		return
 	}
 	if _, err := tx.Exec(`

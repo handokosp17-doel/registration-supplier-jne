@@ -1,0 +1,238 @@
+package vendor
+
+// Penambahan data berulang lewat permintaan ubah.
+//
+// Sampai sini, permintaan ubah hanya bisa MENGUBAH data yang sudah ada. Supplier
+// yang ganti bendahara atau membuka rekening kedua tidak punya jalan sama
+// sekali — harus menghubungi tim internal, dan tim internal tidak punya layar
+// untuk itu.
+//
+// Key data baru memakai penanda yang tidak mungkin bentrok dengan id asli:
+//
+//	contact.baru1.first_name
+//	bank.baru2.bank_account_number
+//
+// Bentuknya sengaja sama dengan key perbaikan biasa supaya seluruh jalur yang
+// sudah ada — pengelompokan alasan, daftar usulan, riwayat — bekerja tanpa tahu
+// bedanya. Yang membedakan hanya dua tempat: pemeriksaan "data ini ada atau
+// tidak" saat pengajuan, dan penerapan saat disetujui, di mana beberapa kolom
+// harus jadi satu INSERT alih-alih beberapa UPDATE.
+//
+// Objek pajak sengaja TIDAK ikut. Ia mewajibkan Surat PKS/Penawaran per objek
+// dan terikat kategori pajak vendor; menambahnya di sini berarti menegakkan
+// kewajiban dokumen di jalur yang belum punya mekanismenya.
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// newRowMarker mengawali bagian id pada key data baru.
+const newRowMarker = "baru"
+
+// newRowKinds membatasi jenis data yang boleh ditambah, beserta kolom yang
+// wajib ada sebelum barisnya boleh dibuat.
+var newRowKinds = map[string][]string{
+	"contact": {"first_name", "contact_type", "phone"},
+	"bank": {
+		"bank_group", "bank_account_name", "bank_account_number",
+		"bank_currency", "bank_country",
+	},
+}
+
+// IsNewRowKey menjawab apakah sebuah key perbaikan menunjuk data yang belum ada.
+//
+// Bentuknya <jenis>.baru<N>.<kolom>; "baru" tidak pernah menjadi id sungguhan
+// karena id di database selalu angka.
+func IsNewRowKey(key string) bool {
+	p := strings.Split(key, ".")
+	if len(p) != 3 {
+		return false
+	}
+	if _, ok := newRowKinds[p[0]]; !ok {
+		return false
+	}
+	return strings.HasPrefix(p[1], newRowMarker)
+}
+
+// IsNewDocKey menjawab apakah key menunjuk DOKUMEN yang belum pernah diunggah.
+//
+// Bentuknya document.baru<N> — dua bagian, bukan tiga, karena sebuah dokumen
+// tidak punya kolom: yang menentukannya hanya jenis dan berkasnya. Jenisnya
+// dibawa di new_value, bukan di dalam key, supaya nama jenis yang memuat titik
+// atau garis miring tidak pernah memecah key-nya.
+func IsNewDocKey(key string) bool {
+	p := strings.Split(key, ".")
+	return len(p) == 2 && p[0] == "document" && strings.HasPrefix(p[1], newRowMarker)
+}
+
+// insertNewDocument mencatat dokumen yang baru diunggah lewat permintaan ubah.
+func insertNewDocument(tx *sql.Tx, vendorID int, docType, fileName, storedName string) error {
+	if strings.TrimSpace(docType) == "" {
+		return errors.New("Jenis dokumen baru tidak disebutkan")
+	}
+	if _, err := tx.Exec(`INSERT INTO vendor_documents
+		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to)
+		VALUES ($1,$2,'',$3,$4,NULL,NULL)`,
+		vendorID, docType, fileName, storedName); err != nil {
+		return errors.New("Gagal menambahkan dokumen baru")
+	}
+	return nil
+}
+
+// IsNewRowReviewKey sama, untuk key review (<jenis>.baru<N>).
+func IsNewRowReviewKey(key string) bool {
+	p := strings.Split(key, ".")
+	if len(p) != 2 {
+		return false
+	}
+	_, ok := newRowKinds[p[0]]
+	return ok && strings.HasPrefix(p[1], newRowMarker)
+}
+
+// NewRowLabel menamai data baru untuk ditampilkan ke supplier dan Procurement.
+func NewRowLabel(reviewKey string) string {
+	switch {
+	case strings.HasPrefix(reviewKey, "contact."):
+		return "Kontak Baru"
+	case strings.HasPrefix(reviewKey, "bank."):
+		return "Rekening Baru"
+	default:
+		return "Data Baru"
+	}
+}
+
+// columnLabel menamai satu kolom data baru, mis. "Nomor Handphone 1".
+//
+// Diambil dari aturan pengisian yang sama dengan formulir registrasi, supaya
+// supplier membaca nama kolom yang persis sama di kedua tempat.
+func columnLabel(key string) string {
+	p := strings.Split(key, ".")
+	if len(p) != 3 {
+		return key
+	}
+	if r, ok := rules[p[0]+"."+p[2]]; ok {
+		return r.Label
+	}
+	return p[2]
+}
+
+// ValidateNewRow memeriksa satu data baru sudah lengkap sebelum diajukan.
+//
+// cols berisi kolom yang dikirim supplier beserta isinya. Kolom wajib yang
+// kosong ditolak di sini, bukan saat penerapan: permintaan yang lolos ke
+// Procurement seharusnya sudah pasti bisa diterapkan, supaya persetujuan tidak
+// gagal di tengah jalan dengan pesan teknis.
+func ValidateNewRow(reviewKey string, cols map[string]string) error {
+	kind := strings.SplitN(reviewKey, ".", 2)[0]
+	wajib, ok := newRowKinds[kind]
+	if !ok {
+		return fmt.Errorf("Jenis data baru tidak dikenal: %s", reviewKey)
+	}
+
+	label := NewRowLabel(reviewKey)
+	for _, col := range wajib {
+		if strings.TrimSpace(cols[col]) == "" {
+			r, ada := rules[kind+"."+col]
+			nama := col
+			if ada {
+				nama = r.Label
+			}
+			return fmt.Errorf("%s: %s wajib diisi", label, nama)
+		}
+	}
+
+	// Kolom yang dikirim harus dikenal DAN isinya sah menurut aturan yang sama
+	// dengan formulir registrasi — tidak ada jalur yang lebih longgar.
+	for col, val := range cols {
+		if _, ada := rules[kind+"."+col]; !ada {
+			return fmt.Errorf("%s: kolom %s tidak dikenal", label, col)
+		}
+		// ValidateFieldValue menerima key perbaikan 3 bagian dan mengambil
+		// aturannya dari bagian KETIGA (lihat ruleKeyOf). Jadi kolomnya harus
+		// di belakang — "contact.x.phone", bukan "contact.phone.x".
+		if err := ValidateFieldValue(kind+"."+newRowMarker+"."+col, val); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+	}
+	return nil
+}
+
+// insertNewRow membuat satu baris baru dari kolom yang diajukan.
+//
+// Mengembalikan keterangan singkat untuk riwayat perubahan, supaya "kontak
+// ditambahkan" bisa ditelusuri sama seperti "nomor telepon diubah".
+func insertNewRow(tx *sql.Tx, vendorID int, reviewKey string, cols map[string]string) (string, error) {
+	switch strings.SplitN(reviewKey, ".", 2)[0] {
+	case "contact":
+		return insertContactRow(tx, vendorID, cols)
+	case "bank":
+		return insertBankRow(tx, vendorID, cols)
+	default:
+		return "", fmt.Errorf("Jenis data baru tidak dikenal: %s", reviewKey)
+	}
+}
+
+func insertContactRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, error) {
+	full := ContactFullName(cols["first_name"], cols["last_name"])
+
+	// sort_order diletakkan di belakang yang sudah ada: kontak pertama tetap
+	// kontak utama, dan menambah kontak tidak boleh diam-diam memindahkan
+	// nomor yang dipakai sistem lain.
+	if _, err := tx.Exec(`INSERT INTO vendor_contacts
+		(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
+		VALUES ($1,$2,$3,$4,$5,'',$6,$7,
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_contacts WHERE vendor_id = $1), 0))`,
+		vendorID, cols["first_name"], cols["last_name"], full,
+		cols["contact_type"], cols["phone"], cols["phone2"]); err != nil {
+		return "", errors.New("Gagal menambahkan kontak baru")
+	}
+	return strings.TrimSpace(full + " · " + cols["contact_type"]), nil
+}
+
+func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, error) {
+	code3 := cols["bank_code3"]
+	if strings.TrimSpace(code3) == "" {
+		// Klien lama tidak mengirim singkatannya. Nama banknya sendiri jadi
+		// sumber tiga hurufnya — sama seperti perlakuan bank luar negeri.
+		code3 = cols["bank_group"]
+	}
+
+	if _, err := tx.Exec(`INSERT INTO vendor_bank_accounts
+		(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
+		 bank_account_number, bank_currency, bank_country, sort_order)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_bank_accounts WHERE vendor_id = $1), 0))`,
+		vendorID, cols["bank_group"], code3,
+		BankDisplayName(code3, cols["bank_account_number"]),
+		cols["bank_account_name"], cols["bank_account_number"],
+		cols["bank_currency"], countryOr(cols["bank_country"])); err != nil {
+		return "", errors.New("Gagal menambahkan rekening baru")
+	}
+	return strings.TrimSpace(cols["bank_group"] + " · " + cols["bank_account_number"]), nil
+}
+
+// groupNewRows memilah kolom-kolom data baru menurut barisnya.
+//
+// Urutan key dijaga stabil supaya dua permintaan dengan isi sama menghasilkan
+// urutan penyisipan yang sama — riwayat jadi bisa dibandingkan.
+func groupNewRows(keys []string, valueOf func(string) string) (order []string, byRow map[string]map[string]string) {
+	byRow = map[string]map[string]string{}
+	for _, k := range keys {
+		if !IsNewRowKey(k) {
+			continue
+		}
+		p := strings.Split(k, ".")
+		row := p[0] + "." + p[1]
+		if byRow[row] == nil {
+			byRow[row] = map[string]string{}
+			order = append(order, row)
+		}
+		byRow[row][p[2]] = valueOf(k)
+	}
+	sort.Strings(order)
+	return order, byRow
+}

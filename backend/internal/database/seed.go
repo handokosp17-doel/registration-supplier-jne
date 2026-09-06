@@ -15,6 +15,54 @@ import (
 //go:embed pph_seed.json
 var pphSeedJSON []byte
 
+//go:embed provision_seed.json
+var provisionSeedJSON []byte
+
+// SeedSpecialProvisions mengisi daftar ketentuan khusus.
+//
+// Label dan tarifnya bisa berubah kalau aturan pajaknya berubah, jadi baris
+// yang sudah ada diperbarui — bukan dilewati seperti pph_reference. Kuncinya
+// `code`, yang tidak ikut berubah saat labelnya diperhalus.
+func SeedSpecialProvisions() {
+	var list []model.SpecialProvision
+	if err := json.Unmarshal(provisionSeedJSON, &list); err != nil {
+		log.Fatalf("seed: provision_seed.json tidak bisa dibaca: %v", err)
+	}
+
+	tx, err := DB.Begin()
+	if err != nil {
+		log.Fatalf("seed: gagal memulai transaksi ketentuan khusus: %v", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`INSERT INTO special_provisions
+		(code, label, rate, pph_category, required_doc, requires_validity, applies_to, sort_order)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		ON CONFLICT (code) DO UPDATE SET
+			label = EXCLUDED.label,
+			rate = EXCLUDED.rate,
+			pph_category = EXCLUDED.pph_category,
+			required_doc = EXCLUDED.required_doc,
+			requires_validity = EXCLUDED.requires_validity,
+			applies_to = EXCLUDED.applies_to,
+			sort_order = EXCLUDED.sort_order`)
+	if err != nil {
+		log.Fatalf("seed: gagal menyiapkan statement ketentuan khusus: %v", err)
+	}
+	defer stmt.Close()
+
+	for _, p := range list {
+		if _, err := stmt.Exec(p.Code, p.Label, p.Rate, p.PphCategory,
+			p.RequiredDoc, p.RequiresValidity, p.AppliesTo, p.SortOrder); err != nil {
+			log.Fatalf("seed: gagal menyisipkan ketentuan khusus: %v", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		log.Fatalf("seed: gagal commit ketentuan khusus: %v", err)
+	}
+	log.Printf("database: seed special_provisions — %d baris", len(list))
+}
+
 func SeedPphReference() {
 	cleanupLegacyIndividualRows()
 

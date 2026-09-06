@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secretpassword}
       POSTGRES_DB: ${POSTGRES_DB:-mydatabase}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -45,7 +45,13 @@ services:
   # Volume yang menyertainya: clamav_data (basis data signature ~350 MB).
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      # Sasaran "dev" membawa .env.development ke dalam image; sasaran bawaan
+      # (prod) tidak. Ditulis eksplisit di sini karena tanpa berkas itu
+      # REVIEW_STAGES tidak terbaca dan hanya akun admin yang dibuat — lihat
+      # komentar di backend/Dockerfile.
+      target: dev
     container_name: gin_backend
     ports:
       - "8080:8080"
@@ -60,12 +66,17 @@ services:
       # Di dalam docker, host database adalah "db", bukan localhost.
       # Nilai di sini menimpa isi .env karena environment asli selalu menang.
       DATABASE_URL: postgres://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secretpassword}@db:5432/${POSTGRES_DB:-mydatabase}?sslmode=disable
-      UPLOAD_DIR: /root/uploads
+      # Berpindah dari /root/uploads sejak container berjalan sebagai pengguna
+      # biasa: /root tidak lagi bisa ditulis, dan folder data yang berdiri
+      # sendiri membuat "mana yang harus di-backup" terjawab tanpa membaca
+      # konfigurasi. Volume lama bernama upload_data ikut dipindah mount-nya di
+      # bawah; isi yang sudah ada tetap terbaca karena volumenya sama.
+      UPLOAD_DIR: /data/uploads
       # Zona waktu container. Menentukan jam berapa ringkasan harian dikirim —
       # tanpa ini container berjalan di UTC dan DAILY_DIGEST_HOUR meleset 7 jam.
       TZ: ${TZ:-Asia/Jakarta}
     volumes:
-      - upload_data:/root/uploads
+      - upload_data:/data/uploads
     depends_on:
       db:
         condition: service_healthy

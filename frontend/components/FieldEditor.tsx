@@ -12,8 +12,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
 import { BANKS } from "@/lib/banks";
 import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
-import { FieldBlock, FieldRule } from "@/lib/types";
+import { COUNTRIES } from "@/lib/countries";
+import { CURRENCIES } from "@/lib/currencies";
+import { blockOwns, FieldBlock, FieldRule } from "@/lib/types";
 import { Translate, useI18n } from "@/lib/i18n";
+import { apiUrl } from "@/lib/apiBase";
 
 export const fixInputCls =
   "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
@@ -34,7 +37,7 @@ export function useFieldRules() {
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/reference/field-rules")
+    fetch(apiUrl("/api/reference/field-rules"))
       .then((r) => r.json())
       .then((d: RulesResponse) => {
         if (alive) setData(d);
@@ -60,7 +63,7 @@ export function useFieldRules() {
 
   const blockOf = useCallback(
     (fieldKey: string): FieldBlock | undefined =>
-      data?.blocks?.find((b) => b.fields.includes(fieldKey)),
+      data?.blocks?.find((b) => blockOwns(b, fieldKey)),
     [data]
   );
 
@@ -129,6 +132,31 @@ export function FieldEditor({
     );
   }
 
+  // Negara & mata uang disimpan sebagai kode ISO, tetapi yang dipilih orang
+  // adalah namanya. Tanpa dua cabang ini keduanya jatuh ke kotak teks biasa,
+  // dan supplier bisa mengetik "Indonesia" ke kolom yang hanya menerima "ID".
+  if (rule?.source === "country") {
+    return (
+      <SearchableSelect
+        options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))}
+        selected={value}
+        onSelect={onChange}
+        placeholder={t("Pilih Negara")}
+      />
+    );
+  }
+
+  if (rule?.source === "currency") {
+    return (
+      <SearchableSelect
+        options={CURRENCIES.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
+        selected={value}
+        onSelect={onChange}
+        placeholder={t("Pilih Mata Uang")}
+      />
+    );
+  }
+
   if (rule?.source === "bank") {
     return (
       <SearchableSelect
@@ -189,12 +217,26 @@ export function isAddressKey(fixKey: string) {
 export function AddressEditor({
   values,
   onChange,
+  editable,
 }: {
   /** Nilai saat ini per key, mis. { "vendor.province": "Jawa Barat" } */
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
+  /**
+   * Tingkat mana yang boleh diubah. Tanpa ini, memilih kota otomatis menulis
+   * ulang provinsi, kecamatan, dan kelurahan — padahal verifikator mungkin
+   * hanya menolak kotanya. Yang tidak boleh diubah tetap TAMPIL, karena
+   * memilih kota tanpa melihat provinsinya tidak masuk akal, tetapi terkunci.
+   */
+  editable?: (key: string) => boolean;
 }) {
   const { t } = useI18n();
+  const can = (k: string) => (editable ? editable(k) : true);
+  // Penulisan disaring di satu tempat: setiap pengosongan tingkat bawah lewat
+  // sini juga, jadi tidak ada jalur yang bisa menembus penguncian.
+  const put = (key: string, value: string) => {
+    if (can(key)) onChange(key, value);
+  };
   const province = values["vendor.province"] ?? "";
   const city = values["vendor.city"] ?? "";
   const district = values["vendor.district"] ?? "";
@@ -267,19 +309,19 @@ export function AddressEditor({
   // Mengganti tingkat atas mengosongkan tingkat di bawahnya, supaya tidak
   // tersisa kecamatan dari kota yang lama.
   const pickProvince = (code: string) => {
-    onChange("vendor.province", PROVINCES.find((p) => p.code === code)?.name ?? "");
-    onChange("vendor.city", "");
-    onChange("vendor.district", "");
-    onChange("vendor.village", "");
+    put("vendor.province", PROVINCES.find((p) => p.code === code)?.name ?? "");
+    put("vendor.city", "");
+    put("vendor.district", "");
+    put("vendor.village", "");
   };
   const pickCity = (code: string) => {
-    onChange("vendor.city", cities.find((c) => c.code === code)?.name ?? "");
-    onChange("vendor.district", "");
-    onChange("vendor.village", "");
+    put("vendor.city", cities.find((c) => c.code === code)?.name ?? "");
+    put("vendor.district", "");
+    put("vendor.village", "");
   };
   const pickDistrict = (code: string) => {
-    onChange("vendor.district", districts.find((d) => d.code === code)?.name ?? "");
-    onChange("vendor.village", "");
+    put("vendor.district", districts.find((d) => d.code === code)?.name ?? "");
+    put("vendor.village", "");
   };
 
   return (
@@ -291,6 +333,7 @@ export function AddressEditor({
           displayLabel={province}
           onSelect={pickProvince}
           placeholder={t("Pilih Provinsi")}
+          disabled={!can("vendor.province")}
         />
       </Labeled>
       <Labeled label={t("Kota/Kabupaten")}>
@@ -300,7 +343,7 @@ export function AddressEditor({
           displayLabel={city}
           onSelect={pickCity}
           placeholder={provinceCode ? t("Pilih Kota/Kabupaten") : t("Pilih provinsi dulu")}
-          disabled={!provinceCode}
+          disabled={!provinceCode || !can("vendor.city")}
         />
       </Labeled>
       <Labeled label={t("Kecamatan")}>
@@ -310,7 +353,7 @@ export function AddressEditor({
           displayLabel={district}
           onSelect={pickDistrict}
           placeholder={cityCode ? t("Pilih Kecamatan") : t("Pilih kota dulu")}
-          disabled={!cityCode}
+          disabled={!cityCode || !can("vendor.district")}
           loading={loadingD}
         />
       </Labeled>
@@ -318,9 +361,9 @@ export function AddressEditor({
         <SearchableSelect
           options={villages.map((v) => ({ value: v.name, label: v.name }))}
           selected={village}
-          onSelect={(v) => onChange("vendor.village", v)}
+          onSelect={(v) => put("vendor.village", v)}
           placeholder={districtCode ? t("Pilih Kelurahan/Desa") : t("Pilih kecamatan dulu")}
-          disabled={!districtCode}
+          disabled={!districtCode || !can("vendor.village")}
           loading={loadingV}
         />
       </Labeled>

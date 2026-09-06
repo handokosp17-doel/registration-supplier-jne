@@ -2,14 +2,22 @@
 
 // Antrean email yang belum sampai.
 //
-// Panel ini hanya muncul kalau ada yang perlu dilihat. Antrean yang sehat tidak
-// menampilkan apa pun — dashboard tidak perlu satu kartu tetap berisi "0 email
-// gagal", karena kartu yang selalu ada akan berhenti dibaca justru pada hari ia
-// akhirnya berisi sesuatu.
+// Panel ini punya dua tempat tinggal, dan keduanya menuntut perilaku berbeda:
+//
+//   di dashboard (showWhenEmpty tidak diisi) — muncul hanya kalau ada yang
+//     perlu dilihat. Dashboard tidak butuh kartu tetap berisi "0 email gagal",
+//     karena kartu yang selalu ada akan berhenti dibaca justru pada hari ia
+//     akhirnya berisi sesuatu.
+//
+//   di menu Sistem (showWhenEmpty) — SELALU mengatakan sesuatu. Orang yang
+//     menekan "Sistem" sedang bertanya; mengembalikan layar kosong bukan
+//     jawaban. Versi sebelumnya mengembalikan null di sini, dan yang tersisa di
+//     layar hanyalah satu kalimat menggantung — "Antrean yang sehat tidak
+//     menampilkan apa pun di sini." — tanpa apa pun yang dijelaskannya.
 //
 // Endpointnya khusus admin. Alih-alih menanyakan peran lebih dulu lalu memilih
-// merender atau tidak, komponen ini cukup memanggil dan diam bila ditolak:
-// server tetap penjaga sebenarnya, dan satu permintaan lebih sedikit.
+// merender atau tidak, komponen ini cukup memanggil dan menyesuaikan diri bila
+// ditolak: server tetap penjaga sebenarnya, dan satu permintaan lebih sedikit.
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -26,9 +34,19 @@ interface QueueResponse {
   entries: EmailQueueEntry[];
 }
 
-export default function EmailQueuePanel({ onSessionExpired }: { onSessionExpired: () => void }) {
+export default function EmailQueuePanel({
+  onSessionExpired,
+  showWhenEmpty,
+}: {
+  onSessionExpired: () => void;
+  /** Tetap tampilkan keadaan antrean walaupun sedang bersih. Lihat catatan di atas. */
+  showWhenEmpty?: boolean;
+}) {
   const { t, tf } = useI18n();
   const [data, setData] = useState<QueueResponse | null>(null);
+  // Dibedakan dari data === null: "belum dijawab" dan "ditolak" terlihat sama
+  // dari luar, padahal yang pertama tidak boleh menampilkan apa-apa dulu.
+  const [phase, setPhase] = useState<"loading" | "ready" | "denied">("loading");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | "all" | null>(null);
   const [notice, setNotice] = useState("");
@@ -36,11 +54,15 @@ export default function EmailQueuePanel({ onSessionExpired }: { onSessionExpired
 
   const load = useCallback(() => {
     adminJson<QueueResponse>("/api/email-queue")
-      .then((d) => setData(d))
+      .then((d) => {
+        setData(d);
+        setPhase("ready");
+      })
       .catch((e: Error) => {
         if (isSessionExpired(e)) return onSessionExpired();
-        // Bukan admin, atau antreannya belum bisa dibaca. Diam saja.
+        // Bukan admin, atau antreannya belum bisa dibaca.
         setData(null);
+        setPhase("denied");
       });
   }, [onSessionExpired]);
 
@@ -67,8 +89,23 @@ export default function EmailQueuePanel({ onSessionExpired }: { onSessionExpired
 
   const summary = data?.summary;
   const entries = data?.entries ?? [];
-  if (!summary) return null;
-  if (summary.pending === 0 && summary.failed === 0) return null;
+  const bersih = Boolean(summary) && summary!.pending === 0 && summary!.failed === 0;
+
+  if (phase === "loading") return null;
+
+  if (!summary || bersih) {
+    if (!showWhenEmpty) return null;
+    return (
+      <Quiet
+        text={
+          phase === "denied"
+            ? t("Antrean email hanya dapat dilihat dengan akun admin.")
+            : t("Antrean email bersih — tidak ada yang gagal atau menunggu kirim.")
+        }
+        ok={phase !== "denied"}
+      />
+    );
+  }
 
   const tone = summary.failed > 0 ? "red" : "amber";
 
@@ -189,5 +226,24 @@ export default function EmailQueuePanel({ onSessionExpired }: { onSessionExpired
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Keadaan yang tidak menuntut apa pun, tetapi tetap perlu dikatakan.
+ *
+ * Sengaja tidak berbentuk kartu berwarna seperti panel di atasnya: yang ini
+ * kabar baik, dan kabar baik yang digambar sekeras kabar buruk akan menumpulkan
+ * keduanya.
+ */
+function Quiet({ text, ok }: { text: string; ok: boolean }) {
+  return (
+    <div className="mb-5 flex items-center gap-2 rounded-2xl border border-jne-border bg-white px-4 py-3 shadow-sm sm:px-5">
+      <span
+        className={`size-[7px] shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-zinc-300"}`}
+        aria-hidden
+      />
+      <p className="text-xs text-zinc-500">{text}</p>
+    </div>
   );
 }

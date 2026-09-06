@@ -46,7 +46,16 @@ const (
 	SourceDistrict = "district"
 	SourceVillage  = "village"
 	SourceBank     = "bank"
+	SourceCountry  = "country"
+	SourceCurrency = "currency"
 )
+
+// DefaultCountry = kode ISO 3166-1 alpha-2 Indonesia.
+//
+// Dipakai sebagai isian bawaan kolom negara. Hampir seluruh supplier JNE ada di
+// sini, dan registrasi yang dikirim klien lama tidak memuat kolomnya sama
+// sekali.
+const DefaultCountry = "ID"
 
 // FieldRule = aturan pengisian satu field.
 type FieldRule struct {
@@ -68,8 +77,11 @@ type FieldRule struct {
 
 var (
 	reDigits = regexp.MustCompile(`^[0-9]+$`)
-	reNpwp   = regexp.MustCompile(`^[0-9./ -]+$`)
-	reEmail  = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	// Nomor pajak: angka untuk NPWP Indonesia, huruf+angka untuk TIN asing.
+	reTaxID = regexp.MustCompile(`^[A-Za-z0-9./ -]+$`)
+	// Nomor rekening: angka untuk bank Indonesia, huruf+angka untuk IBAN.
+	reAccountNo = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+	reEmail     = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 )
 
 // rules dikunci pada key kanonik:
@@ -89,7 +101,7 @@ var rules = map[string]*FieldRule{
 	},
 	"vendor.address_type": {
 		Label: "Jenis Alamat", Input: InputSelect, Required: true,
-		Options: []string{"Head Office", "Personal"},
+		Options: []string{"Head Office", "Personal", "Branch"},
 	},
 	"vendor.address": {
 		Label: "Alamat Lengkap", Input: InputTextarea, Required: true, MaxLen: 255, MinLen: 5,
@@ -123,10 +135,24 @@ var rules = map[string]*FieldRule{
 	"vendor.npwp_name": {
 		Label: "Nama sesuai NPWP", Input: InputText, Required: true, MaxLen: 120,
 	},
+	"vendor.npwp_16": {
+		// Bukan InputDigits dan tidak dipatok 16 karakter: kolom yang sama
+		// menampung TIN vendor luar negeri, yang di banyak negara memuat huruf
+		// dan panjangnya berbeda-beda. Batas bawah 8 cukup untuk menangkap salah
+		// ketik tanpa menolak format negara mana pun.
+		Label: "NPWP 16 Digit", Input: InputText, Required: true, MaxLen: 40, MinLen: 8,
+		pattern: reTaxID, patErr: "Nomor pajak hanya boleh berisi huruf, angka, titik, garis miring, spasi, dan tanda hubung",
+		Hint: "16 digit tanpa titik. Vendor luar negeri mengisi TIN negaranya.",
+	},
 	"vendor.npwp_nitku": {
-		Label: "NPWP 16 / NITKU", Input: InputText, Required: true, MaxLen: 45, MinLen: 15,
-		pattern: reNpwp, patErr: "NPWP/NITKU hanya boleh berisi angka, titik, garis miring, spasi, dan tanda hubung",
-		Hint:    "Contoh: 0000000000000000 atau 0000000000000000-000000",
+		// Wajib untuk supplier Indonesia; vendor luar negeri tidak punya NITKU
+		// sama sekali dan kolomnya memang tidak pernah ditampilkan kepada mereka.
+		//
+		// Panjangnya baku 22 digit. Min dan Max disamakan karena nomor sepanjang
+		// 21 digit bukan NITKU yang kurang satu — ia nomor yang salah.
+		Label: "NITKU", Input: InputDigits, Required: true, MaxLen: 22, MinLen: 22,
+		pattern: reDigits, patErr: "NITKU hanya boleh berisi angka",
+		Hint: "22 digit, nomor identitas tempat kegiatan usaha.",
 	},
 	"vendor.npwp_address": {
 		Label: "Alamat NPWP", Input: InputTextarea, Required: true, MaxLen: 255, MinLen: 5,
@@ -136,32 +162,51 @@ var rules = map[string]*FieldRule{
 		Options: []string{"PKP", "Non-PKP"},
 	},
 
-	// ---------- Pembayaran & bank ----------
+	// ---------- Negara ----------
+	"vendor.country": {
+		Label: "Negara", Input: InputSelect, Required: true, Source: SourceCountry,
+	},
+	// ---------- Pembayaran ----------
 	//
-	// Kolom rekening ditandai Required, dan itu tetap benar untuk pembayaran
-	// transfer. Untuk pembayaran tunai kolomnya kosong, tidak pernah masuk
-	// review.Fields — yang melewati field tanpa isi — sehingga tidak pernah
-	// menjadi field yang bisa diperbaiki, dan tanda wajib ini tidak pernah
-	// diuji atasnya. Kewajibannya sendiri ditegakkan di formulir registrasi,
-	// yang tahu metode pembayaran mana yang sedang dipilih.
+	// Metode pembayaran tinggal di level vendor; rekeningnya tidak. Sejak satu
+	// vendor boleh punya banyak rekening, aturan kolom rekening ada di bawah
+	// dengan awalan "bank." dan berlaku untuk tiap rekening.
 	"vendor.payment_method": {
 		Label: "Metode Pembayaran", Input: InputSelect, Required: true,
 		Options: []string{"Bank Transfer", "Cash"},
 	},
-	"vendor.bank_group": {
+
+	// ---------- Rekening bank (per rekening) ----------
+	"bank.bank_group": {
 		Label: "Bank Grup", Input: InputSelect, Required: true, Source: SourceBank,
 	},
-	"vendor.bank_account_name": {
+	"bank.bank_code3": {
+		// Tidak pernah tampil sebagai isian sendiri: frontend mengirimnya
+		// berpasangan dengan bank_group, dari daftar bank yang sama. Aturannya
+		// ada supaya nilai yang masuk tetap diperiksa, bukan diterima mentah.
+		Label: "Singkatan Bank", Input: InputText, MaxLen: 20,
+	},
+	"bank.bank_account_name": {
 		Label: "Nama Pemilik Rekening", Input: InputText, Required: true, MaxLen: 120,
 		Hint: "Ditulis persis seperti di buku tabungan.",
 	},
-	"vendor.bank_account_number": {
-		Label: "Nomor Rekening", Input: InputDigits, Required: true, MaxLen: 20, MinLen: 6,
-		pattern: reDigits, patErr: "Nomor rekening hanya boleh berisi angka",
+	"bank.bank_account_number": {
+		// Bukan InputDigits: rekening di luar Indonesia memakai IBAN yang memuat
+		// huruf. Penyaring "hanya angka" di formulir tetap berlaku untuk bank
+		// Indonesia, tetapi aturan yang dipakai server harus memuat keduanya —
+		// kalau tidak, supplier luar negeri tidak akan pernah bisa memperbaiki
+		// nomor rekeningnya sendiri.
+		Label: "Nomor Rekening", Input: InputText, Required: true, MaxLen: 34, MinLen: 6,
+		pattern: reAccountNo, patErr: "Nomor rekening hanya boleh berisi huruf dan angka",
 	},
-	"vendor.bank_currency": {
-		Label: "Mata Uang", Input: InputSelect, Required: true,
-		Options: []string{"IDR", "USD", "SGD", "EUR"},
+	"bank.bank_currency": {
+		// Daftarnya dari ISO 4217 di frontend, bukan empat pilihan yang ditulis
+		// tangan di sini: supplier luar negeri dibayar dalam mata uang yang
+		// tidak bisa ditebak sebelumnya.
+		Label: "Mata Uang", Input: InputSelect, Required: true, Source: SourceCurrency,
+	},
+	"bank.bank_country": {
+		Label: "Negara Bank", Input: InputSelect, Required: true, Source: SourceCountry,
 	},
 
 	// ---------- Contact person ----------
@@ -175,7 +220,9 @@ var rules = map[string]*FieldRule{
 	},
 	"contact.contact_type": {
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,
-		Options: []string{"Finance", "Sales", "Legal", "Operational", "Director"},
+		// "Owner" untuk usaha perorangan: pemiliknya sendiri yang jadi contact
+		// person, dan tidak satu pun jabatan di atas menggambarkannya.
+		Options: []string{"Owner", "Finance", "Sales", "Legal", "Operational", "Director"},
 	},
 	"contact.phone": {
 		Label: "Nomor Handphone 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
@@ -184,10 +231,6 @@ var rules = map[string]*FieldRule{
 	"contact.phone2": {
 		Label: "Nomor Handphone 2", Input: InputDigits, MaxLen: 15,
 		pattern: reDigits, patErr: "Nomor handphone hanya boleh berisi angka",
-	},
-	"contact.email": {
-		Label: "Email Kontak", Input: InputEmail, MaxLen: 120,
-		pattern: reEmail, patErr: "Format email tidak valid",
 	},
 
 	// ---------- Objek pajak ----------
@@ -207,7 +250,7 @@ func ruleKeyOf(fixKey string) string {
 	switch {
 	case len(parts) == 2 && parts[0] == "vendor":
 		return fixKey
-	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping"):
+	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping" || parts[0] == "bank"):
 		return parts[0] + "." + parts[2]
 	default:
 		return ""
@@ -228,7 +271,7 @@ func RuleFor(fixKey string) (*FieldRule, bool) {
 // karena memuat label setiap kolom, terisi maupun tidak.
 func FieldLabel(v *model.Vendor, key string) string {
 	if v != nil {
-		for _, f := range listFields(v) {
+		for _, f := range listSupplierFields(v) {
 			if f.Key == key {
 				return f.Label
 			}
@@ -238,6 +281,8 @@ func FieldLabel(v *model.Vendor, key string) string {
 		return r.Label
 	}
 	switch {
+	case strings.HasPrefix(key, "bank."):
+		return "Rekening Bank"
 	case strings.HasPrefix(key, "contact."):
 		return "Contact Person"
 	case strings.HasPrefix(key, "mapping."):

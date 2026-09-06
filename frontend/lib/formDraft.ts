@@ -27,7 +27,7 @@ const PREFIX = "jne_draft_registrasi/";
  * memulihkan data ke dalam bentuk yang sudah tidak cocok jauh lebih
  * membingungkan daripada memulai dari kosong.
  */
-const VERSION = 2;
+const VERSION = 3;
 
 export interface Draft<T> {
   version: number;
