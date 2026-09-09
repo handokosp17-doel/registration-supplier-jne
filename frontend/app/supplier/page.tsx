@@ -74,12 +74,16 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
               <p className="text-[11px] text-zinc-400">{profile?.email || t("Registrasi & status verifikasi")}</p>
             </div>
           </div>
-          {/* Tidak ada tombol "registrasi baru" di sini.
-              Satu akun hanya punya satu registrasi, jadi tombolnya hanya masuk
-              akal saat belum ada satu pun — dan di keadaan itu ia sudah berdiri
-              di tengah halaman, tempat mata jatuh lebih dulu. */}
           <div className="flex items-center gap-2">
             <LanguageToggle />
+            {/* Satu akun boleh mendaftarkan lebih dari satu badan usaha, jadi
+                tombolnya selalu ada — bukan hanya saat daftarnya masih kosong. */}
+            <Link
+              href="/supplier/registrations/new"
+              className="rounded-lg bg-jne-red px-4 py-2 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
+            >
+              {t("+ Registrasi Baru")}
+            </Link>
             <button
               onClick={onLogout}
               className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
@@ -103,11 +107,9 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
         )}
 
         <div className="mb-2 flex items-center justify-between">
-          {/* Selalu tunggal. Judul jamak dulu muncul saat satu akun punya lebih
-              dari satu registrasi; sejak satu akun = satu registrasi, keadaan
-              itu hanya mungkin pada data lama, dan judulnya tidak perlu ikut
-              merawat kemungkinan yang sudah ditutup. */}
-          <h2 className="text-sm font-bold text-jne-navy">{t("Registrasi")}</h2>
+          <h2 className="text-sm font-bold text-jne-navy">
+            {items.length > 1 ? t("Registrasi Saya") : t("Registrasi")}
+          </h2>
           <button onClick={load} className="text-xs font-semibold text-zinc-500 hover:text-jne-navy">
             ↻ {t("Refresh")}
           </button>
@@ -154,7 +156,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
  * — dan itu dijawab linimasa di bawah.
  */
 function RegistrationCard({ v }: { v: Vendor }) {
-  const { t, tf } = useI18n();
+  const { t } = useI18n();
   const status = (v.status ?? "submitted") as RegistrationStatus;
   const pendingRequest = v.edit_request_status === "pending";
 
@@ -209,7 +211,7 @@ function RegistrationCard({ v }: { v: Vendor }) {
       icon: pendingRequest ? statusIcons.approved_pending : statusIcons.approved,
       message: pendingRequest
         ? t("Permintaan perubahan Anda sedang menunggu keputusan tim Procurement. Data yang sekarang tetap berlaku selama menunggu.")
-        : t("Data Anda sudah menjadi data master vendor JNE. Bila ada yang perlu diperbarui, ajukan permintaan perubahan."),
+        : t("Data Anda sudah terverifikasi. Bila ada yang perlu diperbarui, ajukan permintaan perubahan data."),
       bg: pendingRequest ? "bg-amber-50/80 border-amber-200/60" : "bg-emerald-50/80 border-emerald-200/60",
       text: pendingRequest ? "text-amber-800" : "text-emerald-800",
     },
@@ -220,30 +222,21 @@ function RegistrationCard({ v }: { v: Vendor }) {
       {/* Header — gradient navy strip */}
       <div className="relative overflow-hidden bg-gradient-to-r from-jne-navy via-jne-navy-light to-jne-navy px-5 py-3">
         <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")" }} />
-        <div className="relative flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 backdrop-blur-sm">
-              <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-white/90">
-                <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
-              </svg>
+        {/* Tiga lencana ringkasan — subjek pajak, jumlah objek pajak, jumlah
+            dokumen — dulu berdiri di ujung kanan strip ini. Angkanya tidak
+            menjawab pertanyaan yang dibawa supplier ke halaman ini ("sampai
+            mana registrasi saya"), dan rinciannya toh ada di Lihat Detail. */}
+        <div className="relative flex min-w-0 items-center gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur-sm">
+            <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-white/90">
+              <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <span className="font-mono text-[11px] font-bold tracking-wider text-white/70">
+              {v.registration_no || "REG-DRAFT"}
             </span>
-            <div className="min-w-0">
-              <span className="font-mono text-[11px] font-bold tracking-wider text-white/70">
-                {v.registration_no || "REG-DRAFT"}
-              </span>
-              <h3 className="truncate text-sm font-bold text-white leading-tight">{v.vendor_name}</h3>
-            </div>
-          </div>
-          <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
-              {v.vendor_tax_category || "-"}
-            </span>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
-              {tf("{n} objek pajak", { n: v.mappings?.length ?? 0 })}
-            </span>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
-              {tf("{n} dokumen", { n: v.documents?.length ?? 0 })}
-            </span>
+            <h3 className="truncate text-sm font-bold text-white leading-tight">{v.vendor_name}</h3>
           </div>
         </div>
       </div>

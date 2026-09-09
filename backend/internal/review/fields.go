@@ -143,8 +143,8 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("No. HP 2", ct.Phone2)
 
 	return model.FieldRef{
-		Key:     fmt.Sprintf("contact.%d", ct.ID),
-		Label:   label,
+		Key:   fmt.Sprintf("contact.%d", ct.ID),
+		Label: label,
 		// Email tidak ikut: satu supplier punya satu email di level vendor, dan
 		// kolom email per kontak tidak pernah diisi form registrasi. Menampilkan
 		// kolom yang selalu kosong hanya membuat reviewer mengira ada yang lupa.
@@ -202,13 +202,13 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 
 	details := detailList{}
 	details.add("Tax Category", m.TaxCategory)
-	details.add("Kategori Objek Pajak", m.ObjectCategory)
-	details.add("Jenis PPh", m.ObjectType)
+	details.add("Jenis Transaksi Pajak", m.ObjectCategory)
+	details.add("Objek Pajak Supplier", m.ObjectType)
 	details.add("Kualifikasi / Kondisi", m.Qualification)
 	details.add("Tarif", FormatRate(m.EffectiveRate(), m.RateNote))
 	details.add("Kategori PPh", m.PphCategory)
 	details.add("Kode BOQ", m.KodeBoq)
-	details.add("Ketentuan Khusus", m.ProvisionLabel)
+	details.add("Sertifikat Khusus", m.ProvisionLabel)
 	details.add("Dokumen Wajib", requiredDocOf(m))
 
 	return model.FieldRef{
@@ -221,7 +221,7 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 }
 
 // requiredDocOf menggabungkan dokumen wajib objek pajaknya dengan dokumen
-// ketentuan khususnya — keduanya sama-sama harus ada bila keduanya berlaku.
+// Sertifikat Khususnya — keduanya sama-sama harus ada bila keduanya berlaku.
 func requiredDocOf(m model.TaxMapping) string {
 	switch {
 	case m.RequiredDoc == "":
@@ -329,7 +329,7 @@ var taxDocumentTypes = map[string]bool{
 	"Surat Pernyataan Software License":   true,
 	// Dokumen vendor luar negeri. Keduanya menentukan tarif potong: tanpa DGT
 	// dan SKD/COR yang sah, PPh Pasal 26 dipotong penuh 20%.
-	"Form DGT":                            true,
+	"Form DGT": true,
 	"Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": true,
 }
 

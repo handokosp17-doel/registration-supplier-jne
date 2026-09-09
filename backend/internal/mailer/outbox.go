@@ -33,6 +33,28 @@ const (
 	StatusSending = "sending" // sedang dikirim oleh pekerja
 	StatusSent    = "sent"    // berhasil
 	StatusFailed  = "failed"  // percobaan habis, perlu tindakan manusia
+	// StatusSuperseded — batal karena ada penggantinya yang lebih baru.
+	//
+	// Barisnya tidak dihapus. Kalau supplier bertanya "kenapa kode pertama saya
+	// tidak pernah datang", jawabannya harus bisa ditemukan; baris yang hilang
+	// tidak menjawab apa pun. Status ini sengaja di luar daftar yang dibaca
+	// Summary dan ListStuck — email yang dibatalkan tidak menuntut keputusan
+	// siapa pun, jadi ia tidak pantas muncul di panel antrean.
+	StatusSuperseded = "superseded"
+)
+
+// Jenis email yang isinya SEKALI PAKAI: begitu ada yang baru untuk penerima
+// yang sama, yang lama tidak berguna lagi.
+//
+// Kode aktivasi dan tautan reset sama-sama ditimpa di database setiap kali
+// dibuat ulang, jadi yang lama sudah pasti ditolak saat dipakai. Mengirimkannya
+// hanya memberi supplier beberapa kode yang tak satu pun jelas mana yang benar.
+//
+// Email selain ini TIDAK diberi jenis, dan karena itu tidak pernah saling
+// membatalkan — dua pemberitahuan hasil verifikasi tetap dua kabar berbeda.
+const (
+	KindVerify = "verify"
+	KindReset  = "reset"
 )
 
 // backoff[i] = jeda sebelum percobaan ke-(i+2). Panjangnya sekaligus menentukan
@@ -79,13 +101,49 @@ func wake() {
 // yang sudah disetujui tidak batal hanya karena barisnya gagal masuk. Karena
 // itu isinya tetap dicetak ke log sebagai jaring pengaman terakhir.
 func Enqueue(to, subject, body string) {
+	EnqueueKind(to, "", subject, body)
+}
+
+// EnqueueKind mengantre email yang MENGGANTIKAN email sejenis ke penerima yang
+// sama.
+//
+// Sebelum menyisipkan, seluruh email berjenis sama yang masih menunggu ditandai
+// batal. Tanpa itu, gangguan pengiriman beberapa menit membuat supplier
+// menerima tiga kode aktivasi sekaligus — dan hanya yang terakhir bisa dipakai,
+// tanpa cara baginya menebak yang mana. Itu benar-benar terjadi saat Railway
+// memblokir SMTP: dua kode lama ikut terkirim setelah akunnya sudah aktif.
+//
+// Yang dibatalkan HANYA yang berstatus pending. Yang sedang dikirim sudah
+// telanjur di jalan dan tidak bisa ditarik; yang gagal permanen sengaja
+// ditinggal apa adanya karena ia menunggu keputusan manusia di panel antrean.
+//
+// kind kosong berarti email berdiri sendiri dan tidak membatalkan apa pun.
+func EnqueueKind(to, kind, subject, body string) {
 	if database.DB == nil {
 		log.Printf("mailer: database belum siap, email ke %s (%s) hanya dicatat", to, subject)
 		return
 	}
+	recipient := strings.TrimSpace(to)
+
+	if kind != "" {
+		res, err := database.DB.Exec(
+			`UPDATE email_outbox SET status = $1
+			 WHERE recipient = $2 AND kind = $3 AND status = $4`,
+			StatusSuperseded, recipient, kind, StatusPending)
+		if err != nil {
+			// Bukan alasan membatalkan pengiriman. Gagal membatalkan yang lama
+			// hanya berarti supplier menerima satu email berlebih — sedangkan
+			// gagal mengirim yang baru berarti ia tidak menerima apa pun.
+			log.Printf("mailer: gagal membatalkan %s lama ke %s: %v", kind, recipient, err)
+		} else if n, _ := res.RowsAffected(); n > 0 {
+			log.Printf("mailer: %d email %s lama ke %s dibatalkan, digantikan yang baru",
+				n, kind, recipient)
+		}
+	}
+
 	if _, err := database.DB.Exec(
-		`INSERT INTO email_outbox (recipient, subject, body) VALUES ($1, $2, $3)`,
-		strings.TrimSpace(to), subject, body); err != nil {
+		`INSERT INTO email_outbox (recipient, kind, subject, body) VALUES ($1, $2, $3, $4)`,
+		recipient, kind, subject, body); err != nil {
 		log.Printf("mailer: gagal mengantre email ke %s (%s): %v\n%s", to, subject, err, body)
 		return
 	}

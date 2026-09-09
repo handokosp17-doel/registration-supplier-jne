@@ -46,10 +46,10 @@ import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
 import { useI18n } from "@/lib/i18n";
 import { TAX_GROUPS, TaxGroup, taxObjectGroup } from "@/lib/taxObjects";
-import { Aging, agingOf, agingRank, formatDateID, needsAttention } from "@/lib/aging";
+import { Aging, agingOf, agingRank, formatDateID } from "@/lib/aging";
 import ExportPanel from "./ExportPanel";
-import EmailQueuePanel from "./EmailQueuePanel";
 import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
+import ValidityDialog from "./ValidityDialog";
 
 /** Tim yang dipegang pembaca layar ini. Lihat catatan di kepala berkas. */
 const MY_TEAM_KEY = "jne_my_team";
@@ -70,7 +70,7 @@ export default function AdminDashboardPage() {
 // ================= Daftar registrasi =================
 
 /** Pandangan yang sedang dibuka. Menggantikan pasangan kartu + filter status. */
-type View = "queue" | "edit" | "fix" | "all" | "done" | "expiry";
+type View = "queue" | "mine_done" | "edit" | "fix" | "all" | "done";
 
 function VendorList({ onLogout }: { onLogout: () => void }) {
   const router = useRouter();
@@ -83,7 +83,6 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const [myTeam, setMyTeam] = useState("");
   const [taxFilter, setTaxFilter] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
-  const [showSystem, setShowSystem] = useState(false);
   const [editSummary, setEditSummary] = useState<EditRequestSummary | null>(null);
 
   // Jam acuan seluruh perhitungan aging.
@@ -94,6 +93,12 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   // melaporkan sisa hari yang berbeda tepat di sekitar tengah malam.
   const [now, setNow] = useState<Date | null>(null);
 
+  // Role pembaca. Hanya Procurement (dan admin penyelia) yang boleh menetapkan
+  // masa berlaku; penjaga sesungguhnya tetap di backend.
+  const [myRole, setMyRole] = useState("");
+  // Registrasi yang sedang dibuka popup masa berlakunya.
+  const [aging, setAging] = useState<Vendor | null>(null);
+
   // Tim yang dipegang pembaca.
   //
   // Pilihan yang pernah disimpan menang atas jawaban server: seorang staf yang
@@ -103,17 +108,20 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   // dashboard membuka dengan "Semua Tim" bagi setiap orang di hari pertamanya.
   useEffect(() => {
     const saved = window.localStorage.getItem(MY_TEAM_KEY);
-    if (saved) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setMyTeam(saved);
-      return;
-    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setMyTeam(saved);
+    // Satu panggilan untuk dua keperluan: mengisi "Tim Anda" dan menentukan
+    // siapa yang boleh menetapkan masa berlaku. Sempat ditulis sebagai dua
+    // efek terpisah yang memanggil endpoint yang sama.
     adminJson<StaffIdentity>("/api/auth/me")
       .then((me) => {
-        if (me.role && me.role !== "admin") setMyTeam(me.role);
+        setMyRole(me.role ?? "");
+        if (me.role && me.role !== "admin" && !saved) setMyTeam(me.role);
       })
       .catch(() => {});
   }, []);
+
+  const canSetValidity = myRole === "procurement" || myRole === "admin";
 
   const pickMyTeam = (role: string) => {
     setMyTeam(role);
@@ -150,11 +158,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const agingFor = (v: Vendor): Aging =>
     now ? agingOf(v, now) : { kind: "unknown", days: 0 };
 
-  /** Perlu perhatian Procurement: lewat, hampir lewat, atau belum ditetapkan. */
-  const expiryCount = vendors.filter((v) => needsAttention(agingFor(v))).length;
-
-  const dateOf = (v: Vendor) =>
-    range.field === "created_at" ? v.created_at : range.field === "reviewed_at" ? v.reviewed_at : v.submitted_at;
+  // Satu tanggal saja: kapan registrasinya masuk. Pemilih kolom di panel
+  // filter dicabut — lihat catatan di DateRangeFilter.
+  const dateOf = (v: Vendor) => v.submitted_at;
 
   const teams = vendors[0]?.teams ?? [];
 
@@ -174,18 +180,34 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const inQueue = (v: Vendor) =>
     myTeam ? Boolean(waitingFor(v, myTeam)) : statusOf(v) === "submitted";
 
+  /**
+   * Sudah diperiksa tim ini, tetapi registrasinya masih berjalan.
+   *
+   * Menutup celah yang membuat registrasi terasa hilang: begitu satu tim
+   * menyelesaikan bagiannya, barisnya keluar dari "Antrean saya" — sementara
+   * "Selesai" baru memuatnya setelah KETIGA tim rampung. Di antara dua keadaan
+   * itu ia hanya ada di "Semua registrasi", dan verifikator yang baru saja
+   * mengerjakannya menyimpulkan pekerjaannya lenyap.
+   */
+  const mineDone = (v: Vendor) =>
+    Boolean(myTeam) &&
+    (v.status ?? "submitted") === "submitted" &&
+    Boolean(v.teams?.some((x) => x.role === myTeam && x.done));
+
+  const mineDoneCount = vendors.filter(mineDone).length;
+
   const matchView = (v: Vendor) => {
     switch (view) {
       case "queue":
         return inQueue(v);
+      case "mine_done":
+        return mineDone(v);
       case "edit":
         return statusOf(v) === "edit_pending";
       case "fix":
         return statusOf(v) === "rejected";
       case "done":
         return statusOf(v) === "approved";
-      case "expiry":
-        return needsAttention(agingFor(v));
       default:
         return true;
     }
@@ -202,10 +224,26 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       const matchTax = taxFilter === "" || taxGroupsOf(v).includes(taxFilter as TaxGroup);
       return matchSearch && matchTax && inRange(dateOf(v), range) && matchView(v);
     })
-    // Yang paling mendesak di atas: yang sudah kedaluwarsa, lalu yang paling
-    // lama menunggu, lalu yang masa berlakunya hampir habis. Itu urutan kerja
-    // yang benar, dan membuat kolom Aging bisa dipercaya tanpa disortir manual.
-    .sort((a, b) => agingRank(agingFor(b)) - agingRank(agingFor(a)));
+    // Urutan bawaannya: yang paling mendesak di atas — yang sudah kedaluwarsa,
+    // lalu yang paling lama menunggu, lalu yang masa berlakunya hampir habis.
+    // Itu urutan kerja yang benar, dan membuat kolom Aging bisa dipercaya tanpa
+    // disortir manual.
+    //
+    // Tapi pilihan pembaca menang. Begitu Terbaru atau Terlama dipilih di panel
+    // filter tanggal, daftarnya diurutkan menurut tanggal masuk; mengosongkan
+    // pilihan itu mengembalikan urutan Aging.
+    .sort((a, b) => {
+      if (range.sort) {
+        const x = (dateOf(a) ?? "").slice(0, 10);
+        const y = (dateOf(b) ?? "").slice(0, 10);
+        // Yang belum punya tanggal masuk selalu di bawah, ke arah mana pun
+        // urutannya — baris tanpa nilai tidak punya tempat yang benar di antara
+        // baris yang punya.
+        if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
+        return range.sort === "newest" ? y.localeCompare(x) : x.localeCompare(y);
+      }
+      return agingRank(agingFor(b)) - agingRank(agingFor(a));
+    });
 
   const queue = vendors
     .filter(inQueue)
@@ -216,15 +254,6 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
   const myTeamLabel = teams.find((x) => x.role === myTeam)?.role_label ?? "";
   const editPendingCount = countBy("edit_pending");
-
-  const editRequestNote = (() => {
-    if (!editSummary) return undefined;
-    if (editSummary.pending !== editPendingCount) {
-      return tf("{n} tercatat di server", { n: editSummary.pending });
-    }
-    if (editSummary.can_decide && editPendingCount > 0) return t("Anda yang memutuskan");
-    return tf("menunggu {team}", { team: editSummary.decider });
-  })();
 
   const open = (v: Vendor) => router.push(staffUrl(`/registrations/${v.id}`));
 
@@ -250,21 +279,11 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {/* Hal-hal administratif dikumpulkan di satu tempat, jadi ia tidak
-                lagi menempati baris pertama halaman setiap hari. */}
-            <button
-              onClick={() => setShowSystem((v) => !v)}
-              aria-expanded={showSystem}
-              title={t("Antrean email dan hal teknis lain")}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 ${
-                showSystem ? "bg-jne-bg text-jne-navy" : "text-zinc-500 hover:bg-jne-bg hover:text-jne-navy"
-              }`}
-            >
-              {t("Sistem")}
-              <span className="ml-1 text-zinc-400" aria-hidden>
-                ⋯
-              </span>
-            </button>
+            {/* Tombol "Sistem ⋯" dicabut dari sini. Isinya antrean email —
+                keperluan teknis yang tidak pernah jadi bagian dari pekerjaan
+                harian verifikator, tetapi menempati sudut yang paling sering
+                dilihat. EmailQueuePanel-nya sendiri masih ada di repo dan bisa
+                dipasang kembali di halaman khusus admin bila dibutuhkan. */}
             <button
               onClick={onLogout}
               title={t("Keluar dari dashboard")}
@@ -278,17 +297,17 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       </header>
 
       <main className="mx-auto mt-5 max-w-6xl px-4">
-        {showSystem && (
-          <div className="mb-5 animate-fade-in">
-            {/* showWhenEmpty: di sini panelnya harus selalu menjawab. Yang
-                menekan "Sistem" sedang bertanya, dan layar kosong bukan
-                jawaban — lihat catatan di EmailQueuePanel. */}
-            <EmailQueuePanel onSessionExpired={onLogout} showWhenEmpty />
-          </div>
-        )}
-
-        {/* ---------- Baris fokus ---------- */}
-        <section className="animate-fade-in flex flex-col gap-5 rounded-2xl border border-jne-border bg-white px-5 py-4 shadow-sm sm:px-6 lg:flex-row lg:items-center lg:gap-7">
+        {/* ---------- Baris fokus ----------
+            Dua isi saja: berapa yang menunggu, dan pintu masuk ke yang tertua.
+            Keduanya didorong ke tepi berlawanan (justify-between) supaya ruang
+            kosong di antaranya terbaca sebagai jarak, bukan sebagai lubang —
+            sebelumnya keduanya berhimpit di kiri dan menyisakan separuh kartu
+            melompong. */}
+        {/* relative z-20: selama 0,4 detik animasinya berjalan, kartu ini masih
+            membentuk stacking context — dan menu Tim di dalamnya harus tetap
+            menang atas baris kendali di bawahnya. Urutan tumpuknya dinyatakan,
+            bukan diwariskan dari urutan DOM. */}
+        <section className="animate-fade-in relative z-20 flex flex-col gap-5 rounded-2xl border border-jne-border bg-white px-5 py-4 shadow-sm sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-7">
           <div className="min-w-0 shrink-0">
             <div className="flex items-center gap-2">
               <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400">
@@ -311,46 +330,26 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             </div>
             {oldestAge !== null && (
               <p className={`text-[11.5px] font-semibold ${oldestAge >= 5 ? "text-jne-red" : "text-zinc-500"}`}>
-                {tf("Tertua menunggu {n} hari", { n: oldestAge })}
+                {tf("Terlama menunggu {n} hari", { n: oldestAge })}
               </p>
             )}
           </div>
 
-          <span className="hidden w-px self-stretch bg-jne-border lg:block" />
-
-          {/* Angka pendukung tetap bisa diklik — itu satu-satunya alasan kartu
-              statistik dulu berguna, dan itu yang dipertahankan. */}
-          <div className="flex flex-1 flex-wrap gap-x-7 gap-y-3">
-            <MiniStat
-              label={t("Permintaan ubah")}
-              value={editPendingCount}
-              note={editRequestNote}
-              tone={editSummary?.can_decide && editPendingCount > 0 ? "sky" : "muted"}
-              active={view === "edit"}
-              onClick={() => setView("edit")}
-            />
-            <MiniStat
-              label={t("Perlu perbaikan supplier")}
-              value={countBy("rejected")}
-              tone="muted"
-              active={view === "fix"}
-              onClick={() => setView("fix")}
-            />
-            <MiniStat
-              label={t("Sudah disetujui")}
-              value={countBy("approved")}
-              tone="muted"
-              active={view === "done"}
-              onClick={() => setView("done")}
-            />
-          </div>
+          {/* Baris angka pendukung dibuang.
+              Dulu ada tiga angka di sini — permintaan ubah, perlu perbaikan,
+              sudah disetujui — yang mengulang isi penyaring di bawahnya. Dua
+              tempat untuk pekerjaan yang sama membuat mata memilih dulu sebelum
+              membaca; penyaringnya yang dipertahankan, karena di sanalah daftar
+              yang bersangkutan benar-benar terbuka. Garis pemisah ikut dicabut:
+              dengan hanya dua isi yang saling berjauhan, ia memisahkan ruang
+              kosong dari ruang kosong. */}
 
           {oldest && (
             <button
               onClick={() => open(oldest)}
               className="shrink-0 rounded-xl bg-jne-red px-5 py-3 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
             >
-              {t("Mulai dari yang tertua")}
+              {t("Mulai dari yang terlama menunggu")}
               <span className="ml-1.5" aria-hidden>
                 →
               </span>
@@ -358,79 +357,55 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           )}
         </section>
 
-        {/* ---------- Tab + kendali tabel ---------- */}
+        {/* ---------- Satu baris kendali tabel ----------
+            Dulu penyaringnya dua baris: enam tab bulat di atas, lalu pencarian
+            dan kawan-kawan didorong ke kanan dengan ml-auto. Dua baris untuk
+            satu pekerjaan — memilih apa yang dilihat — dan barisan tab yang
+            memendek menyisakan lubang di tengah layar lebar. Sekarang semuanya
+            satu baris: pilihan tampilan jadi satu menu, dan kotak pencarian
+            yang memuai mengisi sisa lebarnya. */}
         <div className="mb-3 mt-5 flex flex-wrap items-center gap-2">
-          <Tab
-            label={myTeamLabel ? t("Antrean saya") : t("Menunggu review")}
-            count={queue.length}
-            active={view === "queue"}
-            onClick={() => setView("queue")}
+          <ViewMenu
+            value={view}
+            onChange={setView}
+            queueLabel={myTeamLabel ? t("Antrean saya") : t("Menunggu review")}
+            queueCount={queue.length}
+            /* Hanya berarti bila pembacanya memegang satu tim — tanpa tim,
+               "sudah saya periksa" tidak menunjuk siapa pun. */
+            mineDoneCount={myTeam ? mineDoneCount : null}
+            editCount={editPendingCount}
+            fixCount={countBy("rejected")}
+            allCount={vendors.length}
+            doneCount={countBy("approved")}
           />
-          <Tab
-            label={t("Permintaan ubah")}
-            count={editPendingCount}
-            active={view === "edit"}
-            onClick={() => setView("edit")}
+
+          <input
+            className="min-w-[12rem] flex-1 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400"
+            placeholder={t("Cari vendor / no. registrasi…")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
           />
-          <Tab
-            label={t("Perlu perbaikan")}
-            count={countBy("rejected")}
-            active={view === "fix"}
-            onClick={() => setView("fix")}
-          />
-          <Tab
-            label={t("Semua registrasi")}
-            count={vendors.length}
-            active={view === "all"}
-            onClick={() => setView("all")}
-          />
-          <Tab
-            label={t("Selesai")}
-            count={countBy("approved")}
-            active={view === "done"}
-            onClick={() => setView("done")}
-          />
-          {/* Hanya muncul kalau memang ada isinya. Tab yang selalu bertuliskan
-              nol mengajarkan mata untuk melewatinya, termasuk saat isinya
-              tidak lagi nol. */}
-          {expiryCount > 0 && (
-            <Tab
-              label={t("Masa berlaku")}
-              count={expiryCount}
-              active={view === "expiry"}
-              onClick={() => setView("expiry")}
+
+          {taxGroups.length > 1 && (
+            <TaxCategoryMenu
+              categories={taxGroups}
+              value={taxFilter}
+              onChange={setTaxFilter}
+              countOf={taxGroupCount}
             />
           )}
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <input
-              className="min-w-0 flex-1 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400 sm:w-60 sm:flex-none"
-              placeholder={t("Cari vendor / no. registrasi…")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          <DateRangeFilter value={range} onChange={setRange} />
+          <ExportPanel onSessionExpired={onLogout} />
 
-            {taxGroups.length > 1 && (
-              <TaxCategoryMenu
-                categories={taxGroups}
-                value={taxFilter}
-                onChange={setTaxFilter}
-                countOf={taxGroupCount}
-              />
-            )}
-
-            <DateRangeFilter value={range} onChange={setRange} />
-            <ExportPanel onSessionExpired={onLogout} />
-
-            <button
-              onClick={load}
-              title={t("Muat ulang daftar")}
-              className="flex items-center gap-1.5 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:bg-jne-bg"
-            >
-              <RefreshIcon spinning={loading} />
-              <span className="hidden sm:inline">{t("Refresh")}</span>
-            </button>
-          </div>
+          <button
+            onClick={load}
+            title={t("Muat ulang daftar")}
+            className="flex items-center gap-1.5 rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm font-semibold text-jne-navy shadow-sm transition-all duration-200 hover:bg-jne-bg"
+          >
+            <RefreshIcon spinning={loading} />
+            <span className="hidden sm:inline">{t("Refresh")}</span>
+          </button>
         </div>
 
         {error && (
@@ -448,7 +423,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 <tr>
                   <th className="px-5 py-3 font-bold">{t("Vendor")}</th>
                   <th className="px-4 py-3 font-bold">{t("Posisi verifikasi")}</th>
-                  <th className="px-4 py-3 font-bold">{t("Jenis Pengadaan")}</th>
+                  <th className="px-4 py-3 font-bold">{t("Jenis Transaksi")}</th>
                   <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku data")}>
                     {t("Aging")}
                   </th>
@@ -465,7 +440,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 ) : filtered.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-5 py-10 text-center text-zinc-400">
-                      {view === "queue"
+                      {view === "mine_done"
+                        ? t("Belum ada yang selesai Anda periksa hari ini.")
+                        : view === "queue"
                         ? t("Tidak ada yang menunggu Anda. Antrean bersih.")
                         : t("Tidak ada registrasi yang cocok dengan filter ini.")}
                     </td>
@@ -478,6 +455,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                       myTeam={myTeam}
                       decider={editSummary?.decider}
                       aging={agingFor(v)}
+                      onSetValidity={
+                        canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
+                      }
                       onOpen={() => open(v)}
                     />
                   ))
@@ -491,7 +471,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
               <p className="px-4 py-8 text-center text-sm text-zinc-400">{t("Memuat…")}</p>
             ) : filtered.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-zinc-400">
-                {view === "queue"
+                {view === "mine_done"
+                  ? t("Belum ada yang selesai Anda periksa hari ini.")
+                  : view === "queue"
                   ? t("Tidak ada yang menunggu Anda. Antrean bersih.")
                   : t("Tidak ada registrasi yang cocok dengan filter ini.")}
               </p>
@@ -504,6 +486,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                     myTeam={myTeam}
                     decider={editSummary?.decider}
                     aging={agingFor(v)}
+                    onSetValidity={
+                      canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
+                    }
                     onOpen={() => open(v)}
                   />
                 ))}
@@ -512,76 +497,128 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           </div>
         </div>
       </main>
+
+      {/* Popup masa berlaku. Dirender di tingkat halaman, bukan di dalam baris:
+          satu popup untuk seluruh tabel, dan posisinya tidak terpengaruh
+          scroll baris mana pun. */}
+      {aging && (
+        <ValidityDialog
+          vendorId={aging.id}
+          vendorName={aging.vendor_name}
+          validUntil={aging.valid_until}
+          onClose={() => setAging(null)}
+          onSaved={load}
+          onSessionExpired={onLogout}
+        />
+      )}
     </div>
   );
 }
 
 // ================= Bagian baris fokus =================
 
-function MiniStat({
-  label,
-  value,
-  note,
-  tone,
-  active,
-  onClick,
-}: {
-  label: string;
-  value: number;
-  note?: string;
-  tone: "sky" | "muted";
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className="min-w-0 text-left"
-    >
-      <p className="text-[11px] text-zinc-500">{label}</p>
-      <p
-        className={`text-[17px] font-bold tabular-nums ${
-          tone === "sky" && value > 0 ? "text-sky-700" : "text-zinc-600"
-        } ${active ? "underline decoration-jne-red decoration-2 underline-offset-4" : ""}`}
-      >
-        {value}
-        {note && <span className="ml-1.5 text-[10.5px] font-semibold text-zinc-400">{note}</span>}
-      </p>
-    </button>
-  );
-}
-
-function Tab({
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  label: string;
-  count: number;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`rounded-full px-3.5 py-2 text-xs font-bold transition-all duration-200 ${
-        active
-          ? "bg-jne-navy text-white shadow-sm"
-          : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg hover:text-jne-navy"
-      }`}
-    >
-      {label}
-      <span className={`ml-1.5 tabular-nums ${active ? "text-white/70" : "text-zinc-400"}`}>{count}</span>
-    </button>
-  );
-}
-
 // ================= Penyaring =================
+
+/**
+ * Pilihan tampilan daftar — satu menu, bukan enam tab.
+ *
+ * Enam tab bulat memakan satu baris penuh dan memaksa kendali lain turun ke
+ * baris kedua, padahal hanya satu yang aktif pada satu waktu. Angkanya tidak
+ * hilang: ia pindah ke dalam menu, di sebelah tiap pilihan, dan yang sedang
+ * dipilih ikut tercetak pada tombolnya.
+ *
+ * Bentuknya sengaja meniru TaxCategoryMenu di bawah — sesama penyaring pada
+ * baris yang sama sebaiknya tidak tampil sebagai dua jenis kendali berbeda.
+ */
+function ViewMenu({
+  value,
+  onChange,
+  queueLabel,
+  queueCount,
+  mineDoneCount,
+  editCount,
+  fixCount,
+  allCount,
+  doneCount,
+}: {
+  value: View;
+  onChange: (v: View) => void;
+  queueLabel: string;
+  queueCount: number;
+  /** null = pembaca tidak memegang tim, jadi pilihannya ditiadakan. */
+  mineDoneCount: number | null;
+  editCount: number;
+  fixCount: number;
+  allCount: number;
+  doneCount: number;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+
+  const items: { view: View; label: string; count: number }[] = [
+    { view: "queue", label: queueLabel, count: queueCount },
+    ...(mineDoneCount === null
+      ? []
+      : [{ view: "mine_done" as View, label: t("Sudah saya periksa"), count: mineDoneCount }]),
+    { view: "edit", label: t("Permintaan ubah"), count: editCount },
+    { view: "fix", label: t("Menunggu Perbaikan"), count: fixCount },
+    { view: "all", label: t("Semua registrasi"), count: allCount },
+    { view: "done", label: t("Selesai"), count: doneCount },
+  ];
+
+  const current = items.find((x) => x.view === value) ?? items[0];
+
+  const pick = (v: View) => {
+    onChange(v);
+    setOpen(false);
+  };
+
+  const itemCls = (activeItem: boolean) =>
+    `flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+      activeItem ? "bg-jne-bg font-bold text-jne-navy" : "font-medium text-zinc-600 hover:bg-jne-bg/60"
+    }`;
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        title={t("Pilih daftar yang ditampilkan")}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-lg bg-jne-navy px-3.5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-navy/90"
+      >
+        <span className="max-w-[11rem] truncate">{current.label}</span>
+        <span className="tabular-nums text-white/70">{current.count}</span>
+        <ChevronIcon open={open} />
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
+
+          <div className="absolute left-0 top-full z-40 mt-2 w-[min(17rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-1.5 shadow-lg">
+            <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+              {t("Tampilan")}
+            </p>
+
+            {items.map((it) => (
+              <button key={it.view} onClick={() => pick(it.view)} className={itemCls(value === it.view)}>
+                <CheckMark shown={value === it.view} />
+                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    it.count > 0 ? "bg-jne-navy/10 text-jne-navy" : "bg-jne-bg text-zinc-400"
+                  }`}
+                >
+                  {it.count}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /**
  * Menu tim.
@@ -710,7 +747,7 @@ function TaxCategoryMenu({
 
           <div className="absolute right-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-1.5 shadow-lg">
             <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400">
-              {t("Jenis Pengadaan")}
+              {t("Jenis Transaksi")}
             </p>
 
             <button onClick={() => pick("")} className={itemCls(value === "")}>
@@ -876,23 +913,31 @@ function TeamTrack({ teams, myTeam }: { teams: TeamStatus[]; myTeam: string }) {
  * bisa dipindai tanpa dibaca. Yang berubah adalah artinya mengikuti status
  * baris — lihat lib/aging.ts.
  */
-function AgingCell({ aging, validUntil }: { aging: Aging; validUntil: string | null }) {
+function AgingCell({
+  aging,
+  validUntil,
+  onSet,
+}: {
+  aging: Aging;
+  validUntil: string | null;
+  /** Terisi bila pembacanya boleh menetapkan masa berlaku dari sini. */
+  onSet?: () => void;
+}) {
   const { t, tf } = useI18n();
 
   const tanggal = formatDateID(validUntil);
   const sisa = aging.days;
 
   switch (aging.kind) {
-    case "queue": {
-      const tone = sisa >= 5 ? "text-jne-red" : sisa >= 3 ? "text-amber-700" : "text-zinc-500";
-      const dot = sisa >= 5 ? "bg-jne-red" : sisa >= 3 ? "bg-amber-500" : "bg-zinc-300";
-      return (
-        <AgingBody dot={dot} tone={tone} title={t("Sudah berapa lama menunggu verifikasi")}>
-          {sisa === 0 ? t("hari ini") : tf("{n} hari", { n: sisa })}
-        </AgingBody>
-      );
-    }
-
+    // "queue" sengaja tidak punya cabang di sini — ia jatuh ke default dan
+    // kolomnya dibiarkan kosong.
+    //
+    // Kolom ini bertanya "data ini boleh dipakai sampai kapan", dan pertanyaan
+    // itu belum ada jawabannya sebelum datanya sendiri dinyatakan benar. Yang
+    // dulu tampil di situ — umur antrean — menjawab pertanyaan lain, dan
+    // pertanyaan itu sudah dijawab kolom Posisi verifikasi di sebelahnya.
+    // Umurnya tetap dihitung di balik layar: urutan baris dan angka "Tertua
+    // menunggu N hari" pada kartu fokus masih memakainya.
     case "expired":
       return (
         <AgingBody
@@ -900,6 +945,7 @@ function AgingCell({ aging, validUntil }: { aging: Aging; validUntil: string | n
           tone="text-jne-red"
           title={tf("Berlaku sampai {tanggal}", { tanggal })}
           note={tf("lewat {n} hari", { n: -sisa })}
+          onSet={onSet}
         >
           {t("Kedaluwarsa")}
         </AgingBody>
@@ -912,6 +958,7 @@ function AgingCell({ aging, validUntil }: { aging: Aging; validUntil: string | n
           tone="text-amber-700"
           title={tf("Berlaku sampai {tanggal}", { tanggal })}
           note={tanggal}
+          onSet={onSet}
         >
           {sisa === 0 ? t("berakhir hari ini") : tf("{n} hari lagi", { n: sisa })}
         </AgingBody>
@@ -924,6 +971,7 @@ function AgingCell({ aging, validUntil }: { aging: Aging; validUntil: string | n
           tone="text-zinc-500"
           title={tf("Berlaku sampai {tanggal}", { tanggal })}
           note={tanggal}
+          onSet={onSet}
         >
           {tf("{n} hari lagi", { n: sisa })}
         </AgingBody>
@@ -936,7 +984,8 @@ function AgingCell({ aging, validUntil }: { aging: Aging; validUntil: string | n
         <AgingBody
           dot="bg-sky-400"
           tone="text-sky-700"
-          title={t("Procurement belum menetapkan masa berlaku data ini")}
+          onSet={onSet}
+          title={t("Klik untuk menetapkan masa berlaku data ini")}
         >
           {t("Belum diatur")}
         </AgingBody>
@@ -952,20 +1001,43 @@ function AgingBody({
   tone,
   title,
   note,
+  onSet,
   children,
 }: {
   dot: string;
   tone: string;
   title: string;
   note?: string;
+  onSet?: () => void;
   children: ReactNode;
 }) {
-  return (
-    <span className="flex items-center gap-1.5 whitespace-nowrap" title={title}>
+  const isi = (
+    <>
       <span className={`size-[7px] shrink-0 rounded-full ${dot}`} aria-hidden />
       <span className={`text-xs font-bold tabular-nums ${tone}`}>{children}</span>
       {note && <span className="text-[10.5px] text-zinc-400">{note}</span>}
-    </span>
+    </>
+  );
+
+  // Tanpa hak menyetel, ini tetap keterangan biasa. Menggambar semuanya sebagai
+  // tombol akan menjanjikan sesuatu yang ditolak backend saat ditekan.
+  if (!onSet) {
+    return (
+      <span className="flex items-center gap-1.5 whitespace-nowrap" title={title}>
+        {isi}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onSet}
+      title={title}
+      className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-2 py-1 -mx-2 -my-1 transition-colors hover:border-jne-border hover:bg-jne-bg"
+    >
+      {isi}
+    </button>
   );
 }
 
@@ -990,12 +1062,15 @@ function VendorRow({
   onOpen,
   decider,
   aging,
+  onSetValidity,
 }: {
   v: Vendor;
   myTeam: string;
   onOpen: () => void;
   decider?: string;
   aging: Aging;
+  /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
+  onSetValidity?: () => void;
 }) {
   const { t, tf } = useI18n();
   const status = displayStatusOf(v);
@@ -1033,8 +1108,10 @@ function VendorRow({
         <TaxGroupBadges vendor={v} />
       </td>
 
-      <td className="px-4 py-3.5">
-        <AgingCell aging={aging} validUntil={v.valid_until} />
+      {/* Klik pada sel ini TIDAK boleh ikut membuka registrasinya — stopPropagation
+          ada karena seluruh barisnya sendiri sudah bisa diklik. */}
+      <td className="px-4 py-3.5" onClick={(e) => onSetValidity && e.stopPropagation()}>
+        <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
       </td>
 
       <td className="w-px whitespace-nowrap px-4 py-3.5 text-right">
@@ -1064,12 +1141,15 @@ function VendorCard({
   onOpen,
   decider,
   aging,
+  onSetValidity,
 }: {
   v: Vendor;
   myTeam: string;
   onOpen: () => void;
   decider?: string;
   aging: Aging;
+  /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
+  onSetValidity?: () => void;
 }) {
   const { t, tf } = useI18n();
   const status = displayStatusOf(v);
@@ -1078,16 +1158,34 @@ function VendorCard({
 
   return (
     <li>
-      <button
+      {/* Bukan <button>.
+          Kartu ini memuat sel Aging, yang untuk Procurement adalah tombol
+          tersendiri — dan <button> di dalam <button> bukan HTML yang sah, jadi
+          React menggagalkan hydration-nya. Perannya dinyatakan lewat role +
+          tabIndex + penanganan tombol keyboard, persis seperti baris tabel di
+          layar lebar yang juga cuma <tr onClick>. */}
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onOpen}
-        className="flex w-full flex-col gap-2 px-4 py-3.5 text-left transition-colors active:bg-jne-bg/70"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+        className="flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 text-left transition-colors active:bg-jne-bg/70"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate font-semibold text-jne-navy">{v.vendor_name}</p>
             <RegNo v={v} />
           </div>
-          <AgingCell aging={aging} validUntil={v.valid_until} />
+          {/* Sama seperti di tabel: menekan Aging tidak boleh ikut membuka
+              registrasinya, karena seluruh kartunya sendiri sudah bisa diklik. */}
+          <div onClick={(e) => onSetValidity && e.stopPropagation()}>
+            <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
+          </div>
         </div>
 
         {submitted && teams.length > 0 ? (
@@ -1111,7 +1209,7 @@ function VendorCard({
             {submitted ? t("Review") : t("Detail")} →
           </span>
         </div>
-      </button>
+      </div>
     </li>
   );
 }

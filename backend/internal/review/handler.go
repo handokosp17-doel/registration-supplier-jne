@@ -231,7 +231,7 @@ func Submit(c *gin.Context) {
 	for _, d := range in.Decisions {
 		ownerRole := workflow.OwnerOfScope(scopeByField[d.FieldKey])
 		if err := saveDecision(tx, id, workflow.RoleIndex(ownerRole), ownerRole,
-			d.FieldKey, d.Status, strings.TrimSpace(d.Note), reviewer); err != nil {
+			d.FieldKey, d.Status, strings.TrimSpace(d.Note), reviewer, d.Columns); err != nil {
 			httpx.Internal(c, "review.Submit/save", err)
 			return
 		}
@@ -437,11 +437,34 @@ func validateDecisions(decisions []model.ReviewDecisionInput, myFields []model.F
 // rejectedKeys mengumpulkan key field yang ditolak, untuk dibuka kembali bagi
 // supplier. Berbeda dari summarize yang mengembalikan label untuk isi email,
 // di sini yang dibutuhkan adalah key-nya.
+// rejectedKeys menyusun key yang dibuka untuk supplier dari keputusan menolak.
+//
+// Untuk baris majemuk — rekening, kontak — verifikator boleh menyebut kolom
+// mana yang salah. Bila ia menyebutnya, yang dibuka hanya kolom itu:
+//
+//	bank.4          ditolak, columns = [bank_account_number]
+//	  → dibuka: bank.4.bank_account_number
+//
+// Tanpa penyempitan ini, menolak nomor rekening membuka seluruh kartu — nama
+// pemilik, mata uang, dan negara bank ikut wajib ditinjau supplier padahal
+// tidak ada yang salah padanya. Itu keluhan yang benar-benar muncul dari
+// verifikator saat uji coba.
+//
+// Daftar kolom kosong tetap berarti seluruh baris. Itu perilaku lama, dan tetap
+// benar untuk field bernilai tunggal yang memang tidak punya kolom.
 func rejectedKeys(fields []model.FieldRef, decisions map[string]decision) []string {
 	out := []string{}
 	for _, f := range model.DecidableFields(fields) {
-		if d, ok := decisions[f.Key]; ok && d.Status == workflow.DecisionRejected {
+		d, ok := decisions[f.Key]
+		if !ok || d.Status != workflow.DecisionRejected {
+			continue
+		}
+		if len(d.Columns) == 0 {
 			out = append(out, f.Key)
+			continue
+		}
+		for _, col := range d.Columns {
+			out = append(out, f.Key+"."+col)
 		}
 	}
 	return out

@@ -30,6 +30,7 @@ package vendor
 
 import (
 	"database/sql"
+	"strings"
 
 	"backend/internal/database"
 	"backend/internal/model"
@@ -70,7 +71,7 @@ func Unlock(db execer, vendorID int, keys []string, reason string, requestID *in
 	if len(visible) > 0 {
 		kept := all[:0]
 		for _, k := range all {
-			if visible[k] {
+			if visible[k] || visible[rowKeyOf(k)] {
 				kept = append(kept, k)
 			}
 		}
@@ -92,6 +93,21 @@ func Unlock(db execer, vendorID int, keys []string, reason string, requestID *in
 		}
 	}
 	return all, nil
+}
+
+// rowKeyOf memotong key sekolom menjadi key barisnya: bank.4.bank_account_number
+// menjadi bank.4. Key yang bukan tiga bagian dikembalikan apa adanya.
+//
+// Dipakai penyaring "field ini tampil atau tidak": daftar field yang tampil
+// berkunci baris (bank.4), sementara yang dibuka bisa berkunci kolom. Tanpa
+// pemotongan ini, penolakan yang menyebut kolom akan tersaring habis dan
+// supplier tidak diberi satu pun kolom untuk diperbaiki.
+func rowKeyOf(key string) string {
+	p := strings.Split(key, ".")
+	if len(p) != 3 {
+		return key
+	}
+	return p[0] + "." + p[1]
 }
 
 // visibleFieldKeys mengembalikan key field yang tampil pada satu registrasi.
@@ -158,13 +174,23 @@ func TouchedKeys(vendorID int) (map[string]bool, error) {
 // Dipanggil setiap kali nilainya disimpan — termasuk bila supplier menyimpan
 // nilai yang sama persis. Menyimpan nilai lama tetap dihitung sebagai
 // peninjauan: yang diminta memang "periksa dan pastikan", bukan "wajib berbeda".
-func MarkTouched(db execer, vendorID int, reviewKey string) error {
-	if reviewKey == "" {
+// Menerima key KOLOM maupun key BARIS, dan menandai keduanya.
+//
+// Baris yang terbuka bisa tercatat sebagai bank.4 (seluruh rekening ditolak)
+// atau bank.4.bank_account_number (hanya nomornya). Yang memanggil tidak selalu
+// tahu bentuk mana yang tersimpan, dan menebak salah berarti penandanya tidak
+// pernah menyala — supplier lalu tertahan oleh "masih ada data yang belum Anda
+// periksa" pada data yang justru baru saja ia isi.
+//
+// Menandai keduanya aman: yang tidak ada di tabel tidak terkena apa pun.
+func MarkTouched(db execer, vendorID int, key string) error {
+	if key == "" {
 		return nil
 	}
 	_, err := db.Exec(
 		`UPDATE vendor_edit_unlocks SET touched = TRUE
-		 WHERE vendor_id = $1 AND field_key = $2`, vendorID, reviewKey)
+		 WHERE vendor_id = $1 AND field_key IN ($2, $3)`,
+		vendorID, key, rowKeyOf(key))
 	return err
 }
 
@@ -214,6 +240,21 @@ func EditableFields(v *model.Vendor) (keys map[string]string, allOpen bool, err 
 // review-nya (contact.7).
 func CanEditField(unlocked map[string]string, allOpen bool, fixKey string) bool {
 	if allOpen {
+		return true
+	}
+	// Key KOLOM diperiksa lebih dulu, key barisnya belakangan.
+	//
+	// Sejak verifikator boleh menolak sebuah rekening sambil menyebut bahwa
+	// yang salah hanya nomornya, isi `unlocked` bisa berbentuk
+	// bank.4.bank_account_number maupun bank.4. Pemeriksaan lama hanya
+	// mengenal bentuk kedua: ia memotong fixKey menjadi key barisnya, mencari
+	// bank.4, tidak menemukannya, lalu menolak dengan "Data ini tidak sedang
+	// terbuka untuk diubah" — pada kolom yang justru satu-satunya dibuka.
+	//
+	// Pasangannya di sisi klien (canWrite) sudah diperbaiki lebih dulu, dan
+	// itu yang menyamarkan cacat ini: kolomnya terlihat bisa diketik, tetapi
+	// setiap penyimpanan ditolak server.
+	if _, ok := unlocked[fixKey]; ok {
 		return true
 	}
 	key := reviewKeyOf(fixKey)

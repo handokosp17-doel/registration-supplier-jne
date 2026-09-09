@@ -1,16 +1,13 @@
 "use client";
 
-// Filter rentang tanggal untuk daftar registrasi.
+// Filter tanggal untuk daftar registrasi: urutan dulu, baru rentangnya.
 //
-// Kolom tanggalnya bisa dipilih karena satu registrasi punya tiga tanggal yang
-// menjawab pertanyaan berbeda:
-//
-//	masuk       — kapan supplier mengirimnya; ini antrean kerja tim
-//	dibuat      — kapan draftnya lahir, termasuk yang belum pernah dikirim
-//	diputuskan  — kapan disetujui/dikembalikan; ini yang dipakai untuk laporan
-//
-// Bawaannya "masuk". Itu yang ditanyakan setiap hari; dua lainnya muncul saat
-// seseorang sedang menyusun laporan, dan hanya perlu satu klik untuk diraih.
+// Panel ini dulu dibuka oleh pemilih kolom — masuk / dibuat / diputuskan —
+// karena satu registrasi memang punya tiga tanggal. Tetapi yang ditanyakan
+// sehari-hari cuma satu, "kapan ini masuk", dan dua sisanya menyeret pertanyaan
+// yang tidak sedang diajukan ke baris pertama panel. Sekarang rentangnya selalu
+// mengukur TANGGAL MASUK, dan tempat teratas dipakai untuk hal yang benar-benar
+// sering diubah: mau melihat yang terbaru dulu, atau yang terlama dulu.
 //
 // Bentuknya meniru popover Export di sebelahnya: tombol ringkas yang berubah
 // merah saat filternya menyala, panelnya terbuka saat ditekan.
@@ -18,26 +15,34 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 
-/** Kolom tanggal yang bisa disaring. */
-export type DateField = "submitted_at" | "created_at" | "reviewed_at";
+/**
+ * Urutan yang diminta pembaca. Kosong = biarkan urutan bawaan daftar, yaitu
+ * urutan menurut Aging (yang paling mendesak di atas). Begitu salah satu
+ * dipilih, pilihan itulah yang menang.
+ */
+export type DateSort = "" | "newest" | "oldest";
 
 export interface DateRange {
-  field: DateField;
+  sort: DateSort;
   from: string;
   to: string;
 }
 
-export const EMPTY_RANGE: DateRange = { field: "submitted_at", from: "", to: "" };
+export const EMPTY_RANGE: DateRange = { sort: "", from: "", to: "" };
 
-export const DATE_FIELD_LABEL: Record<DateField, string> = {
-  submitted_at: "Tanggal masuk",
-  created_at: "Tanggal dibuat",
-  reviewed_at: "Tanggal diputuskan",
+export const SORT_LABEL: Record<Exclude<DateSort, "">, string> = {
+  newest: "Terbaru",
+  oldest: "Terlama",
 };
 
 /** Rentang dianggap aktif hanya bila salah satu ujungnya diisi. */
 export function rangeActive(r: DateRange): boolean {
   return Boolean(r.from || r.to);
+}
+
+/** Tombolnya menyala bila ada rentang ATAU urutan yang diminta. */
+export function filterActive(r: DateRange): boolean {
+  return rangeActive(r) || r.sort !== "";
 }
 
 /** Format tanggal lokal jadi YYYY-MM-DD tanpa geser zona waktu. */
@@ -136,12 +141,15 @@ export default function DateRangeFilter({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const active = rangeActive(value);
+  const active = filterActive(value);
 
-  // Ringkasan di tombol: "12 Sep – 30 Sep", atau salah satu ujungnya saja.
-  const summary = active
+  // Ringkasan di tombol: rentangnya bila ada ("12 Sep – 30 Sep", atau salah
+  // satu ujungnya saja), kalau tidak ya urutan yang sedang diminta.
+  const summary = rangeActive(value)
     ? [value.from, value.to].filter(Boolean).join(" – ")
-    : t(DATE_FIELD_LABEL[value.field]);
+    : value.sort
+    ? t(SORT_LABEL[value.sort])
+    : t("Filter Tanggal");
 
   return (
     <div className="relative">
@@ -163,24 +171,27 @@ export default function DateRangeFilter({
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
 
           <div className="absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-4 shadow-lg sm:w-[22rem]">
-            <p className="text-sm font-bold text-jne-navy">{t("Rentang Tanggal")}</p>
+            <p className="text-sm font-bold text-jne-navy">{t("Tanggal masuk")}</p>
 
+            {/* Menekan pilihan yang sedang aktif mematikannya kembali — tanpa
+                itu, urutan Aging tidak bisa diraih lagi setelah sekali dipilih
+                selain lewat "Hapus filter". */}
             <div className="mt-2.5">
               <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-zinc-400">
-                {t("Saring berdasarkan")}
+                {t("Urutkan")}
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {(Object.keys(DATE_FIELD_LABEL) as DateField[]).map((f) => (
+                {(Object.keys(SORT_LABEL) as Exclude<DateSort, "">[]).map((s) => (
                   <button
-                    key={f}
-                    onClick={() => onChange({ ...value, field: f })}
+                    key={s}
+                    onClick={() => onChange({ ...value, sort: value.sort === s ? "" : s })}
                     className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                      value.field === f
+                      value.sort === s
                         ? "bg-jne-navy text-white"
                         : "border border-jne-border text-zinc-500 hover:bg-jne-bg hover:text-jne-navy"
                     }`}
                   >
-                    {t(DATE_FIELD_LABEL[f])}
+                    {t(SORT_LABEL[s])}
                   </button>
                 ))}
               </div>
@@ -227,16 +238,16 @@ export default function DateRangeFilter({
             </div>
 
             <p className="mt-2.5 text-[11px] leading-relaxed text-zinc-400">
-              {t("Registrasi yang belum punya tanggal ini tidak ikut ditampilkan.")}
+              {t("Registrasi yang belum pernah dikirim tidak punya tanggal masuk, jadi tidak ikut ditampilkan.")}
             </p>
 
             <div className="mt-3 flex justify-end gap-2">
               <button
-                onClick={() => onChange({ ...value, from: "", to: "" })}
+                onClick={() => onChange(EMPTY_RANGE)}
                 disabled={!active}
                 className="rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-zinc-500 transition-all hover:bg-jne-bg disabled:opacity-40"
               >
-                {t("Hapus rentang")}
+                {t("Hapus filter")}
               </button>
               <button
                 onClick={() => setOpen(false)}

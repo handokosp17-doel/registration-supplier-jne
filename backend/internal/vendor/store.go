@@ -45,7 +45,7 @@ JOIN pph_reference r ON r.id = m.pph_reference_id
 LEFT JOIN special_provisions sp ON sp.id = m.special_provision_id
 ORDER BY m.vendor_id, m.id`
 
-// SpecialProvisions mengembalikan seluruh ketentuan khusus, urut tampil.
+// SpecialProvisions mengembalikan seluruh Sertifikat Khusus, urut tampil.
 func SpecialProvisions() ([]model.SpecialProvision, error) {
 	rows, err := database.DB.Query(`
 		SELECT id, code, label, rate, pph_category, required_doc, requires_validity,
@@ -216,40 +216,6 @@ func LoadOwnedBy(userID int) ([]model.Vendor, error) {
 		}
 	}
 	return mine, nil
-}
-
-// ExistingRegistrationID mengembalikan id registrasi yang sudah dimiliki akun
-// ini, atau 0 bila belum ada.
-//
-// Satu akun supplier hanya boleh punya satu registrasi. Yang diwakili sebuah
-// akun adalah satu badan usaha atau satu orang, dan satu badan usaha hanya
-// punya satu kedudukan perpajakan, satu NPWP, satu susunan rekening. Dua
-// registrasi dari akun yang sama berarti dua data master untuk vendor yang
-// sama — persis keadaan yang membuat pembayaran salah alamat.
-//
-// SEMUA status ikut dihitung, termasuk draft dan rejected. Registrasi yang
-// ditolak bukan alasan membuat yang baru: alurnya adalah memperbaiki yang itu
-// lalu mengirimnya ulang, dan riwayat perbaikannya justru yang dibaca
-// verifikator pada putaran berikutnya.
-//
-// Query langsung, bukan lewat LoadOwnedBy: yang ditanyakan hanya "ada atau
-// tidak", dan LoadOwnedBy memuat seluruh registrasi beserta kontak, objek
-// pajak, rekening, dan dokumennya lebih dulu.
-func ExistingRegistrationID(userID int) (int, error) {
-	if userID <= 0 {
-		return 0, nil
-	}
-	var id int
-	err := database.DB.QueryRow(
-		`SELECT id FROM vendors WHERE owner_user_id = $1 ORDER BY id LIMIT 1`,
-		userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	return id, nil
 }
 
 // AttachEditRequestStatus menandai registrasi yang punya permintaan ubah data

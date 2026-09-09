@@ -161,20 +161,6 @@ export default function VendorRegistrationDetailPage() {
     openSelection();
   }, [canRequest]);
 
-  // ?sudah-ada=1 datang dari /supplier/registrations/new, yang mengalihkan ke
-  // sini begitu tahu akun ini sudah punya registrasi.
-  //
-  // Pengalihan tanpa keterangan membingungkan: pengguna menekan tautan menuju
-  // formulir kosong lalu mendarat di halaman lain tanpa tahu sebabnya. Satu
-  // kalimat menjawabnya, dan itu lebih murah daripada halaman perantara.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("sudah-ada") !== "1") return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setNotice(
-      t("Satu akun hanya bisa mengajukan satu registrasi. Ini registrasi Anda.")
-    );
-  }, [t]);
-
   const reviewByKey = useMemo(() => {
     const m: Record<string, FieldReview> = {};
     (data?.reviews ?? []).forEach((r) => (m[r.field_key] = r));
@@ -404,6 +390,23 @@ export default function VendorRegistrationDetailPage() {
   const pendingReview = Object.keys(unlocked).filter((k) => !isReady(k)).length;
   const canSend = data.editable && pendingReview === 0;
 
+  /**
+   * Alasan sebuah baris terbuka — entah barisnya sendiri, entah satu kolom
+   * di dalamnya.
+   *
+   * Sejak verifikator boleh menolak satu rekening sambil menyebut bahwa yang
+   * salah hanya nomornya, isi `unlocked` bisa berbentuk bank.4 MAUPUN
+   * bank.4.bank_account_number. Kartu rekening tetap satu baris di layar, jadi
+   * ia harus mengenali keduanya — tanpa ini kartunya terkunci rapat dan
+   * supplier tidak punya satu kolom pun untuk diperbaiki.
+   */
+  const reasonFor = (rowKey: string): UnlockReason | undefined => {
+    if (unlocked[rowKey]) return unlocked[rowKey];
+    const prefix = rowKey + ".";
+    const col = Object.keys(unlocked).find((k) => k.startsWith(prefix));
+    return col ? unlocked[col] : undefined;
+  };
+
   // Field yang akan ikut terbuka karena satu blok dengan yang dipilih.
   const extraByBlock = (data.blocks ?? []).flatMap((b) =>
     b.fields.some((f) => picked.includes(f))
@@ -436,7 +439,17 @@ export default function VendorRegistrationDetailPage() {
   const canWrite = (fixKey: string) => {
     const review = reviewKeyOfFix(fixKey) || fixKey;
     if (selecting) return picked.includes(review);
-    return Boolean(unlocked[review]);
+    // Kolomnya sendiri diperiksa LEBIH DULU, barisnya belakangan.
+    //
+    // Verifikator boleh menolak satu rekening sambil menyebut bahwa yang salah
+    // hanya nomornya; yang dibuka lalu berbentuk bank.4.bank_account_number,
+    // bukan bank.4. Tanpa pemeriksaan pertama ini, key sekolom tidak pernah
+    // cocok dengan apa pun dan supplier tidak diberi satu kolom pun untuk
+    // diperbaiki — persis kebalikan dari yang dimaksud.
+    //
+    // Pemeriksaan kedua tetap ada karena penolakan tanpa menyebut kolom masih
+    // sah, dan artinya memang seluruh baris.
+    return Boolean(unlocked[fixKey]) || Boolean(unlocked[review]);
   };
 
   const addressActive = (k: string) => Boolean(unlocked[k]) || (selecting && picked.includes(k));
@@ -626,7 +639,7 @@ export default function VendorRegistrationDetailPage() {
                   vendor={v}
                   field={f}
                   review={reviewByKey[f.key]}
-                  reason={unlocked[f.key]}
+                  reason={reasonFor(f.key)}
                   block={blockOf(f.key)}
                   ready={isReady(f.key)}
                   selecting={selecting}
@@ -1047,10 +1060,27 @@ function FieldRow({
       return next !== "" && next !== currentValue(vendor, fk);
     });
 
+  // Kartu yang hanya SEBAGIAN kolomnya terbuka tidak diwarnai seluruhnya.
+  //
+  // Mewarnai seluruh kartu menyatakan "semua ini bermasalah", padahal yang
+  // ditolak mungkin satu kolom dari enam. Yang menandai letak persoalannya
+  // adalah palang merah di tepi kiri dan label merah pada kolomnya sendiri —
+  // keduanya menunjuk, sementara latar kuning hanya menyelimuti.
+  const partial =
+    Boolean(reason) && columns.some(({ col }) => !canWrite(`${field.key}.${col}`));
+
   return (
     <li
-      className={`px-5 py-3.5 ${
-        reason ? "bg-amber-50/50" : picked ? "bg-sky-50/60" : willOpen ? "bg-amber-50/30" : ""
+      className={`py-3.5 ${
+        reason
+          ? partial
+            ? "border-l-4 border-jne-red bg-amber-50/25 pl-4 pr-5"
+            : "bg-amber-50/50 px-5"
+          : picked
+            ? "bg-sky-50/60 px-5"
+            : willOpen
+              ? "bg-amber-50/30 px-5"
+              : "px-5"
       }`}
     >
       <div className="flex items-start gap-3">
@@ -1088,6 +1118,25 @@ function FieldRow({
               >
                 {ready ? t("Sudah diperiksa") : t("Belum diperiksa")}
               </span>
+            )}
+
+            {/* Tombol penanda "sudah saya periksa, isinya memang benar".
+                Berdiri PERSIS di sebelah lencana yang diubahnya. Sebelumnya ia
+                ada di dasar kartu sebagai teks bergaris bawah, jauh di bawah
+                lima kolom isian — dan di sana ia terbaca sebagai pernyataan
+                sistem, bukan pilihan supplier. Seorang penguji membacanya
+                sebagai "kenapa nomor rekening ini tidak perlu diubah?" pada
+                kartu yang nomor rekeningnya justru baru saja ditolak.
+                Kalimatnya ikut diubah menjadi perintah karena alasan yang sama. */}
+            {Boolean(reason) && !ready && !isDocument && !isAddressFollower && (
+              <button
+                type="button"
+                onClick={() => onConfirm(field.key)}
+                title={t("Isinya sudah benar — tandai sudah diperiksa tanpa mengubah apa pun")}
+                className="rounded-full border border-jne-border bg-white px-2.5 py-0.5 text-[10px] font-bold text-jne-navy transition-colors hover:bg-jne-bg"
+              >
+                {t("Tandai sudah sesuai")}
+              </button>
             )}
             {willOpen && !reason && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
@@ -1217,11 +1266,49 @@ function FieldRow({
                     const fk = `${field.key}.${col}`;
                     const rule = ruleFor(fk);
                     const err = fk in store ? validateValue(rule, valueOf(fk), { t, tf }) : null;
+                    // Kolom yang TIDAK dibuka tampil sebagai nilai mati, bukan
+                    // kotak isian. Sebelumnya kelimanya digambar sebagai kotak
+                    // yang sama sementara write() diam-diam membuang ketikan
+                    // pada kolom yang terkunci — supplier mengetik, hurufnya
+                    // tidak muncul, dan tidak ada satu pun keterangan kenapa.
+                    const open = canWrite(fk);
+                    // Kolom yang DITOLAK ditandai merah, bukan sekadar
+                    // dibiarkan menjadi satu-satunya yang bisa diketik.
+                    //
+                    // "Satu-satunya yang aktif" memang bisa disimpulkan, tapi
+                    // menyimpulkan bukan membaca: supplier harus membandingkan
+                    // enam kotak dulu untuk tahu mana yang dimaksud. Label
+                    // merah menyebutkannya langsung.
+                    //
+                    // Hanya pada perbaikan setelah penolakan. Saat MENGAJUKAN
+                    // perubahan, tidak ada yang ditolak siapa pun — mewarnainya
+                    // merah di sana hanya akan menuduh tanpa sebab.
+                    const flagged = open && partial && reason === "rejected";
                     return (
                       <label key={col} className="block">
-                        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t(label)}</span>
-                        <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
-                        {err && <p className="mt-1 text-[11px] font-medium text-jne-red">{err}</p>}
+                        <span
+                          className={`mb-1 flex items-center gap-1.5 text-[11px] font-semibold ${
+                            flagged ? "text-jne-red" : "text-zinc-500"
+                          }`}
+                        >
+                          {t(label)}
+                          {flagged && (
+                            <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9.5px] font-bold text-jne-red">
+                              {t("Ditolak")}
+                            </span>
+                          )}
+                        </span>
+                        {open ? (
+                          <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
+                        ) : (
+                          <p
+                            title={t("Kolom ini tidak termasuk yang perlu diperbaiki")}
+                            className="rounded-lg border border-dashed border-jne-border bg-jne-bg/60 px-3 py-2.5 text-sm text-zinc-500"
+                          >
+                            {valueOf(fk) || "—"}
+                          </p>
+                        )}
+                        {open && err && <p className="mt-1 text-[11px] font-medium text-jne-red">{err}</p>}
                       </label>
                     );
                   })}
@@ -1282,15 +1369,6 @@ function FieldRow({
                 </div>
               )}
 
-              {Boolean(reason) && !ready && !isDocument && !isAddressFollower && (
-                <button
-                  type="button"
-                  onClick={() => onConfirm(field.key)}
-                  className="mt-1.5 text-[11px] font-semibold text-jne-navy underline-offset-2 hover:underline"
-                >
-                  {t("Sudah sesuai, tidak perlu diubah")}
-                </button>
-              )}
             </div>
           )}
         </div>

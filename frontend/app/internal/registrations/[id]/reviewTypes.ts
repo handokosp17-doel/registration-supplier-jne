@@ -50,4 +50,12 @@ export interface ReviewResponse {
 export interface Decision {
   status: ReviewStatus;
   note: string;
+  /**
+   * Kolom yang benar-benar bermasalah di dalam baris majemuk.
+   *
+   * Kosong berarti seluruh baris — perilaku lama, dan tetap benar untuk field
+   * bernilai tunggal. Yang dicentang di sini menentukan kolom mana saja yang
+   * dibuka untuk supplier; lihat rejectedKeys di backend.
+   */
+  columns?: string[];
 }

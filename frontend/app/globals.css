@@ -85,6 +85,19 @@ body {
     transform: none;
   }
 }
+/* fill-mode "backwards", bukan "both".
+ *
+ * Dengan "both" nilai keyframe terakhir terus menempel setelah animasinya
+ * selesai, jadi elemen ini dianggap masih menganimasikan transform/opacity —
+ * dan elemen yang menganimasikan keduanya SELALU membentuk stacking context.
+ * Akibatnya z-index apa pun di dalamnya terkurung: dropdown ber-z-40 di dalam
+ * kartu kalah oleh tombol biasa di kartu berikutnya, karena yang dibandingkan
+ * bukan lagi 40 vs auto melainkan kartu vs kartu.
+ *
+ * "backwards" hanya berlaku sebelum animasi mulai. Sesudah selesai elemennya
+ * kembali ke gaya normalnya — yang nilainya identik dengan keyframe terakhir
+ * (opacity 1, tanpa transform), jadi tampilannya tidak berubah sama sekali —
+ * dan stacking context-nya ikut hilang. */
 .animate-fade-in {
-  animation: fadeInUp 0.4s ease-out both;
+  animation: fadeInUp 0.4s ease-out backwards;
 }

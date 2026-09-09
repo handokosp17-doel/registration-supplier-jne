@@ -77,6 +77,48 @@ def go_files():
                 yield os.path.join(dirpath, name)
 
 
+
+# Paket stdlib yang dipakai di repo ini. Sengaja daftar tertutup, bukan seluruh
+# pustaka standar: yang dijaga adalah kekeliruan yang benar-benar mungkin
+# terjadi di sini, dan daftar pendek tidak pernah salah menuduh.
+STDLIB = [
+    "strings", "strconv", "fmt", "errors", "time", "sort", "math",
+    "os", "log", "regexp", "bytes", "io", "net", "path", "context", "encoding",
+]
+
+
+def check_missing_stdlib(files):
+    """Paket stdlib yang DIPAKAI tetapi tidak diimpor.
+
+    Go menolaknya sebagai error, sama seperti impor tak terpakai — tetapi
+    pemeriksa ini dulu hanya melihat arah sebaliknya. Akibatnya sebuah fungsi
+    baru yang memanggil strings.Split tanpa menambah importnya dinyatakan lolos,
+    dan kegagalannya baru muncul saat build sungguhan.
+    """
+    problems = []
+    for path in files:
+        rel = os.path.relpath(path, ROOT)
+        src = open(path, encoding="utf-8").read()
+        code = scrub(src)
+
+        # Dibaca dari sumber yang STRINGNYA MASIH UTUH. scrub() biasa
+        # mengosongkan isi string, sehingga `import "log"` menjadi `import "   "`
+        # dan setiap impor satu baris tampak tidak pernah ada — persis dua
+        # positif palsu yang muncul saat pemeriksa ini pertama dijalankan.
+        keep = scrub(src, blank_strings=False)
+        block = re.search(r"import\s*\(([^)]*)\)", keep, re.S)
+        imported = set(re.findall(r'"([^"]+)"', block.group(1))) if block else set()
+        imported |= set(re.findall(r'^import\s+"([^"]+)"', keep, re.M))
+        names = {p.rsplit("/", 1)[-1] for p in imported}
+
+        for pkg in STDLIB:
+            if pkg in names:
+                continue
+            if re.search(r"\b" + pkg + r"\.[A-Z]\w*", code):
+                problems.append(f"[IMPOR HILANG] {rel}: {pkg} dipakai tetapi tidak diimpor")
+    return problems
+
+
 def main() -> int:
     problems = []
     imports = collections.defaultdict(set)
@@ -245,6 +287,7 @@ def main() -> int:
                 continue
             problems.append(f"[SIMBOL TAK DIKENAL] {rel}: {pkg}.{symbol}")
 
+    problems += check_missing_stdlib(files)
     problems += check_sql(files)
     problems += check_sql_args(files)
     problems += check_dead_and_dupes(files)

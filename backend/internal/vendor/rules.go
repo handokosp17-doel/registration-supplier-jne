@@ -280,6 +280,20 @@ func FieldLabel(v *model.Vendor, key string) string {
 	if r, ok := rules[key]; ok {
 		return r.Label
 	}
+
+	// Key sekolom: "Rekening #1 (utama) · Nomor Rekening".
+	//
+	// Sejak penolakan boleh menyebut kolom, pesan "masih ada data yang belum
+	// Anda periksa" bisa memuat key seperti bank.4.bank_account_number. Tanpa
+	// baris ini ia jatuh ke label barisnya saja — "Rekening Bank" — dan
+	// supplier tetap tidak tahu kolom mana yang dimaksud.
+	if p := strings.Split(key, "."); len(p) == 3 {
+		row := FieldLabel(v, p[0]+"."+p[1])
+		if r, ok := rules[p[0]+"."+p[2]]; ok {
+			return row + " · " + r.Label
+		}
+		return row
+	}
 	switch {
 	case strings.HasPrefix(key, "bank."):
 		return "Rekening Bank"

@@ -12,7 +12,7 @@ import { taxObjectHint } from "@/lib/taxObjects";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import FilePreview from "@/components/FilePreview";
 import { BANKS, makeNamaBank } from "@/lib/banks";
-import { clearVendorSession, getVendorProfile, vendorFetch, vendorJson, VendorProfile } from "@/lib/vendorAuth";
+import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
 import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDraft } from "@/lib/formDraft";
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
@@ -32,7 +32,7 @@ interface MappingRow {
   objectType: string;
   qualification: string;
   kodeBoq: string;
-  /** id ketentuan khusus; 0 = tarif normal. Berlaku untuk semua kategori. */
+  /** id Sertifikat Khusus; 0 = tarif normal. Berlaku untuk semua kategori. */
   provisionId: number;
   // Dokumen per-BOQ (tanpa tanggal berlaku): bila kodeBoq diisi, wajib upload
   // Surat PKS ATAU Surat Penawaran Harga. Bisa ditambah surat kedua (jenis lawannya).
@@ -77,7 +77,7 @@ const digitsMax = (v: string, max: number) => v.replace(/[^0-9]/g, "").slice(0, 
 
 // ===== Jenis Usaha Supplier =====
 // Digabung dengan Nama Supplier menjadi satu nilai saat submit (mis. "PT Maju Jaya").
-const BUSINESS_TYPES = ["PT", "CV", "UD", "Firma", "Koperasi", "Yayasan", "PT Perorangan", "PO"];
+const BUSINESS_TYPES = ["PT", "CV", "UD", "Firma", "Koperasi", "Yayasan", "Perorangan", "PO"];
 
 // ===== Contact Person =====
 // "Owner" ada terutama untuk supplier perorangan: pemiliknya sendiri yang jadi
@@ -86,7 +86,7 @@ const BUSINESS_TYPES = ["PT", "CV", "UD", "Firma", "Koperasi", "Yayasan", "PT Pe
 // dikenal ERP; labelnya saja yang diterjemahkan.
 const ADDRESS_TYPES: { value: string; label: string }[] = [
   { value: "Head Office", label: "Kantor Pusat" },
-  { value: "Branch", label: "Cabang" },
+  { value: "Branch Office", label: "Kantor Cabang" },
   { value: "Personal", label: "Personal" },
 ];
 const addressTypeLabel = (v: string) =>
@@ -147,6 +147,8 @@ const emptyBankAccount = (): BankAccount => ({
 //   OPSIONAL untuk Individual — perorangan kerap tidak punya suratnya sama
 //   sekali, dan menuntutnya berarti menghentikan pendaftaran mereka di situ.
 //   Formatnya mengikuti format masing-masing supplier, bukan format JNE.
+// - Surat Pengukuhan PKP (SPPKP): Status PKP = PKP. Wajib untuk semua, karena
+//   surat itulah yang menjadikan seseorang PKP.
 // - Surat PKS / Surat Penawaran Harga: per objek pajak yang Kode BOQ-nya diisi (di kartu terpisah)
 // - SUKET PP 23 / PP 55 (+tanggal berlaku & berakhir), SBU, Bukti Setor, SKB, dll: dari mapping pajak terpilih
 const DOC_TYPES = [
@@ -155,6 +157,7 @@ const DOC_TYPES = [
   "NIB",
   "Akta Pendirian",
   "Surat Keterangan Non PKP",
+  "Surat Pengukuhan PKP (SPPKP)",
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
   "SUKET PP 23 / PP 55 (Legalisir KPP)",
   "Bukti Setor PPh 0,5%",
@@ -173,6 +176,7 @@ const DOC_TYPES = [
 const DOCS_ISSUED_DATE_ONLY = new Set([
   "Akta Pendirian",
   "Surat Keterangan Non PKP",
+  "Surat Pengukuhan PKP (SPPKP)",
 ]);
 // 2) Punya masa berlaku — Valid To (Tanggal Berakhir) esensial & wajib, Valid From (Tanggal Berlaku) opsional.
 // Form DGT dan SKD/COR berlaku maksimal 12 bulan (PER-25/PJ/2018); begitu
@@ -215,6 +219,7 @@ const DOC_NUMBER_INFO: Record<string, { label: string; placeholder: string; requ
   "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", required: true },
   "Akta Pendirian": { label: "Nomor Akta / SK Kemenkumham", placeholder: "mis. No. Akta ... / AHU-XXXXX...", required: true },
   "Surat Keterangan Non PKP": { label: "Nomor Surat", placeholder: "Nomor surat keterangan Non PKP", required: true },
+  "Surat Pengukuhan PKP (SPPKP)": { label: "Nomor Surat", placeholder: "Nomor surat pengukuhan PKP", required: true },
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)": { label: "Nomor Sertifikat / Nomor Registrasi", placeholder: "Nomor sertifikat SBU", required: true },
   "SUKET PP 23 / PP 55 (Legalisir KPP)": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP...", required: true },
   "Bukti Setor PPh 0,5%": { label: "NTPN / NTPB", placeholder: "16 digit alfanumerik", required: true },
@@ -253,8 +258,8 @@ function Field({
 const STEPS = [
   "Data Supplier",
   "Kontak Supplier",
-  "Nama & Kategori Pajak",
-  "Metode Pembayaran",
+  "Nama & Identitas Pajak",
+  "Data Bank",
   "Dokumen",
   "Kirim",
 ];
@@ -374,43 +379,6 @@ export default function NewRegistrationPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setProfile(getVendorProfile());
   }, []);
-
-  // Satu akun hanya boleh punya satu registrasi.
-  //
-  // Pemeriksaannya di sini, sebelum formulir sempat tampil, bukan saat menekan
-  // Kirim: formulir ini enam langkah, dan menolak di ujungnya berarti membuang
-  // pekerjaan yang sudah telanjur diketik. Backend tetap menolak juga — yang di
-  // sini kenyamanan, yang di sana penjagaan (lihat vendor.Create).
-  //
-  // Semua status ikut mengalihkan, termasuk draf dan yang perlu diperbaiki:
-  // keduanya diselesaikan di halaman registrasinya sendiri, bukan dengan
-  // memulai registrasi baru.
-  const [checkingOwned, setCheckingOwned] = useState(true);
-
-  useEffect(() => {
-    if (guard !== "allowed") return;
-    let batal = false;
-
-    vendorJson<{ id: number }[]>("/api/vendor/registrations")
-      .then((list) => {
-        if (batal) return;
-        if (list.length > 0) {
-          router.replace(`/supplier/registrations/${list[0].id}?sudah-ada=1`);
-          return;
-        }
-        setCheckingOwned(false);
-      })
-      // Gagal memeriksa bukan alasan menutup formulir. Kalau daftarnya tidak
-      // bisa dibaca, biarkan lanjut — backend yang akan menolak bila ternyata
-      // memang sudah punya, dan pesannya tetap sampai.
-      .catch(() => {
-        if (!batal) setCheckingOwned(false);
-      });
-
-    return () => {
-      batal = true;
-    };
-  }, [guard, router]);
 
   const [refs, setRefs] = useState<PphReference[]>([]);
   const [provisions, setProvisions] = useState<SpecialProvision[]>([]);
@@ -539,7 +507,7 @@ export default function NewRegistrationPage() {
       .catch(() => setMessage({ ok: false, text: "Gagal memuat referensi PPh. Pastikan backend berjalan." }))
       .finally(() => setLoading(false));
 
-    // Ketentuan khusus dimuat terpisah. Kegagalannya tidak menghentikan
+    // Sertifikat Khusus dimuat terpisah. Kegagalannya tidak menghentikan
     // formulir: tanpa daftar ini supplier tetap bisa mendaftar dengan tarif
     // normal, dan itu jauh lebih baik daripada halaman yang tidak bisa dipakai.
     fetch(apiUrl("/api/reference/special-provisions"))
@@ -677,7 +645,7 @@ export default function NewRegistrationPage() {
   const provisionOf = (row: MappingRow): SpecialProvision | undefined =>
     row.provisionId ? provisions.find((p) => p.id === row.provisionId) : undefined;
 
-  // Ketentuan khusus yang boleh dipilih supplier ini. UMKM orang pribadi hanya
+  // Sertifikat Khusus yang boleh dipilih supplier ini. UMKM orang pribadi hanya
   // untuk perorangan — namanya sendiri sudah menyebut siapa yang berhak.
   const availableProvisions = provisions.filter(
     (p) => !p.applies_to || p.applies_to === form.record_type
@@ -776,6 +744,12 @@ export default function NewRegistrationPage() {
     if (form.pkp_status !== "PKP" && form.record_type === "Corporate") {
       requiredDocs.add("Surat Keterangan Non PKP");
     }
+    // Cerminan aturan di atas. Berbeda dari Non-PKP, ini wajib untuk SIAPA PUN
+    // yang berstatus PKP — perorangan maupun badan. Alasannya bukan kebijakan
+    // JNE: surat pengukuhan itu justru yang MENJADIKAN seseorang PKP, jadi
+    // supplier yang mengaku PKP pasti memilikinya. Yang tidak punya berarti
+    // salah memilih statusnya, dan lebih baik ketahuan sekarang.
+    if (form.pkp_status === "PKP") requiredDocs.add("Surat Pengukuhan PKP (SPPKP)");
   }
 
   // Dari mapping pajak terpilih (SUKET PP 23 / PP 55, SBU, Bukti Setor, SKB, dll.)
@@ -787,7 +761,7 @@ export default function NewRegistrationPage() {
       docTypes.forEach((d) => requiredDocs.add(d));
       if (ref.requires_validity) docTypes.forEach((d) => validityRequiredDocs.add(d));
     }
-    // Ketentuan khusus membawa dokumennya sendiri, dan itu wajib: tanpa
+    // Sertifikat Khusus membawa dokumennya sendiri, dan itu wajib: tanpa
     // lampirannya, tarif khususnya tidak berlaku dan yang dipotong tarif umum.
     const prov = provisionOf(row);
     if (prov?.required_doc) {
@@ -829,13 +803,16 @@ export default function NewRegistrationPage() {
     const ownerHint = docOwnerHint(docType);
     const wajib = requiredDocs.has(docType);
 
-    // Kartu dokumen menyusut sampai berkasnya dipilih.
+    // Nomor dokumen ikut tampil sejak awal; tanggalnya menunggu berkas.
     //
-    // Sebelumnya setiap dokumen — termasuk yang opsional dan tidak akan diisi —
-    // menampilkan empat kolom sekaligus, dan tiga di antaranya bertanda wajib
-    // meski kartunya sendiri bertanda Opsional. Yang dibaca supplier jadi saling
-    // membantah. Sekarang kolom lanjutannya baru muncul setelah ada berkasnya,
-    // karena memang tidak ada yang bisa diisi sebelum itu.
+    // Dulu SEMUA kolom lanjutan disembunyikan sampai berkasnya dipilih. Itu
+    // menyelesaikan satu masalah (dokumen opsional memamerkan tiga bintang
+    // wajib) tetapi membuat masalah lain: nomor resmi dokumen — NIK di KTP,
+    // nomor akta, nomor surat — ikut lenyap, padahal justru itu yang diketik
+    // supplier di langkah ini. Sekarang nomornya selalu ada; bintang wajibnya
+    // yang menyesuaikan diri, muncul hanya bila dokumennya wajib atau
+    // berkasnya sudah dilampirkan. Tanggal tetap menunggu berkas karena ia
+    // memang membaca berkas itu.
     const adaBerkas = Boolean(entry.file);
     const perluTanggalTerbit = isIssuedDateOnlyDoc(docType);
     const perluMasaBerlaku = isExpiryDoc(docType);
@@ -864,7 +841,7 @@ export default function NewRegistrationPage() {
 
         {/* Nama dokumennya sudah jadi judul kartu; mengulanginya di label hanya
             membuat label sepanjang tiga baris. */}
-        <div className="mt-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t("Berkas")} required={wajib}>
             <input
               type="file"
@@ -874,60 +851,210 @@ export default function NewRegistrationPage() {
             />
             <FilePreview file={entry.file} />
             {!wajib && !adaBerkas && (
-              <p className="mt-1 text-[11px] text-zinc-400">
-                {t("Boleh dilewati. Kolom lainnya muncul setelah berkas dipilih.")}
-              </p>
+              <p className="mt-1 text-[11px] text-zinc-400">{t("Boleh dilewati bila Anda tidak memilikinya.")}</p>
             )}
+          </Field>
+
+          {/* Bintang wajibnya menempel pada keadaan, bukan pada jenis dokumen:
+              nomor baru dituntut kalau dokumennya memang wajib, atau kalau
+              berkasnya sudah dilampirkan. Dokumen opsional yang dilewati tidak
+              pernah ditagih nomor. */}
+          <Field label={t(numInfo.label)} required={numInfo.required && (wajib || adaBerkas)}>
+            {isLockedDocNumber(docType) ? (
+              <>
+                <input
+                  type="text"
+                  className={`${inputCls} cursor-not-allowed bg-jne-bg text-zinc-500`}
+                  value={resolvedDocNumber(docType)}
+                  readOnly
+                />
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  {t("Otomatis dari data yang sudah diisi sebelumnya & tidak bisa diubah di sini.")}
+                </p>
+              </>
+            ) : (
+              <input
+                type="text"
+                className={inputCls}
+                placeholder={t(numInfo.placeholder)}
+                value={resolvedDocNumber(docType)}
+                onChange={(e) => setDoc(docType, { documentNumber: e.target.value })}
+              />
+            )}
+          </Field>
+
+          {/* Tanggal membaca berkasnya, jadi ia yang tetap menunggu. */}
+          {adaBerkas && perluTanggalTerbit && (
+            <Field label={t("Tanggal Terbit")}>
+              <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
+            </Field>
+          )}
+
+          {adaBerkas && perluMasaBerlaku && (
+            <>
+              <Field label={t("Berlaku Dari")}>
+                <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
+              </Field>
+              {/* Wajib karena berkasnya sudah dilampirkan: dokumen bermasa
+                  berlaku tanpa tanggal berakhir tidak bisa diperiksa masih
+                  berlaku atau tidak. */}
+              <Field label={t("Berlaku Sampai")} required>
+                <input type="date" className={inputCls} value={entry.validTo} onChange={(e) => setDoc(docType, { validTo: e.target.value })} />
+              </Field>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * Kartu buku rekening — satu kartu per rekening bank.
+   *
+   * Bentuknya sengaja sama persis dengan kartu dokumen biasa di atas: nama
+   * dokumen sebagai judul, lencana Wajib/Terpilih di sebelahnya, satu baris
+   * keterangan, lalu kolom "Berkas". Sebelumnya bagian ini punya judul kapital
+   * sendiri, paragraf pengantar, dan susunan kartu yang berbeda — sehingga satu
+   * langkah menampilkan dua gaya kartu untuk pekerjaan yang sama persis:
+   * mengunggah satu berkas. Rekeningnya cukup disebut di keterangan.
+   */
+  const renderBankDocRow = (b: BankAccount, i: number) => {
+    const adaBerkas = Boolean(b.passbook);
+    const rekening = [
+      i === 0 ? t("Rekening Utama") : tf("Rekening #{n}", { n: i + 1 }),
+      b.bankGroup,
+      b.accountNumber,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return (
+      <div key={`bank-doc-${i}`} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
+          {t("Buku Rekening / Rekening Koran")}
+          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
+          {adaBerkas && (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+              {t("Terpilih")}
+            </span>
+          )}
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">{tf("Bukti kepemilikan {rekening}.", { rekening })}</p>
+
+        <div className="mt-3">
+          <Field label={t("Berkas")} required>
+            <input
+              type="file"
+              accept={FILE_ACCEPT}
+              className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+              onChange={(e) => setBank(i, { passbook: e.target.files?.[0] ?? null })}
+            />
+            <FilePreview file={b.passbook} />
+          </Field>
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * Kartu surat PKS / penawaran harga — satu kartu per objek pajak.
+   *
+   * Sama seperti kartu buku rekening di atas: shell, lencana, dan label
+   * kolomnya mengikuti kartu dokumen biasa. Yang membedakan hanya isinya —
+   * jenis suratnya dipilih supplier, dan satu objek pajak boleh melampirkan
+   * dua surat sekaligus.
+   */
+  const renderBoqDocRow = ({ row, index }: { row: MappingRow; index: number }) => {
+    const adaBerkas = Boolean(row.docFile);
+    const objek = [
+      tf("Objek Pajak #{n} · BOQ {boq}", { n: index + 1, boq: row.kodeBoq }),
+      [row.objectCategory, row.objectType].filter(Boolean).join(" › ") || row.taxCategory,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return (
+      <div key={`boq-doc-${index}`} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
+          {t("Surat PKS / Surat Penawaran Harga")}
+          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
+          {adaBerkas && (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+              {t("Terpilih")}
+            </span>
+          )}
+        </div>
+        {/* Keterangannya menampung dua hal sekaligus, seperti kartu dokumen
+            biasa: objek pajak mana yang dibuktikan, dan aturan yang berlaku —
+            PKS atau Penawaran Harga, salah satu sudah cukup. */}
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+          {tf("Surat untuk {objek}.", { objek })}{" "}
+          {t("Setiap objek pajak wajib melampirkan Surat PKS atau Surat Penawaran Harga — salah satu atau keduanya.")}
+        </p>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label={t("Jenis Surat")} required>
+            <SearchableSelect
+              options={BOQ_DOC_TYPES.map((v) => ({ value: v, label: t(v) }))}
+              selected={row.docType}
+              onSelect={(v) => setRow(index, { docType: v, doc2Type: otherBoqDoc(v) })}
+              placeholder={t("Pilih jenis surat")}
+            />
+          </Field>
+          <Field label={t("Berkas")} required>
+            <input
+              type="file"
+              accept={FILE_ACCEPT}
+              className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+              onChange={(e) => setRow(index, { docFile: e.target.files?.[0] ?? null })}
+            />
+            <FilePreview file={row.docFile} />
+          </Field>
+          {/* Nomornya wajib hanya bila suratnya memang dilampirkan: surat tanpa
+              nomor tidak bisa ditelusuri, tetapi tidak adanya surat sama sekali
+              bukan kesalahan. */}
+          <Field label={t("Nomor Surat")} required>
+            <input
+              type="text"
+              className={inputCls}
+              placeholder={t("Nomor surat PKS / Penawaran Harga")}
+              value={row.docNumber}
+              onChange={(e) => setRow(index, { docNumber: e.target.value })}
+            />
           </Field>
         </div>
 
-        {adaBerkas && (
-          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-jne-border/50 pt-3 sm:grid-cols-2">
-            <Field label={t(numInfo.label)} required={numInfo.required}>
-              {isLockedDocNumber(docType) ? (
-                <>
-                  <input
-                    type="text"
-                    className={`${inputCls} cursor-not-allowed bg-jne-bg text-zinc-500`}
-                    value={resolvedDocNumber(docType)}
-                    readOnly
-                  />
-                  <p className="mt-1 text-[11px] text-zinc-400">
-                    {t("Otomatis dari data yang sudah diisi sebelumnya & tidak bisa diubah di sini.")}
-                  </p>
-                </>
-              ) : (
+        {/* Surat kedua (jenis lawannya): PKS + Penawaran Harga bisa dilampirkan dua-duanya */}
+        <div className="mt-3 border-t border-jne-border/50 pt-3">
+          {yesNo(
+            tf("Apakah ada surat kedua ({doc})?", { doc: t(row.doc2Type || otherBoqDoc(row.docType)) }),
+            !!row.hasDoc2,
+            () => setRow(index, { hasDoc2: true }),
+            () => setRow(index, { hasDoc2: false, doc2File: null })
+          )}
+          {row.hasDoc2 && (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={tf("Berkas ({doc})", { doc: t(row.doc2Type) })} required>
+                <input
+                  type="file"
+                  accept={FILE_ACCEPT}
+                  className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+                  onChange={(e) => setRow(index, { doc2File: e.target.files?.[0] ?? null })}
+                />
+                <FilePreview file={row.doc2File} />
+              </Field>
+              <Field label={tf("Nomor Surat ({doc})", { doc: t(row.doc2Type) })} required>
                 <input
                   type="text"
                   className={inputCls}
-                  placeholder={t(numInfo.placeholder)}
-                  value={resolvedDocNumber(docType)}
-                  onChange={(e) => setDoc(docType, { documentNumber: e.target.value })}
+                  placeholder={t("Nomor surat PKS / Penawaran Harga")}
+                  value={row.doc2Number}
+                  onChange={(e) => setRow(index, { doc2Number: e.target.value })}
                 />
-              )}
-            </Field>
-
-            {perluTanggalTerbit && (
-              <Field label={t("Tanggal Terbit")}>
-                <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
               </Field>
-            )}
-
-            {perluMasaBerlaku && (
-              <>
-                <Field label={t("Berlaku Dari")}>
-                  <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
-                </Field>
-                {/* Wajib karena berkasnya sudah dilampirkan: dokumen bermasa
-                    berlaku tanpa tanggal berakhir tidak bisa diperiksa masih
-                    berlaku atau tidak. */}
-                <Field label={t("Berlaku Sampai")} required>
-                  <input type="date" className={inputCls} value={entry.validTo} onChange={(e) => setDoc(docType, { validTo: e.target.value })} />
-                </Field>
-              </>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -1117,7 +1244,7 @@ export default function NewRegistrationPage() {
    *   negara       → daftar dokumen, NPWP vs TIN, bentuk alamat
    *   tipe supplier → KTP/NIB/Akta, kategori pajak bawaan
    *   status PKP   → Surat Keterangan Non PKP
-   *   objek pajak  → dokumen dari referensi PPh & ketentuan khusus, surat BOQ
+   *   objek pajak  → dokumen dari referensi PPh & Sertifikat Khusus, surat BOQ
    *   metode bayar → buku rekening
    *   jumlah rekening → jumlah buku rekening
    *
@@ -1234,7 +1361,7 @@ export default function NewRegistrationPage() {
       mappings.push({
         pph_reference_id: ref.id,
         kode_boq: rows[i].kodeBoq,
-        // 0 = tidak ada ketentuan khusus; server menyimpannya sebagai NULL.
+        // 0 = tidak ada Sertifikat Khusus; server menyimpannya sebagai NULL.
         special_provision_id: rows[i].provisionId,
         // Objek pajak pertama otomatis jadi default (tanpa perlu dipilih manual).
         is_default: i === 0,
@@ -1435,13 +1562,42 @@ export default function NewRegistrationPage() {
   const keyRef = useRef("");
   const stoppedRef = useRef(false);
 
-  /** Membuang draf tersimpan; pengisian berikutnya tetap ikut tersimpan lagi. */
+  /**
+   * "Kosongkan Isian" — dan kali ini isiannya benar-benar kosong.
+   *
+   * Dulu fungsi ini hanya membuang draf di penyimpanan peramban lalu menutup
+   * spanduknya. Di layar tidak ada yang berubah: seluruh isian yang baru saja
+   * dipulihkan masih terpampang, dan detik berikutnya autosave menuliskannya
+   * kembali sebagai draf baru. Jadi tombolnya menjanjikan satu hal dan
+   * mengerjakan kebalikannya — draf hilang, isian tetap.
+   *
+   * Sekarang state formulir ikut dikembalikan ke keadaan awal, sama seperti
+   * halaman ini baru dibuka. Termasuk daftar wilayah yang sudah terlanjur
+   * dimuat: kecamatan Bandung yang tertinggal setelah provinsinya dikosongkan
+   * akan menawarkan pilihan yang tidak lagi punya induk.
+   */
   const discardDraft = () => {
     snapshotRef.current = null;
     stoppedRef.current = false;
     setRestored(null);
     setSavedAt(null);
     if (keyRef.current) clearDraft(keyRef.current);
+
+    setStep(1);
+    setForm(INITIAL_FORM);
+    setContacts([emptyContact()]);
+    setBanks([emptyBankAccount()]);
+    setRows([emptyRow("Badan")]);
+    setDocs({});
+    setProvinceCode("");
+    setRegencyCode("");
+    setDistrictCode("");
+    setDistricts([]);
+    setVillages([]);
+    setBtManual(false);
+    setVillageManual(false);
+    setMessage(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   /**
@@ -1561,10 +1717,8 @@ export default function NewRegistrationPage() {
   const section = "rounded-2xl border border-jne-border bg-white p-4 shadow-sm animate-fade-in sm:p-6";
   const sectionTitle = "mb-5 flex flex-wrap items-center gap-2 border-b border-jne-border/50 pb-3 text-sm font-bold uppercase tracking-wider text-jne-navy";
 
-  // Tunggu pengecekan sesi DAN pengecekan "sudah punya registrasi" selesai,
-  // supaya form tidak sempat tampil untuk yang belum masuk maupun untuk yang
-  // sebentar lagi dialihkan ke registrasinya sendiri.
-  if (guard === "checking" || checkingOwned) return null;
+  // Tunggu pengecekan sesi selesai supaya form tidak sempat tampil untuk user yang belum masuk.
+  if (guard === "checking") return null;
 
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
@@ -1728,7 +1882,7 @@ export default function NewRegistrationPage() {
                   onClick={discardDraft}
                   className="shrink-0 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-900 transition-all hover:bg-sky-100"
                 >
-                  {t("Mulai dari kosong")}
+                  {t("Kosongkan Isian")}
                 </button>
               </div>
 
@@ -2001,11 +2155,11 @@ export default function NewRegistrationPage() {
             </section>
           )}
 
-          {/* ===== Langkah 3: Nama & Kategori Pajak ===== */}
+          {/* ===== Langkah 3: Nama & Identitas Pajak ===== */}
           {step === 3 && (
             <>
               <section className={`${section} relative z-20`}>
-                <h2 className={sectionTitle}>{t("3. Nama & Kategori Pajak")}</h2>
+                <h2 className={sectionTitle}>{t("3. Nama & Identitas Pajak")}</h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label={isForeign ? t("Nama sesuai TIN") : t("Nama sesuai NPWP")} required>
                     <input className={inputCls} value={form.npwp_name} onChange={(e) => set("npwp_name", e.target.value)} />
@@ -2125,10 +2279,10 @@ export default function NewRegistrationPage() {
                 </section>
               ) : (
               <section className={`${section} relative z-10`}>
-                <h2 className={sectionTitle}>{t("Kategori & Tarif Pajak")}</h2>
+                <h2 className={sectionTitle}>{t("Kategori & Jenis Transaksi Pajak")}</h2>
                 <p className="mb-4 text-xs text-zinc-500">
-                  {t("Pilih Kategori Pajak Supplier dan Kategori Objek Pajak yang sesuai — Tarif & kategori PPh akan terisi otomatis. Klik")}{" "}
-                  <span className="font-semibold text-zinc-600">&ldquo;{t("Tambah Objek Pajak")}&rdquo;</span>{" "}
+                  {t("Pilih Subjek Pajak Supplier dan Jenis Transaksi Pajak yang sesuai — Tarif & kategori PPh akan terisi otomatis. Klik")}{" "}
+                  <span className="font-semibold text-zinc-600">&ldquo;{t("Tambah Jenis Transaksi")}&rdquo;</span>{" "}
                   {t("bila supplier memiliki lebih dari satu objek pajak.")}
                 </p>
 
@@ -2183,7 +2337,7 @@ export default function NewRegistrationPage() {
                                   menampilkan pilihan itu dalam keadaan terkunci
                                   — terlihat supaya jelas kategorinya apa, tidak
                                   bisa diubah supaya tidak bisa berbeda. */}
-                              <Field label={t("Kategori Pajak Supplier")} required>
+                              <Field label={t("Subjek Pajak Supplier")} required>
                                 <SearchableSelect
                                   options={taxCategories.map((v) => ({ value: v, label: t(v) }))}
                                   selected={row.taxCategory}
@@ -2201,7 +2355,7 @@ export default function NewRegistrationPage() {
                                   </p>
                                 ) : null}
                               </Field>
-                              <Field label={t("Kategori Objek Pajak")} required>
+                              <Field label={t("Jenis Transaksi Pajak")} required>
                                 <SearchableSelect
                                   options={cats.map((c) => ({ value: c, label: c }))}
                                   selected={row.objectCategory}
@@ -2233,7 +2387,7 @@ export default function NewRegistrationPage() {
                                 )}
                               </Field>
                               {types.length > 0 && (
-                                <Field label={t("Jenis PPh")} required>
+                                <Field label={t("Objek Pajak Supplier")} required>
                                   <SearchableSelect
                                     options={types.map((v) => ({ value: v, label: t(v) }))}
                                     selected={row.objectType}
@@ -2253,7 +2407,7 @@ export default function NewRegistrationPage() {
                                   />
                                 </Field>
                               )}
-                              {/* Ketentuan khusus — lapisan terakhir pemilihan.
+                              {/* Sertifikat Khusus — lapisan terakhir pemilihan.
                                   Berlaku untuk kategori pajak apa pun, bukan hanya
                                   Orang Pribadi: SKB, SKET, dan surat pernyataan
                                   royalti bisa dimiliki badan usaha juga. Yang
@@ -2264,7 +2418,7 @@ export default function NewRegistrationPage() {
                                   administrasi yang menyusul setelah objeknya jelas. */}
                               {availableProvisions.length > 0 && (
                                 <div className="sm:col-span-2">
-                                  <Field label={t("Ketentuan Khusus")}>
+                                  <Field label={t("Sertifikat Khusus")}>
                                     <SearchableSelect
                                       options={[
                                         { value: "0", label: t("Tidak ada — tarif normal") },
@@ -2275,8 +2429,13 @@ export default function NewRegistrationPage() {
                                       placeholder={t("Tidak ada — tarif normal")}
                                     />
                                     <p className="mt-1 text-xs text-zinc-500">
-                                      {t("Bila supplier punya SKB, SKET, bukti setor PPh 0,5%, atau surat pernyataan royalti, pilih di sini. Dokumennya wajib dilampirkan — tanpa itu tarif yang berlaku tetap tarif umum.")}
+                                      {t("Pilih bila supplier punya salah satu surat berikut. Dokumennya wajib dilampirkan — tanpa itu tarif yang berlaku tetap tarif umum.")}
                                     </p>
+                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-zinc-500">
+                                      <li>{t("SKB — Surat Keterangan Bebas, membebaskan supplier dari pemotongan PPh untuk transaksi tertentu.")}</li>
+                                      <li>{t("SKET — Surat Keterangan dari KPP untuk supplier UMKM, menurunkan tarif menjadi PPh final 0,5%.")}</li>
+                                      <li>{t("Bukti setor PPh 0,5% atau surat pernyataan royalti, sesuai keadaan supplier.")}</li>
+                                    </ul>
                                   </Field>
                                 </div>
                               )}
@@ -2295,10 +2454,10 @@ export default function NewRegistrationPage() {
                               <div className="mt-4 rounded-lg border border-jne-red/15 bg-red-50/30 p-3">
                                 <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
                                   {/* Tarif yang ditampilkan adalah tarif yang
-                                      benar-benar berlaku. Ketentuan khusus ada
+                                      benar-benar berlaku. Sertifikat Khusus ada
                                       justru untuk menggantikannya, jadi tarif
                                       objek pajaknya tidak boleh ditampilkan
-                                      begitu saja saat ketentuan khusus dipilih. */}
+                                      begitu saja saat Sertifikat Khusus dipilih. */}
                                   <div>
                                     <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t("Tarif PPh")}</div>
                                     <div className="text-lg font-bold leading-tight text-jne-red">
@@ -2306,7 +2465,7 @@ export default function NewRegistrationPage() {
                                     </div>
                                     {provisionOf(row) && (
                                       <div className="text-[11px] leading-tight text-zinc-500">
-                                        {tf("dari ketentuan khusus (tarif umum {rate})", { rate: formatRate(ref.rate, "") })}
+                                        {tf("dari Sertifikat Khusus (tarif umum {rate})", { rate: formatRate(ref.rate, "") })}
                                       </div>
                                     )}
                                   </div>
@@ -2323,7 +2482,7 @@ export default function NewRegistrationPage() {
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                                     </svg>
                                     <span>
-                                      <span className="font-semibold">{t("Dokumen ketentuan khusus:")}</span>{" "}
+                                      <span className="font-semibold">{t("Dokumen Sertifikat Khusus:")}</span>{" "}
                                       {t(provisionOf(row)?.required_doc ?? "")}
                                     </span>
                                   </div>
@@ -2358,7 +2517,7 @@ export default function NewRegistrationPage() {
                       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
                       </svg>
-                      {t("Tambah Objek Pajak")}
+                      {t("Tambah Jenis Transaksi")}
                     </button>
                   </div>
                 )}
@@ -2367,10 +2526,10 @@ export default function NewRegistrationPage() {
             </>
           )}
 
-          {/* ===== Langkah 4: Metode Pembayaran ===== */}
+          {/* ===== Langkah 4: Data Bank ===== */}
           {step === 4 && (
             <section className={section}>
-              <h2 className={sectionTitle}>{t("4. Metode Pembayaran")}</h2>
+              <h2 className={sectionTitle}>{t("4. Data Bank")}</h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label={t("Metode Pembayaran")} required>
                   <SearchableSelect
@@ -2397,7 +2556,7 @@ export default function NewRegistrationPage() {
                 ) : (
                   <div className="space-y-3 sm:col-span-2">
                     <p className="text-xs leading-relaxed text-zinc-500">
-                      {t("Rekening boleh lebih dari satu. Rekening pertama menjadi rekening utama. Buku rekening tiap rekening diunggah di langkah Dokumen.")}
+                      {t("Rekening boleh lebih dari satu. Rekening pertama menjadi rekening utama.")}
                     </p>
 
                     {banks.map((bank, i) => {
@@ -2543,146 +2702,23 @@ export default function NewRegistrationPage() {
           {/* ===== Langkah 5: Dokumen ===== */}
           {step === 5 && (
             <section className={section}>
-              <h2 className={sectionTitle}>{t("5. Dokumen yang Akan Diupload")}</h2>
+              <h2 className={sectionTitle}>{t("5. Upload Document")}</h2>
               <p className="mb-4 text-xs text-zinc-500">
                 {t("Dokumen bertanda")} <span className="font-bold text-red-600">{t("Wajib")}</span>{" "}
-                {t("harus diunggah; yang bertanda Opsional boleh dilewati. Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, negara supplier, dan ketentuan khusus yang Anda pilih. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).")}
+                {t("harus diunggah; yang bertanda Opsional boleh dilewati. Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, negara supplier, dan Sertifikat Khusus yang Anda pilih. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).")}
               </p>
 
-              <div className="flex flex-col gap-2">{visibleDocs.map(renderDocRow)}</div>
-
-              {/* Buku rekening — satu per rekening.
-                  Berkasnya ada di daftar dokumen seperti dokumen lain, tetapi tiap
-                  baris menyebut rekening yang dibuktikannya. Tanpa keterangan itu,
-                  beberapa berkas "Buku Rekening" tidak bisa dipasangkan ke rekening
-                  mana pun oleh tim Treasury. */}
-              {!isCash && (
-                <div className="mt-5">
-                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-navy">
-                    {t("Buku Rekening / Rekening Koran — per Rekening")}
-                  </div>
-                  <p className="mb-2 text-xs text-zinc-500">
-                    {t("Setiap rekening wajib dilampiri buku rekening atau rekening korannya sendiri. Dokumen akan ter-link ke rekening tersebut.")}
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    {banks.map((b, i) => (
-                      <div key={i} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5">
-                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
-                          {i === 0 ? t("Rekening Utama") : tf("Rekening #{n}", { n: i + 1 })}
-                          {b.accountNumber && (
-                            <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-jne-navy">
-                              {b.accountNumber}
-                            </span>
-                          )}
-                          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
-                          {b.bankGroup && (
-                            <span className="text-xs font-normal text-zinc-500">— {b.bankGroup}</span>
-                          )}
-                        </div>
-                        <div className="mt-3">
-                          <Field label={t("Buku Rekening / Rekening Koran")} required>
-                            <input
-                              type="file"
-                              accept={FILE_ACCEPT}
-                              className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-                              onChange={(e) => setBank(i, { passbook: e.target.files?.[0] ?? null })}
-                            />
-                            <FilePreview file={b.passbook} />
-                          </Field>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Dokumen per objek pajak/BOQ: Surat PKS / Surat Penawaran Harga per baris */}
-              {boqRows.length > 0 && (
-                <div className="mt-5">
-                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-navy">
-                    {t("Surat PKS / Surat Penawaran Harga — per Objek Pajak (BOQ)")}
-                  </div>
-                  <p className="mb-2 text-xs text-zinc-500">
-                    {t("Setiap objek pajak wajib dilampiri Surat PKS")} <span className="font-semibold">{t("atau")}</span>{" "}
-                    {t("Surat Penawaran Harga — minimal salah satunya. Dokumen akan ter-link ke objek pajak tersebut.")}
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    {boqRows.map(({ row, index }) => (
-                      <div key={index} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5">
-                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
-                          Objek Pajak #{index + 1}
-                          <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-jne-navy">BOQ {row.kodeBoq}</span>
-                          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
-                          <span className="text-xs font-normal text-zinc-500">— {[row.objectCategory, row.objectType].filter(Boolean).join(" › ") || row.taxCategory}</span>
-                        </div>
-                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <Field label={t("Jenis Surat")} required>
-                            <SearchableSelect
-                              options={BOQ_DOC_TYPES.map((v) => ({ value: v, label: t(v) }))}
-                              selected={row.docType}
-                              onSelect={(v) => setRow(index, { docType: v, doc2Type: otherBoqDoc(v) })}
-                              placeholder={t("Pilih jenis surat")}
-                            />
-                          </Field>
-                          <Field label={tf("Upload {doc}", { doc: t(row.docType) })} required>
-                            <input
-                              type="file"
-                              accept={FILE_ACCEPT}
-                              className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-                              onChange={(e) => setRow(index, { docFile: e.target.files?.[0] ?? null })}
-                            />
-                            <FilePreview file={row.docFile} />
-                          </Field>
-                          {/* Nomornya wajib hanya bila suratnya memang dilampirkan:
-                              surat tanpa nomor tidak bisa ditelusuri, tetapi tidak
-                              adanya surat sama sekali bukan kesalahan. */}
-                          <Field label={tf("Nomor Surat ({doc})", { doc: t(row.docType) })} required>
-                            <input
-                              type="text"
-                              className={inputCls}
-                              placeholder={t("Nomor surat PKS / Penawaran Harga")}
-                              value={row.docNumber}
-                              onChange={(e) => setRow(index, { docNumber: e.target.value })}
-                            />
-                          </Field>
-                        </div>
-
-                        {/* Surat kedua (jenis lawannya): PKS + Penawaran Harga bisa dilampirkan dua-duanya */}
-                        <div className="mt-3 border-t border-jne-border/50 pt-3">
-                          {yesNo(
-                            tf("Apakah ada surat kedua ({doc})?", { doc: t(row.doc2Type || otherBoqDoc(row.docType)) }),
-                            !!row.hasDoc2,
-                            () => setRow(index, { hasDoc2: true }),
-                            () => setRow(index, { hasDoc2: false, doc2File: null })
-                          )}
-                          {row.hasDoc2 && (
-                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <Field label={tf("Upload {doc}", { doc: t(row.doc2Type) })} required>
-                                <input
-                                  type="file"
-                                  accept={FILE_ACCEPT}
-                                  className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-                                  onChange={(e) => setRow(index, { doc2File: e.target.files?.[0] ?? null })}
-                                />
-                                <FilePreview file={row.doc2File} />
-                              </Field>
-                              <Field label={tf("Nomor Surat ({doc})", { doc: t(row.doc2Type) })} required>
-                                <input
-                                  type="text"
-                                  className={inputCls}
-                                  placeholder={t("Nomor surat PKS / Penawaran Harga")}
-                                  value={row.doc2Number}
-                                  onChange={(e) => setRow(index, { doc2Number: e.target.value })}
-                                />
-                              </Field>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* Satu daftar kartu untuk seluruh berkas langkah ini.
+                  Buku rekening dan surat objek pajak dulu berdiri di blok
+                  sendiri, lengkap dengan judul kapital dan paragraf pengantar,
+                  padahal pekerjaannya sama: mengunggah satu berkas. Sekarang
+                  ketiganya memakai kartu yang sama dan urutannya tetap —
+                  dokumen umum, lalu per rekening, lalu per objek pajak. */}
+              <div className="flex flex-col gap-2">
+                {visibleDocs.map(renderDocRow)}
+                {!isCash && banks.map(renderBankDocRow)}
+                {boqRows.map(renderBoqDocRow)}
+              </div>
             </section>
           )}
 
@@ -2739,8 +2775,8 @@ export default function NewRegistrationPage() {
                   </div>
                 </div>
 
-                {/* 3. Nama & Kategori Pajak */}
-                <SummaryGroup title={t("3. Nama & Kategori Pajak")}>
+                {/* 3. Nama & Identitas Pajak */}
+                <SummaryGroup title={t("3. Nama & Identitas Pajak")}>
                   <SummaryItem label={isForeign ? t("Nama sesuai TIN") : t("Nama sesuai NPWP")} value={form.npwp_name} />
                   <SummaryItem
                     label={isForeign ? t("Tax Identification Number (TIN)") : t("NPWP 16 Digit")}
@@ -2783,8 +2819,8 @@ export default function NewRegistrationPage() {
                   )}
                 </SummaryGroup>
 
-                {/* 4. Metode Pembayaran */}
-                <SummaryGroup title={t("4. Metode Pembayaran")}>
+                {/* 4. Data Bank */}
+                <SummaryGroup title={t("4. Data Bank")}>
                   <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? t("Transfer Bank") : form.payment_method === "Cash" ? t("Tunai") : form.payment_method} />
                   {!isCash &&
                     banks.map((b, i) => (

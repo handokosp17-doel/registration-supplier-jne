@@ -81,10 +81,12 @@ export const en: Record<string, string> = {
 
   // ---------- Portal supplier ----------
   "Registrasi & status verifikasi": "Registrations & verification status",
+  "Rekening boleh lebih dari satu. Rekening pertama menjadi rekening utama.":
+    "You may add more than one account. The first is the primary account.",
+  "Registrasi Saya": "My Registrations",
+  "+ Registrasi Baru": "+ New Registration",
   "Mulai Registrasi": "Start Registration",
   "Anda belum punya registrasi.": "You don't have a registration yet.",
-  "Satu akun hanya bisa mengajukan satu registrasi. Ini registrasi Anda.":
-    "One account can submit one registration. This is yours.",
   "Perbaiki Data": "Fix Data",
   "Ajukan Perubahan": "Request a Change",
   "objek pajak": "tax objects",
@@ -95,8 +97,8 @@ export const en: Record<string, string> = {
     "Three JNE teams review their own sections in parallel. You'll receive an email once all of them are done.",
   "Ada data yang perlu Anda perbaiki. Buka detail — kolom isiannya sudah tersedia langsung pada data yang bersangkutan.":
     "Some data needs fixing. Open the details — the input fields are already available on the affected items.",
-  "Data Anda sudah menjadi data master vendor JNE. Bila ada yang perlu diperbarui, ajukan permintaan perubahan.":
-    "Your data is now part of JNE's vendor master data. If something needs updating, submit a change request.",
+  "Data Anda sudah terverifikasi. Bila ada yang perlu diperbarui, ajukan permintaan perubahan data.":
+    "Your data has been verified. If anything needs updating, submit a change request.",
   "Permintaan perubahan Anda sedang menunggu keputusan tim Procurement. Data yang sekarang tetap berlaku selama menunggu.":
     "Your change request is awaiting a decision from the Procurement team. Your current data remains in effect until then.",
 
@@ -109,6 +111,7 @@ export const en: Record<string, string> = {
   "Belum dikirim": "Not yet submitted",
   "Menunggu giliran": "Waiting its turn",
   "Perlu diperbaiki": "Needs fixing",
+  "Ditolak": "Rejected",
   "Ada data yang ditolak": "Some data was rejected",
   "Perubahan diajukan": "Change requested",
   "Menunggu Procurement": "Awaiting Procurement",
@@ -120,6 +123,7 @@ export const en: Record<string, string> = {
   "Draft": "Draft",
   "Menunggu Verifikasi": "Awaiting Verification",
   "Perlu Perbaikan": "Needs Fixing",
+  "Menunggu Perbaikan": "Awaiting Fix",
 
   // ---------- Dashboard internal ----------
   "Dashboard": "Dashboard",
@@ -130,6 +134,15 @@ export const en: Record<string, string> = {
   "Status": "Status",
   "Tax Category": "Tax Category",
   "Objek Pajak": "Tax Objects",
+  "Filter Tanggal": "Filter by date",
+  "Urutkan": "Sort",
+  "Terbaru": "Newest",
+  "Terlama": "Oldest",
+  "Hapus filter": "Clear filter",
+  "Registrasi yang belum pernah dikirim tidak punya tanggal masuk, jadi tidak ikut ditampilkan.":
+    "Registrations that were never submitted have no submission date, so they are left out.",
+  "Mulai dari yang terlama menunggu": "Start with the longest waiting",
+  "Terlama menunggu {n} hari": "Longest wait: {n} days",
   "Terdaftar": "Registered",
   "{n} objek pajak": "{n} tax objects",
 
@@ -179,7 +192,6 @@ export const en: Record<string, string> = {
   "Kirim Pendaftaran": "Submit Registration",
   "Data Supplier": "Company Details",
   "Kontak Supplier": "Company Contacts",
-  "Nama & Kategori Pajak": "Tax Name & Category",
   "Metode Pembayaran": "Payment Method",
   "Dokumen": "Documents",
   "Kirim": "Submit",
@@ -188,12 +200,11 @@ export const en: Record<string, string> = {
   "Supplier?": "A supplier?",
   "Registrasi": "Registration",
   "Lanjutkan": "Continue",
-  "{n} dokumen": "{n} documents",
   "Terima Kasih!": "Thank you!",
   "Draf tersimpan {time}": "Draft saved {time}",
+  "Kosongkan Isian": "Clear the form",
   "Isian Anda dipulihkan": "Your entries were restored",
   "tersimpan otomatis {when}.": "saved automatically {when}.",
-  "Mulai dari kosong": "Start from scratch",
   "Berkas tidak ikut tersimpan. Buka kembali langkah Dokumen dan unggah ulang seluruh berkas sebelum mengirim — belum ada berkas yang tersimpan di sistem.":
     "Files were not saved. Return to the Documents step and re-upload every file before submitting — no file is stored in the system yet.",
   "Nomor Registrasi": "Registration Number",
@@ -429,7 +440,11 @@ export const en: Record<string, string> = {
     "Opened along with {block} because these values are related — they must be reviewed together so the data doesn't contradict itself.",
   "Dipilih bersama wilayah di atas.": "Selected together with the region above.",
   "mis. Kantor pindah sejak 1 Oktober 2026": "e.g. Office relocated as of 1 October 2026",
-  "Sudah sesuai, tidak perlu diubah": "Correct as is, no change needed",
+  "Tandai sudah sesuai": "Mark as correct",
+  "Kolom ini tidak termasuk yang perlu diperbaiki":
+    "This field is not among the ones that need fixing",
+  "Isinya sudah benar — tandai sudah diperiksa tanpa mengubah apa pun":
+    "The value is already correct — mark it reviewed without changing anything",
   "Otomatis": "Automatic",
   "Belum dicek": "Not checked",
   "Akan diajukan:": "To be submitted:",
@@ -445,9 +460,9 @@ export const en: Record<string, string> = {
   // ---------- Formulir registrasi: judul langkah ----------
   "1. Data Supplier": "1. Company Details",
   "2. Kontak Supplier": "2. Company Contacts",
-  "3. Nama & Kategori Pajak": "3. Tax Name & Category",
-  "4. Metode Pembayaran": "4. Payment Method",
-  "5. Dokumen yang Akan Diupload": "5. Documents to Upload",
+  "3. Nama & Identitas Pajak": "3. Tax Name & Category",
+  "4. Data Bank": "4. Payment Method",
+  "5. Upload Document": "5. Documents to Upload",
   "6. Ringkasan & Kirim": "6. Summary & Submit",
 
   // ---------- Formulir registrasi: label & pilihan ----------
@@ -481,8 +496,20 @@ export const en: Record<string, string> = {
   "Tidak": "No",
   "Utama": "Primary",
   "Pilih Status PKP": "Select a VAT (PKP) status",
-  "Kategori & Tarif Pajak": "Tax Category & Rate",
-  "Kategori Pajak Supplier": "Company Tax Category",
+  "Kategori & Jenis Transaksi Pajak": "Tax Category & Rate",
+  "Jenis Transaksi Pajak": "Transaction Type",
+  "Pilih bila supplier punya salah satu surat berikut. Dokumennya wajib dilampirkan — tanpa itu tarif yang berlaku tetap tarif umum.":
+    "Pick one if the supplier holds any of the letters below. The document is mandatory — without it the normal rate applies.",
+  "SKB — Surat Keterangan Bebas, membebaskan supplier dari pemotongan PPh untuk transaksi tertentu.":
+    "SKB — a Tax Exemption Certificate, releasing the supplier from PPh withholding on certain transactions.",
+  "SKET — Surat Keterangan dari KPP untuk supplier UMKM, menurunkan tarif menjadi PPh final 0,5%.":
+    "SKET — a letter from the tax office for small businesses, lowering the rate to a final 0.5% PPh.",
+  "Bukti setor PPh 0,5% atau surat pernyataan royalti, sesuai keadaan supplier.":
+    "Proof of 0.5% PPh payment or a royalty declaration, depending on the supplier's situation.",
+  "Pilih Subjek Pajak Supplier dan Jenis Transaksi Pajak yang sesuai — Tarif & kategori PPh akan terisi otomatis. Klik":
+    "Pick the supplier tax subject and transaction type — the rate and PPh category fill in automatically. Click",
+  "Objek Pajak Supplier": "Supplier Tax Object",
+  "Subjek Pajak Supplier": "Company Tax Category",
   "Pilih kategori": "Select a category",
   "Kategori": "Category",
   "Kode Pajak dalam BOQ": "Tax Code in the BOQ",
@@ -490,7 +517,7 @@ export const en: Record<string, string> = {
   "Tarif PPh": "Withholding Tax Rate",
   "Tarif & kategori PPh akan muncul otomatis setelah pilihan di atas lengkap.":
     "The rate and tax category appear automatically once the selections above are complete.",
-  "Tambah Objek Pajak": "Add Tax Object",
+  "Tambah Jenis Transaksi": "Add Tax Object",
   "Hapus objek pajak": "Remove tax object",
   "Pilih Metode Pembayaran": "Select a payment method",
   "Transfer Bank": "Bank Transfer",
@@ -509,6 +536,8 @@ export const en: Record<string, string> = {
   "Nomor sertifikat SBU": "SBU certificate number",
   "Nomor surat PKS / Penawaran Harga": "PKS / Price Quotation letter number",
   "Nomor surat keterangan Non PKP": "Non-PKP statement letter number",
+  "Surat Pengukuhan PKP (SPPKP)": "PKP Confirmation Letter (SPPKP)",
+  "Nomor surat pengukuhan PKP": "PKP confirmation letter number",
   "Opsional bila vendor tidak memberi nomor surat":
     "Optional if the vendor doesn't provide a letter number",
   "15 atau 16 digit": "15 or 16 digits",
@@ -521,11 +550,12 @@ export const en: Record<string, string> = {
   "Wajib": "Required",
   "Jenis Surat": "Letter Type",
   "Pilih jenis surat": "Select a letter type",
-  "Upload {doc}": "Upload {doc}",
   "Apakah ada surat kedua ({doc})?": "Is there a second letter ({doc})?",
   "Nomor Surat ({doc})": "Letter Number ({doc})",
-  "Surat PKS / Surat Penawaran Harga — per Objek Pajak (BOQ)":
-    "PKS Letter / Price Quotation — per Tax Object (BOQ)",
+  "Berkas ({doc})": "File ({doc})",
+  "Surat untuk {objek}.": "Letter for {objek}.",
+  "Setiap objek pajak wajib melampirkan Surat PKS atau Surat Penawaran Harga — salah satu atau keduanya.":
+    "Every tax object must include a PKS Letter or a Price Quotation — either one, or both.",
   "Dokumen wajib:": "Required documents:",
   "wajib diupload": "must be uploaded",
   "Periksa kembali data berikut sebelum mengirim.": "Check the following before submitting.",
@@ -614,7 +644,7 @@ export const en: Record<string, string> = {
   "Firma": "Firma",
   "Koperasi": "Koperasi (Cooperative)",
   "Yayasan": "Yayasan (Foundation)",
-  "PT Perorangan": "PT Perorangan (Sole-owner PT)",
+  "Perorangan": "Sole proprietor",
   "PO": "PO",
   "NIK (Nomor Induk Kependudukan)": "NIK (National Identity Number)",
   "Nomor Induk Berusaha (NIB)": "Business Identification Number (NIB)",
@@ -667,20 +697,11 @@ export const en: Record<string, string> = {
   "Menunggu Persetujuan Perubahan": "Change Awaiting Approval",
   "Permintaan Ubah": "Change Requests",
   "menunggu Procurement": "awaiting Procurement",
-  "Rentang Tanggal": "Date Range",
   "Saring berdasarkan rentang tanggal": "Filter by date range",
-  "Saring berdasarkan": "Filter on",
   "Tanggal masuk": "Date submitted",
-  "Tanggal dibuat": "Date created",
-  "Tanggal diputuskan": "Date decided",
   "7 hari terakhir": "Last 7 days",
   "Dari": "From",
-  "Registrasi yang belum punya tanggal ini tidak ikut ditampilkan.":
-    "Registrations without this date are not shown.",
-  "Hapus rentang": "Clear range",
   "Selesai": "Done",
-  "menunggu {team}": "awaiting {team}",
-  "Anda yang memutuskan": "Yours to decide",
   "Menunggu keputusan tim {team}": "Awaiting a decision from the {team} team",
   // ---------- Nama kontak dipecah ----------
   "Nama Depan": "First Name",
@@ -711,7 +732,6 @@ export const en: Record<string, string> = {
   "Semua registrasi yang masuk": "Every registration received",
   "Tim {team}": "{team} team",
   "Sistem": "System",
-  "Antrean email dan hal teknis lain": "Email queue and other plumbing",
   "Antrean email bersih — tidak ada yang gagal atau menunggu kirim.":
     "Email queue is clear — nothing failed, nothing waiting to send.",
   "Antrean email hanya dapat dilihat dengan akun admin.":
@@ -721,16 +741,15 @@ export const en: Record<string, string> = {
   "Menunggu review": "Waiting for review",
   "Tim Anda": "Your team",
   "registrasi": "registrations",
-  "Tertua menunggu {n} hari": "Oldest has waited {n} days",
-  "Mulai dari yang tertua": "Start with the oldest",
+  "Tampilan": "View",
+  "Pilih daftar yang ditampilkan": "Choose which list is shown",
 
   "Permintaan ubah": "Change requests",
-  "Perlu perbaikan supplier": "Back with supplier",
-  "Sudah disetujui": "Approved",
-  "{n} tercatat di server": "{n} recorded on the server",
 
   "Antrean saya": "My queue",
-  "Perlu perbaikan": "Needs fixing",
+  "Sudah saya periksa": "Reviewed by me",
+  "Belum ada yang selesai Anda periksa hari ini.":
+    "You haven't finished reviewing anything yet.",
   "Semua registrasi": "All registrations",
   "Cari vendor / no. registrasi…": "Search vendor / registration no…",
 
@@ -742,12 +761,15 @@ export const en: Record<string, string> = {
   // untuk yang sudah disetujui. Lihat lib/aging.ts.
   "Aging": "Aging",
   "Umur antrean, atau sisa masa berlaku data": "Time in queue, or validity remaining",
-  "Sudah berapa lama menunggu verifikasi": "How long this has waited for review",
   "Masa berlaku": "Validity",
   "Kedaluwarsa": "Expired",
   "Belum diatur": "Not set",
-  "Procurement belum menetapkan masa berlaku data ini":
-    "Procurement has not set a validity period for this record",
+  "Klik untuk menetapkan masa berlaku data ini": "Click to set the validity period for this record",
+  "Masa Berlaku Data": "Data Validity",
+  "Belum ditetapkan.": "Not set yet.",
+  "Atau pilih tanggal berakhir": "Or pick an end date",
+  "Kedaluwarsa {n} hari": "Expired {n} days ago",
+  "Hapus": "Remove",
   "Berlaku sampai {tanggal}": "Valid until {tanggal}",
   "berakhir hari ini": "ends today",
   "lewat {n} hari": "{n} days past",
@@ -780,12 +802,8 @@ export const en: Record<string, string> = {
   "(rekening #{n})": "(account #{n})",
   "Tambah Rekening": "Add Account",
   "Hapus rekening": "Remove account",
-  "Rekening boleh lebih dari satu. Rekening pertama menjadi rekening utama. Buku rekening tiap rekening diunggah di langkah Dokumen.":
-    "You may add more than one account. The first is the primary account. Each account's passbook is uploaded in the Documents step.",
   "Rekening {no} diisi lebih dari sekali.": "Account {no} was entered more than once.",
-  "Buku Rekening / Rekening Koran — per Rekening": "Passbook / Bank Statement — per Account",
-  "Setiap rekening wajib dilampiri buku rekening atau rekening korannya sendiri. Dokumen akan ter-link ke rekening tersebut.":
-    "Each account must be accompanied by its own passbook or bank statement. The document will be linked to that account.",
+  "Bukti kepemilikan {rekening}.": "Proof of ownership for {rekening}.",
   "NPWP 16 Digit": "NPWP (16 digits)",
   "NITKU": "NITKU",
   "22 digit, nomor identitas tempat kegiatan usaha.":
@@ -796,13 +814,11 @@ export const en: Record<string, string> = {
   "Alamat Terdaftar": "Registered Address",
   "{n} dari {total} digit.": "{n} of {total} digits.",
   "{label} harus tepat {n} digit.": "{label} must be exactly {n} digits.",
-  "Ketentuan Khusus": "Special Provision",
+  "Sertifikat Khusus": "Special Provision",
   "Tidak ada — tarif normal": "None — standard rate",
-  "dari ketentuan khusus (tarif umum {rate})":
+  "dari Sertifikat Khusus (tarif umum {rate})":
     "from the special provision (standard rate {rate})",
-  "Dokumen ketentuan khusus:": "Special provision document:",
-  "Bila supplier punya SKB, SKET, bukti setor PPh 0,5%, atau surat pernyataan royalti, pilih di sini. Dokumennya wajib dilampirkan — tanpa itu tarif yang berlaku tetap tarif umum.":
-    "If the supplier holds an SKB, SKET, proof of 0.5% income tax payment, or a royalty statement letter, select it here. The document must be attached — without it the standard rate applies.",
+  "Dokumen Sertifikat Khusus:": "Special provision document:",
   "Kode objek pajak untuk penerbitan bukti potong.":
     "Tax object code used when issuing the withholding slip.",
   "{label} untuk Objek Pajak #{n} wajib diisi.": "{label} for Tax Object #{n} is required.",
@@ -812,10 +828,6 @@ export const en: Record<string, string> = {
     "Applies to all {n} tax objects. Changing it clears the object selections below.",
   "Untuk transaksi jasa, pilih \"Honorarium, Komisi, atau Pembayaran Lain Sebagai Imbalan Sehubungan dengan Jasa Orang Pribadi Bukan Pegawai\".":
     "For service transactions, choose \"Honorarium, Commission, or Other Payment as Remuneration for Services of a Non-Employee Individual\".",
-  "Setiap objek pajak wajib dilampiri Surat PKS":
-    "Every tax object must be accompanied by a PKS Letter",
-  "Surat Penawaran Harga — minimal salah satunya. Dokumen akan ter-link ke objek pajak tersebut.":
-    "Price Quotation — at least one of the two. The document will be linked to that tax object.",
   "Objek Pajak #{n} (BOQ {boq}) wajib melampirkan Surat PKS atau Surat Penawaran Harga.":
     "Tax Object #{n} (BOQ {boq}) must include either a PKS Letter or a Price Quotation.",
   "Berkas": "File",
@@ -824,10 +836,9 @@ export const en: Record<string, string> = {
   "Terlampir": "Attached",
   "berlaku s.d. {tgl}": "valid until {tgl}",
   "Buka ukuran penuh": "Open full size",
-  "Boleh dilewati. Kolom lainnya muncul setelah berkas dipilih.":
-    "Can be skipped. The remaining fields appear once a file is selected.",
+  "Boleh dilewati bila Anda tidak memilikinya.": "Can be skipped if you don't have one.",
   "Dokumen bertanda": "Documents marked",
-  "harus diunggah; yang bertanda Opsional boleh dilewati. Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, negara supplier, dan ketentuan khusus yang Anda pilih. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).":
+  "harus diunggah; yang bertanda Opsional boleh dilewati. Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, negara supplier, dan Sertifikat Khusus yang Anda pilih. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).":
     "must be uploaded; those marked Optional may be skipped. The list adjusts automatically to your Supplier Type, Tax Category, PKP Status, country, and the special provision you select. File formats: PDF, DOC, DOCX, JPG, JPEG, PNG (max 10 MB).",
   "KTP PIC atau Direksi yang menandatangani atas nama perusahaan — bukan KTP perusahaan.":
     "ID card of the PIC or director signing on the company's behalf — not a company ID.",
@@ -898,7 +909,7 @@ export const en: Record<string, string> = {
   "Rekening Baru": "New Bank Account",
   "Selesaikan langkah sebelumnya dulu — ada isian yang berubah dan memengaruhi langkah ini.":
     "Finish the earlier steps first — something changed there that affects this step.",
-  "Jenis Pengadaan": "Procurement Type",
+  "Jenis Transaksi": "Procurement Type",
   "Semua Jenis": "All Types",
   "Saring menurut jenis pengadaan vendor": "Filter by the vendor's procurement type",
   "Barang": "Goods",

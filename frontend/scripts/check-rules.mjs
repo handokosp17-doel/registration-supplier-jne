@@ -30,18 +30,18 @@ cek("kontak lain tetap terkunci",
     canWrite({ "contact.7": "rejected" }, false, [])("contact.9.phone"), false);
 
 // ── Bug: req-to-edit, kolom tidak tampil ──────────────────────────────
-const CONTACT = ["first_name","last_name","contact_type","phone","phone2","email"];
-const BANK = ["bank_country","bank_group","bank_currency","bank_account_name","bank_account_number"];
-const columnsOf = k => k.startsWith("contact.") ? CONTACT : k.startsWith("bank.") ? BANK : [];
-const fixKeysOf = k => {
-  if (k.startsWith("vendor.")) return k === "vendor.vendor_tax_category" ? [] : [k];
-  const c = columnsOf(k); if (c.length) return c.map(x => `${k}.${x}`);
-  if (k.startsWith("mapping.")) return [`${k}.kode_boq`];
-  return []; };
+//
+// Diimpor dari kode sungguhan, bukan disalin ke sini.
+//
+// Versi sebelumnya menyalin daftar kolomnya, dan salinannya sempat basi: ia
+// masih memuat `email` pada kontak berbulan-bulan setelah kolom itu dibuang,
+// sehingga tesnya menuntut 6 kolom pada kode yang memberi 5 — dan tetap hijau,
+// karena yang diuji adalah salinannya sendiri.
+const { columnsOf, fixKeysOf, isColumnKey } = await import("../lib/fieldColumns.ts");
 
 console.log("\nPermintaan ubah data — kolom yang bisa diisi:");
 cek("rekening punya 5 kolom", fixKeysOf("bank.4").length, 5);
-cek("kontak punya 6 kolom", fixKeysOf("contact.7").length, 6);
+cek("kontak punya 5 kolom", fixKeysOf("contact.7").length, 5);
 cek("objek pajak punya kode BOQ", fixKeysOf("mapping.9"), ["mapping.9.kode_boq"]);
 cek("kategori pajak tidak bisa diubah", fixKeysOf("vendor.vendor_tax_category"), []);
 
@@ -90,7 +90,7 @@ cek("luar negeri: tidak ada dokumen Indonesia",
     dokumen("SG","Corporate","",false,false,null).w, []);
 cek("luar negeri: DGT & SKD opsional",
     dokumen("SG","Corporate","",false,false,null).o, ["Form DGT","SKD/COR"]);
-cek("ketentuan khusus membawa dokumennya",
+cek("Sertifikat Khusus membawa dokumennya",
     dokumen("ID","Individual","PKP",false,true,"skb_pph23").w.includes("SKB Legalisir dari KPP"), true);
 cek("UMKM orang pribadi hanya untuk perorangan",
     prov.filter(p => !p.applies_to || p.applies_to === "Corporate").length, 4);
@@ -169,7 +169,9 @@ cek("vendor barang + jasa masuk dua kelompok",
 cek("vendor tanpa objek pajak tidak berkelompok", grupVendor([]), []);
 
 // ── Kontak: email dicabut ─────────────────────────────────────────────
-const fk = fs.readFileSync("app/supplier/registrations/[id]/fieldKeys.ts", "utf8");
+//
+// Dibaca dari lib/fieldColumns.ts — tempat daftar kolom sekarang tinggal.
+const fk = fs.readFileSync("lib/fieldColumns.ts", "utf8");
 const kontakCols = [...fk.matchAll(/\{ col: "(\w+)", label:/g)].map(m => m[1]);
 console.log("\nKolom kontak:");
 cek("email tidak ada di kolom kontak", kontakCols.includes("email"), false);
@@ -345,11 +347,11 @@ cek("wajib di formulir", formSrc.includes('label={t("NITKU")} required'), true);
 cek("hanya untuk supplier Indonesia", formSrc.includes("if (!isForeign) {\n        if (!form.npwp_nitku.trim())"), true);
 
 // ── Urutan kolom objek pajak ──────────────────────────────────────────
-const posKK = formSrc.indexOf('Field label={t("Ketentuan Khusus")}');
+const posKK = formSrc.indexOf('Field label={t("Sertifikat Khusus")}');
 const posBOQ = formSrc.indexOf('Field label={t("Kode Pajak dalam BOQ")}');
 console.log("\nUrutan kolom objek pajak:");
 cek("keduanya ada", posKK > 0 && posBOQ > 0, true);
-cek("Ketentuan Khusus sebelum Kode BOQ", posKK < posBOQ, true);
+cek("Sertifikat Khusus sebelum Kode BOQ", posKK < posBOQ, true);
 
 // ── Langkah Dokumen: Lanjut ikut memeriksa kelengkapan ────────────────
 const formPage = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
@@ -606,13 +608,19 @@ cek("pengingat punya saklar sendiri", /VALIDITY_REMINDER_ENABLED/.test(cfgGo), t
 cek("bukan menumpang saklar digest",
     /Enabled: envBool\("VALIDITY_REMINDER_ENABLED"/.test(cfgGo), true);
 
-console.log("\nMenu Sistem tidak lagi kosong:");
+console.log("\nMenu Sistem dicabut dari dashboard:");
 const eq = fs.readFileSync("app/internal/EmailQueuePanel.tsx", "utf8");
 const dash = fs.readFileSync("app/internal/page.tsx", "utf8");
+// Tombol "Sistem ⋯" dulu menempati sudut kanan atas — sudut yang paling sering
+// dilihat verifikator — untuk sesuatu yang bukan pekerjaan hariannya.
+cek("tombol Sistem tidak ada lagi di header", /t\("Sistem"\)/.test(dash), false);
+cek("panel antrean email tidak lagi dirender di sini", /<EmailQueuePanel/.test(dash), false);
+cek("state penampungnya ikut dicabut", /showSystem/.test(dash), false);
+// Komponennya sendiri dipertahankan, lengkap dengan jaminannya — supaya bisa
+// dipasang kembali di halaman khusus admin tanpa mengulang perbaikan lamanya.
 cek("panel bisa diminta tetap bicara saat antrean bersih", /showWhenEmpty\?: boolean/.test(eq), true);
-cek("menu Sistem memintanya", /showWhenEmpty/.test(dash), true);
 cek("kalimat menggantung sudah hilang",
-    dash.includes("Antrean yang sehat tidak menampilkan apa pun di sini."), false);
+    eq.includes("Antrean yang sehat tidak menampilkan apa pun di sini."), false);
 cek("belum dijawab server tetap diam", /if \(phase === "loading"\) return null;/.test(eq), true);
 cek("bukan admin punya kalimatnya sendiri",
     eq.includes("Antrean email hanya dapat dilihat dengan akun admin."), true);
@@ -621,61 +629,41 @@ console.log("\nKolom Aging di dashboard:");
 cek("judul kolom diganti", dash.includes('{t("Aging")}'), true);
 cek("kolom Usia tidak ada lagi", /\{t\("Usia"\)\}/.test(dash), false);
 cek("urutannya memakai agingRank", /agingRank\(agingFor\(b\)\) - agingRank\(agingFor\(a\)\)/.test(dash), true);
-cek("penyaring masa berlaku hanya muncul bila ada isinya",
-    dash.includes("{expiryCount > 0 && ("), true);
+// Penyaring "Masa berlaku" dicabut, diganti tombol per baris: menetapkan masa
+// berlaku untuk sepuluh vendor dulu menuntut sepuluh kali buka-tutup halaman
+// detail, padahal keputusannya sendiri satu klik.
+cek("penyaring masa berlaku sudah dicabut", /"expiry"/.test(dash), false);
+cek("sel Aging bisa jadi tombol", /onSet\?: \(\) => void;/.test(dash), true);
+cek("hanya untuk yang berhak", /const canSetValidity = myRole === "procurement" \|\| myRole === "admin";/.test(dash), true);
+// Barisnya sendiri sudah bisa diklik untuk membuka registrasi; tanpa
+// stopPropagation, menekan Aging akan melakukan dua hal sekaligus.
+cek("klik Aging tidak ikut membuka registrasi", /onSetValidity && e\.stopPropagation\(\)/.test(dash), true);
+cek("popup dirender sekali di tingkat halaman",
+    (dash.match(/<ValidityDialog/g) ?? []).length, 1);
 cek("jam acuan diambil sekali per pemuatan, bukan tiap render",
     /setNow\(new Date\(\)\);/.test(dash) && !/Date\.now\(\)/.test(dash), true);
 
-// ── Satu akun = satu registrasi ────────────────────────────────────────
+// ── Satu akun boleh banyak registrasi ─────────────────────────────────
 //
-// Aturan ini dijaga di DUA tempat, dan keduanya harus ada. Yang di frontend
-// mencegah orang mengisi enam langkah untuk kemudian ditolak; yang di backend
-// yang benar-benar menegakkannya, karena endpoint bisa dipanggil langsung.
-console.log("\nSatu akun satu registrasi:");
+// Sempat dibatasi satu, lalu dicabut: ada yang mendaftarkan beberapa badan
+// usaha dari satu akun, dan memaksa mereka membuat email baru untuk tiap badan
+// usaha memindahkan kerumitannya, bukan menghapusnya. Tesnya dibalik supaya
+// pembatasan itu tidak diam-diam kembali lewat perubahan lain.
+console.log("\nSatu akun boleh banyak registrasi:");
 
 const hGo2 = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
 const sGo2 = fs.readFileSync("../backend/internal/vendor/store.go", "utf8");
 const nw = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
 const dash2 = fs.readFileSync("app/supplier/page.tsx", "utf8");
 
-cek("backend menolak registrasi kedua", /ExistingRegistrationID\(uid\)/.test(hGo2), true);
-cek("penolakannya sebelum INSERT dijalankan",
-    hGo2.indexOf("ExistingRegistrationID(uid)") < hGo2.indexOf("INSERT INTO vendors"), true);
-cek("id yang sudah ada ikut dikirim ke klien",
-    /gin\.H\{"registration_id": existing\}/.test(hGo2), true);
-
-// Semua status ikut dihitung. Kalau query-nya menyaring status — mis. hanya
-// yang approved — maka registrasi yang ditolak akan membuka jalan bagi
-// registrasi kedua, dan satu vendor berakhir dengan dua data master.
-const q = (sGo2.match(/SELECT id FROM vendors WHERE owner_user_id[^`]*/) ?? [""])[0];
-cek("query mencari pemilik", /owner_user_id = \$1/.test(q), true);
-cek("query TIDAK menyaring status", /status/.test(q), false);
-cek("akun tanpa sesi tidak dianggap punya", /if userID <= 0 \{\n\t\treturn 0, nil/.test(sGo2), true);
-
-cek("formulir memeriksa sebelum tampil", /checkingOwned/.test(nw), true);
-cek("formulir menahan render sampai pemeriksaan selesai",
-    /guard === "checking" \|\| checkingOwned/.test(nw), true);
-cek("pengalihan membawa keterangan", /sudah-ada=1/.test(nw), true);
-// Gagal memeriksa tidak boleh mengunci pengguna keluar dari formulir; yang
-// menolak tetap backend, dan pesannya tetap sampai.
-cek("gagal memeriksa tetap membuka formulir",
-    /\.catch\(\(\) => \{\n\s*if \(!batal\) setCheckingOwned\(false\);/.test(nw), true);
-
-cek("tombol Registrasi Baru hilang dari dashboard", /\+ Registrasi Baru/.test(dash2), false);
-cek("tombol Mulai Registrasi tetap ada untuk yang belum punya",
+cek("backend tidak menolak registrasi kedua", /ExistingRegistrationID/.test(hGo2), false);
+cek("query pemeriksanya ikut dibuang", /ExistingRegistrationID/.test(sGo2), false);
+cek("formulir tidak mengalihkan lagi", /checkingOwned|sudah-ada=1/.test(nw), false);
+cek("tombol Registrasi Baru kembali", dash2.includes('{t("+ Registrasi Baru")}'), true);
+cek("tombol Mulai Registrasi tetap untuk yang belum punya",
     dash2.includes('{t("Mulai Registrasi")}'), true);
-cek("judul jamak Registrasi Saya hilang", /t\("Registrasi Saya"\)/.test(dash2), false);
-cek("tombol Daftar Supplier Lain hilang", /\{t\("Daftar Supplier Lain"\)\}/.test(nw), false);
-cek("resetAll ikut dihapus", /const resetAll = \(\) =>/.test(nw), false);
-
-console.log("\nKeterangan Vendor ID dari ERP:");
-cek("baris Vendor ID hilang dari layar selesai",
-    /t\("Vendor ID final akan di-generate oleh ERP\."\)/.test(nw), false);
-const enSrc = fs.readFileSync("lib/locales/en.ts", "utf8");
-for (const mati of ["+ Registrasi Baru", "Registrasi Saya", "Daftar Supplier Lain",
-                    "Vendor ID final akan di-generate oleh ERP."]) {
-  cek(`kunci mati dibuang: ${mati}`, enSrc.includes(`\n  "${mati}":`), false);
-}
+cek("judul jamak kembali saat lebih dari satu",
+    /items\.length > 1 \? t\("Registrasi Saya"\)/.test(dash2), true);
 
 // ── Penempatan dua asal: Vercel + Railway ─────────────────────────────
 //
@@ -850,6 +838,696 @@ cek("tidak memakai FORCE ROW LEVEL SECURITY", /FORCE ROW LEVEL SECURITY/.test(mi
 const chk = fs.readFileSync("../backend/scripts/check.py", "utf8");
 cek("pemeriksa mengenali blok DO", /\|DO\)\\b/.test(chk), true);
 cek("pemeriksa mengurai isi PL/pgSQL", /parse_plpgsql/.test(chk), true);
+
+// ── Jalur kirim email ─────────────────────────────────────────────────
+//
+// Railway memblokir port SMTP keluar (25, 465, 587) pada paket Free, Trial, dan
+// Hobby. Blokirnya di lapisan jaringan: sambungan berakhir sebagai timeout,
+// tanpa pesan dari server email — dari log, itu terlihat persis seperti salah
+// password, dan berjam-jam bisa habis untuk mengganti kredensial yang sudah benar.
+console.log("\nJalur kirim email:");
+
+const cfgGo2 = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+const mlGo = fs.readFileSync("../backend/internal/mailer/mailer.go", "utf8");
+const brGo = fs.readFileSync("../backend/internal/mailer/brevo.go", "utf8");
+
+cek("jalur HTTPS ada", /func deliverBrevo/.test(brGo), true);
+cek("memakai port 443 lewat https", /https:\/\/api\.brevo\.com/.test(brGo), true);
+
+// Brevo HARUS didahulukan. Kalau SMTP menang saat keduanya diisi, deployment
+// yang memang butuh HTTPS diam-diam jatuh ke jalur yang pasti timeout.
+cek("Brevo diperiksa sebelum SMTP",
+    mlGo.indexOf("cfg.BrevoEnabled()") < mlGo.indexOf("!cfg.SMTPEnabled()"), true);
+cek("SMTP tetap ada sebagai jalur kedua", /smtp\.SendMail/.test(mlGo), true);
+// Tanpa keduanya, isi email tetap dicetak — itu yang membuat kode aktivasi
+// masih bisa dibaca saat menyiapkan deployment baru.
+cek("tanpa keduanya, isinya dicetak ke log", /hanya dicetak/.test(mlGo), true);
+
+// API key tanpa alamat pengirim ditolak Brevo pada SETIAP email. Lebih baik
+// jatuh ke SMTP daripada memilih jalur yang sudah pasti gagal.
+cek("butuh API key DAN alamat pengirim",
+    /c\.Brevo\.APIKey != "" && c\.Brevo\.SenderEmail != ""/.test(cfgGo2), true);
+cek("alamat pengirim ikut SMTP_FROM bila kosong",
+    /envOr\("BREVO_SENDER", envOr\("SMTP_FROM"/.test(cfgGo2), true);
+
+// Peringatan startup harus memakai EmailEnabled, bukan SMTPEnabled: sejak ada
+// jalur HTTPS, "SMTP kosong" tidak lagi berarti "email tidak jalan". Peringatan
+// yang selalu salah adalah peringatan yang berhenti dibaca.
+cek("peringatan memakai EmailEnabled", /if !c\.EmailEnabled\(\)/.test(cfgGo2), true);
+cek("tidak ada lagi peringatan berbasis SMTP saja",
+    /if !c\.SMTPEnabled\(\) \{\n\t\tlog\.Println\("config: PERINGATAN/.test(cfgGo2), false);
+
+// Permintaan tanpa batas waktu menahan pekerja antrean selamanya — dan pekerja
+// itu satu-satunya yang mengosongkan antrean, jadi satu email macet
+// menghentikan semua email berikutnya.
+cek("permintaan punya batas waktu", /Timeout: brevoTimeout/.test(brGo), true);
+// Brevo menjelaskan penolakannya di badan respons, bukan kode status: "sender
+// not valid" dan "api key salah" sama-sama HTTP 401.
+cek("isi penolakan ikut dikembalikan", /io\.LimitReader\(resp\.Body/.test(brGo), true);
+cek("teks biasa, bukan HTML", /TextContent string/.test(brGo), true);
+
+const envEx = fs.readFileSync("../backend/.env.example", "utf8");
+cek("BREVO_API_KEY terdokumentasi", /^BREVO_API_KEY=/m.test(envEx), true);
+cek("BREVO_SENDER terdokumentasi", /^BREVO_SENDER=/m.test(envEx), true);
+
+// ── Email tergantikan tidak ikut terkirim ─────────────────────────────
+//
+// Benar-benar terjadi: saat Railway memblokir SMTP, dua kode aktivasi
+// menumpuk di antrean. Begitu jalur Brevo hidup, keduanya ikut terkirim —
+// setelah akunnya sudah aktif. Supplier menerima tiga kode, dan hanya yang
+// terakhir bisa dipakai, tanpa cara baginya menebak yang mana.
+console.log("\nEmail tergantikan:");
+
+const ob = fs.readFileSync("../backend/internal/mailer/outbox.go", "utf8");
+const tpl = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
+const mig2 = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+
+cek("kolom kind ada di skema", /ADD COLUMN IF NOT EXISTS kind TEXT/.test(mig2), true);
+cek("status superseded ada", /StatusSuperseded = "superseded"/.test(ob), true);
+cek("pembatalan hanya menyentuh yang pending",
+    /AND status = \$4`,\n\t\t\tStatusSuperseded, recipient, kind, StatusPending\)/.test(ob), true);
+
+// Yang sedang dikirim tidak bisa ditarik; yang gagal permanen menunggu
+// keputusan manusia di panel antrean. Keduanya tidak boleh ikut dibatalkan.
+cek("yang sedang dikirim tidak dibatalkan", /StatusSending, recipient, kind/.test(ob), false);
+cek("yang gagal permanen tidak dibatalkan", /StatusFailed, recipient, kind/.test(ob), false);
+
+// Barisnya tidak dihapus — kalau supplier bertanya "kenapa kode pertama saya
+// tidak datang", baris yang hilang tidak menjawab apa pun.
+cek("baris lama tidak dihapus, hanya ditandai", /DELETE FROM email_outbox/.test(ob), false);
+
+// Panel antrean tidak boleh menampilkan email yang dibatalkan: ia tidak
+// menuntut keputusan siapa pun.
+const stuckQ = (ob.match(/FROM email_outbox\n\t\tWHERE status IN[^`]*/) ?? [""])[0];
+cek("panel antrean tidak menghitung yang dibatalkan", /superseded/i.test(stuckQ), false);
+
+// Hanya email sekali-pakai yang boleh saling membatalkan. Pemberitahuan hasil
+// verifikasi tetap harus terkirim semuanya.
+cek("kode aktivasi berjenis verify", /SendAsyncKind\(to, KindVerify/.test(tpl), true);
+cek("reset password berjenis reset", /SendAsyncKind\(to, KindReset/.test(tpl), true);
+cek("hanya dua email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 2);
+cek("email lain tetap berdiri sendiri", (tpl.match(/\tSendAsync\(/g) ?? []).length > 5, true);
+
+// Enqueue lama harus tetap bekerja tanpa jenis — dipakai belasan template.
+cek("Enqueue tanpa jenis masih ada", /func Enqueue\(to, subject, body string\) \{\n\tEnqueueKind\(to, "",/.test(ob), true);
+// Gagal membatalkan yang lama hanya berarti satu email berlebih; gagal
+// mengirim yang baru berarti supplier tidak menerima apa pun.
+cek("gagal membatalkan tidak menghentikan pengiriman",
+    /log\.Printf\("mailer: gagal membatalkan/.test(ob), true);
+
+// ── "Tandai sudah sesuai" berdiri di sebelah lencananya ───────────────
+//
+// Tombol ini menandai satu data sebagai "sudah saya periksa, isinya memang
+// benar". Dulu digambar sebagai teks bergaris bawah di DASAR kartu, di bawah
+// lima kolom isian, dan berbunyi "Sudah sesuai, tidak perlu diubah". Di posisi
+// dan bentuk itu ia terbaca sebagai pernyataan sistem, bukan pilihan supplier:
+// seorang penguji membacanya sebagai "kenapa nomor rekening ini tidak perlu
+// diubah?" — pada kartu yang nomor rekeningnya justru baru saja ditolak.
+console.log("\nTombol tandai sudah sesuai:");
+
+const sup = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+const posTombol = sup.indexOf("onConfirm(field.key)");
+const posNilai = sup.indexOf("<FieldValue field={field} />");
+const posLencana = sup.indexOf('{ready ? t("Sudah diperiksa") : t("Belum diperiksa")}');
+
+cek("tombolnya ada", posTombol > 0, true);
+// Berada di baris kepala kartu, sebelum nilai dan kolom isian dirender.
+cek("berdiri di kepala kartu, bukan di dasarnya", posTombol < posNilai, true);
+cek("tepat setelah lencana yang diubahnya", posTombol > posLencana, true);
+// Bentuknya tombol berbingkai, bukan teks bergaris bawah.
+cek("digambar sebagai tombol", /rounded-full border border-jne-border bg-white[^"]*text-jne-navy/.test(sup), true);
+cek("kalimat lama sudah tidak dipakai", /Sudah sesuai, tidak perlu diubah/.test(sup), false);
+cek("kalimatnya berupa perintah", /t\("Tandai sudah sesuai"\)/.test(sup), true);
+// Dokumen punya jalur sendiri (unggah pengganti), jadi tidak ikut menawarkan ini.
+cek("dokumen tidak menawarkannya", /!isDocument && !isAddressFollower/.test(sup), true);
+
+// ── Registrasi tidak menghilang setelah tim saya selesai ──────────────
+//
+// Celah nyata yang dilaporkan verifikator: begitu Treasury menyelesaikan
+// bagiannya, registrasinya keluar dari "Antrean saya" — sedangkan "Selesai"
+// baru memuatnya setelah KETIGA tim rampung. Di antara dua keadaan itu ia
+// hanya ada di "Semua registrasi", dan orang yang baru saja mengerjakannya
+// menyimpulkan pekerjaannya lenyap.
+console.log("\nCelah antar-tab dashboard:");
+
+const dsh = fs.readFileSync("app/internal/page.tsx", "utf8");
+cek("pandangan baru terdaftar", /"mine_done"/.test(dsh), true);
+cek("syaratnya: bagian saya selesai, registrasi masih berjalan",
+    /\(v\.status \?\? "submitted"\) === "submitted" &&\n\s*Boolean\(v\.teams\?\.some\(\(x\) => x\.role === myTeam && x\.done\)\)/.test(dsh), true);
+// Tanpa tim terpilih, "sudah saya periksa" tidak menunjuk siapa pun — jadi
+// hitungannya dikirim null dan ViewMenu meniadakan pilihannya.
+cek("pilihan disembunyikan bila tidak memegang tim",
+    /mineDoneCount=\{myTeam \? mineDoneCount : null\}/.test(dsh), true);
+cek("null benar-benar meniadakan pilihannya",
+    /mineDoneCount === null\s*\n\s*\? \[\]/.test(dsh), true);
+cek("punya pesan kosongnya sendiri", /Belum ada yang selesai Anda periksa hari ini\./.test(dsh), true);
+// Dua pandangan lama tidak boleh ikut berubah artinya.
+cek("antrean tetap hanya yang menunggu saya", /case "queue":\n\s*return inQueue\(v\);/.test(dsh), true);
+cek("selesai tetap hanya yang disetujui penuh", /case "done":\n\s*return statusOf\(v\) === "approved";/.test(dsh), true);
+
+// ── Keputusan tolak terlihat sekuat keputusan setuju ──────────────────
+//
+// Sebelumnya, saat baris masih bisa diedit, satu-satunya pembeda antara
+// disetujui dan ditolak adalah kotak centang mana yang tercentang — dua kotak
+// bersebelahan dengan bentuk sama. Latar merahnya pun jauh lebih samar
+// daripada palang kuning "perlu dicek ulang" di sebelahnya.
+console.log("\nTanda keputusan di panel verifikasi:");
+
+const rp = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+cek("baris ditolak diberi palang merah", /rejected\n\s*\? "border-l-4 border-jne-red/.test(rp), true);
+cek("baris disetujui diberi palang hijau", /border-l-4 border-emerald-400/.test(rp), true);
+cek("palang cek-ulang tetap ada", /border-l-4 border-amber-400/.test(rp), true);
+// Lencana muncul untuk KEDUA keputusan, bukan hanya salah satu.
+cek("lencana muncul saat sudah diputuskan", /\{\(approved \|\| rejected\) && \(/.test(rp), true);
+cek("teksnya mengikuti keputusannya", /\{rejected \? "Ditolak" : "Disetujui"\}/.test(rp), true);
+// Yang belum diputuskan tidak menampilkan apa pun: yang perlu terlihat adalah
+// keputusan, bukan ketiadaannya.
+cek("belum diputuskan tetap polos", /\{\(approved \|\| rejected\) \|\| /.test(rp), false);
+
+// ── Menolak satu kolom hanya membuka kolom itu ────────────────────────
+//
+// Keluhan verifikator: menolak nomor rekening membuat supplier disuruh
+// meninjau ulang seluruh kartu — nama pemilik, mata uang, negara bank — padahal
+// tidak ada yang salah padanya. Unit review tetap per baris; yang menyempit
+// adalah apa yang DIBUKA untuk supplier.
+console.log("\nPenolakan per kolom:");
+
+cek("key sekolom dikenali", isColumnKey("bank.4.bank_account_number"), true);
+cek("key baris bukan key kolom", isColumnKey("bank.4"), false);
+cek("key vendor bukan key kolom", isColumnKey("vendor.city"), false);
+// Key yang sudah menunjuk satu kolom tidak boleh dijabarkan lagi jadi lima.
+cek("key sekolom tidak dijabarkan", fixKeysOf("bank.4.bank_account_number"), ["bank.4.bank_account_number"]);
+cek("key baris tetap menjabarkan seluruh kolom", fixKeysOf("bank.4").length, columnsOf("bank.4").length);
+
+const hReview = fs.readFileSync("../backend/internal/review/handler.go", "utf8");
+const uGo = fs.readFileSync("../backend/internal/vendor/unlock.go", "utf8");
+const sGo3 = fs.readFileSync("../backend/internal/review/store.go", "utf8");
+const mig3 = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+
+cek("kolom tersimpan di skema", /ADD COLUMN IF NOT EXISTS columns TEXT/.test(mig3), true);
+// ALTER harus SESUDAH tabelnya dibuat — versi pertama saya taruh sebelum, yang
+// membuat migrasi gagal total pada database baru.
+cek("ALTER berada setelah CREATE TABLE-nya",
+    mig3.indexOf("CREATE TABLE IF NOT EXISTS vendor_field_reviews") <
+    mig3.indexOf("ADD COLUMN IF NOT EXISTS columns TEXT"), true);
+
+cek("penolakan berkolom membuka kolomnya saja", /out = append\(out, f\.Key\+"\."\+col\)/.test(hReview), true);
+cek("tanpa kolom tetap membuka seluruh baris", /if len\(d\.Columns\) == 0 \{\n\t\t\tout = append\(out, f\.Key\)/.test(hReview), true);
+// Kolom hanya berarti pada penolakan; menyimpannya pada persetujuan akan ikut
+// terbawa bila status baris itu suatu saat berubah.
+cek("kolom hanya disimpan saat menolak", /if status == workflow\.DecisionRejected \{\n\t\tcols = joinColumns/.test(sGo3), true);
+
+// Daftar field yang tampil berkunci baris; yang dibuka bisa berkunci kolom.
+// Tanpa pemotongan ini, penolakan berkolom tersaring habis.
+cek("penyaring tampil memotong key sekolom", /visible\[k\] \|\| visible\[rowKeyOf\(k\)\]/.test(uGo), true);
+
+const sup2 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+cek("supplier memeriksa kolomnya lebih dulu",
+    /Boolean\(unlocked\[fixKey\]\) \|\| Boolean\(unlocked\[review\]\)/.test(sup2), true);
+cek("kartu terbuka bila salah satu kolomnya terbuka", /const reasonFor = \(rowKey: string\)/.test(sup2), true);
+// Kolom terkunci digambar sebagai nilai mati. Sebelumnya kelimanya kotak isian
+// sementara write() diam-diam membuang ketikan pada yang terkunci.
+cek("kolom terkunci tidak digambar sebagai kotak isian", /const open = canWrite\(fk\);/.test(sup2), true);
+
+const rp2 = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+cek("centang kolom hanya untuk baris majemuk", /columnsOf\(field\.key\)\.length > 0 &&/.test(rp2), true);
+cek("kolom ikut terkirim saat menolak", /columns: d\.status === "rejected" \? \(d\.columns \?\? \[\]\) : \[\]/.test(rp2), true);
+// note dan columns menghuni objek yang sama; masing-masing wajib menyalin
+// sisanya. Versi pertama tidak, sehingga mengetik alasan menghapus centangnya.
+cek("mengetik alasan tidak menghapus centang kolom",
+    /note,\n\s*columns: prev\[key\]\?\.columns \?\? \[\],/.test(rp2), true);
+cek("berpindah ke Tolak membawa kolom yang sudah dicentang",
+    /status, note: prev\[key\]\?\.note \?\? "", columns: prev\[key\]\?\.columns \?\? \[\]/.test(rp2), true);
+cek("daftar kolom tidak disalin, tapi diimpor", /from "@\/lib\/fieldColumns"/.test(rp2), true);
+
+// ── Kolom yang ditolak DITUNJUK, bukan disimpulkan ────────────────────
+//
+// "Satu-satunya kotak yang aktif" memang bisa disimpulkan supplier, tetapi
+// menyimpulkan bukan membaca: ia harus membandingkan enam kolom dulu untuk
+// tahu mana yang dimaksud verifikator.
+console.log("\nMenandai kolom yang ditolak:");
+
+const sup3 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+cek("kolom ditolak diberi label merah", /const flagged = open && partial && reason === "rejected";/.test(sup3), true);
+// Saat MENGAJUKAN perubahan tidak ada yang ditolak siapa pun; menandainya
+// merah di sana hanya menuduh tanpa sebab.
+cek("hanya pada perbaikan, bukan pengajuan", /flagged = open && partial && reason === "rejected"/.test(sup3), true);
+cek("lencana Ditolak muncul di label kolom", /\{t\("Ditolak"\)\}/.test(sup3), true);
+
+// Kartu yang hanya sebagian kolomnya terbuka tidak diwarnai seluruhnya:
+// menguningkan enam kolom menyatakan "semua ini bermasalah".
+cek("kartu sebagian tidak dikuningkan penuh", /const partial =\n\s*Boolean\(reason\) && columns\.some/.test(sup3), true);
+cek("kartu sebagian memakai palang merah", /partial\n\s*\? "border-l-4 border-jne-red/.test(sup3), true);
+cek("kartu yang seluruhnya terbuka tetap kuning", /: "bg-amber-50\/50 px-5"/.test(sup3), true);
+
+// ── Menolak baris majemuk WAJIB menyebut kolomnya ─────────────────────
+//
+// Versi pertama memperlakukan daftar kolom kosong sebagai "seluruh baris".
+// Itu keliru sebagai nilai bawaan: verifikator menolak nomor rekening, menulis
+// alasannya, lupa mencentang — dan keenam kolom rekening terbuka untuk
+// supplier tanpa satu pun tanda bahwa ada yang terlewat. Benar-benar terjadi
+// pada percobaan pertama.
+console.log("\nKolom wajib disebut saat menolak:");
+
+const rp3 = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+cek("penolakan tanpa kolom terdeteksi",
+    /const missingColumns = Object\.entries\(decisions\)\.some\(/.test(rp3), true);
+cek("hanya berlaku untuk baris yang punya kolom", /columnsOf\(key\)\.length > 0 &&/.test(rp3), true);
+cek("tombol Simpan ikut ditahan", /disabled=\{busy \|\| decidedCount === 0 \|\| blocked\}/.test(rp3), true);
+cek("tombol Kirim ikut ditahan", /disabled=\{busy \|\| decidedCount < total \|\| blocked\}/.test(rp3), true);
+cek("alasannya dijelaskan, bukan sekadar tombol mati", /Sebutkan kolom mana yang salah/.test(rp3), true);
+// Aturan yang menghukum pemakaian yang sah akan dicari-carikan jalan pintasnya:
+// "memang seluruh baris salah" harus tetap satu klik.
+cek("pilih semua tersedia satu klik", /const toggleAllColumns = \(key: string\)/.test(rp3), true);
+cek("bisa dikosongkan lagi", /done \? \[\] : all/.test(rp3), true);
+
+// ── Perbaikan setelah ditolak tidak menuntut dokumen ulang ────────────
+//
+// Kebuntuan yang benar-benar terjadi: Treasury menolak nomor rekening dan
+// MENYETUJUI buku rekeningnya. Supplier membetulkan nomornya, lalu tidak bisa
+// mengirim ulang — diminta mengunggah dokumen yang baru saja dinyatakan benar,
+// dan tidak bisa menggantinya karena statusnya disetujui.
+//
+// Yang membedakan bukan seberapa sensitif datanya, melainkan siapa yang sudah
+// melihat buktinya. Pada penolakan, verifikator baru saja memegang buku
+// rekeningnya — menuntut unggah ulang tidak menambah bukti apa pun.
+console.log("\nDokumen pendukung saat perbaikan:");
+
+const regGo = fs.readFileSync("../backend/internal/vendor/registration.go", "utf8");
+const fn = regGo.slice(
+  regGo.indexOf("func requireSupportingDocuments"),
+  regGo.indexOf("// resubmitMessage")
+);
+
+cek("field yang DITOLAK dilewati", /if reason == UnlockRejected \{\n\t\t\tcontinue\n\t\t\}/.test(fn), true);
+// Tanpa ini, unlocked yang seluruhnya berasal dari penolakan tetap masuk ke
+// RequiredDocsFor dengan daftar kosong — bergantung pada perilaku fungsi lain.
+cek("berhenti lebih awal bila tak ada yang tersisa", /if len\(keys\) == 0 \{\n\t\treturn nil\n\t\}/.test(fn), true);
+// Perubahan yang DIAJUKAN supplier tetap wajib berdokumen: di sana belum ada
+// satu pun mata internal yang melihat rekening barunya.
+cek("pengajuan supplier tetap dijaga", /RequiredDocsFor\(keys\)/.test(fn), true);
+cek("alasan pembedaannya tertulis", /verifikator BARU SAJA memegang/.test(regGo), true);
+
+// Sisi supplier hanya menganjurkan, tidak menahan — dan hanya saat mengajukan.
+const sup4 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+cek("anjuran dokumen hanya saat mengajukan", /picked\.some\(\(k\) => blockOwns\(b, k\)\)/.test(sup4), true);
+cek("kalimatnya menganjurkan, bukan mewajibkan", /bila tidak berubah, biarkan saja/.test(sup4), true);
+
+// ── Key sekolom dikenali di SELURUH rantai ────────────────────────────
+//
+// Penolakan berkolom menyimpan unlock berbentuk bank.4.bank_account_number.
+// Setiap pemeriksa di jalurnya harus mengenal bentuk itu; satu saja yang masih
+// memotongnya jadi bank.4 akan menolak kolom yang justru satu-satunya dibuka.
+//
+// Ini benar-benar terjadi dua kali berturut-turut: sisi klien diperbaiki lebih
+// dulu sehingga kolomnya TERLIHAT bisa diketik, lalu server menolak setiap
+// penyimpanan dengan "Data ini tidak sedang terbuka untuk diubah".
+console.log("\nRantai key sekolom:");
+
+const uGo2 = fs.readFileSync("../backend/internal/vendor/unlock.go", "utf8");
+const fixGo = fs.readFileSync("../backend/internal/vendor/fix.go", "utf8");
+// rules.go sudah dibaca di blok tes lain; dipakai ulang.
+
+// 1. Izin menulis
+cek("CanEditField memeriksa key kolom lebih dulu",
+    /if _, ok := unlocked\[fixKey\]; ok \{\n\t\treturn true\n\t\}/.test(uGo2), true);
+cek("key baris tetap diperiksa sesudahnya", /key := reviewKeyOf\(fixKey\)/.test(uGo2), true);
+
+// 2. Penanda "sudah diperiksa". Kalau meleset, supplier tertahan oleh
+//    "masih ada data yang belum Anda periksa" pada data yang baru saja diisi.
+cek("MarkTouched menandai kolom DAN barisnya", /field_key IN \(\$2, \$3\)/.test(uGo2), true);
+cek("fix.go mengirim key perbaikan, bukan key review",
+    /MarkTouched\(tx, vendorID, key\)/.test(fixGo), true);
+// invalidateFieldReview tetap pakai key review: keputusan verifikasi memang
+// tersimpan per baris, bukan per kolom.
+cek("pembatalan review tetap per baris",
+    /invalidateFieldReview\(tx, vendorID, reviewKey\)/.test(fixGo), true);
+
+// 3. Nama yang terbaca manusia
+cek("label kolom disusun dari baris + kolomnya",
+    /return row \+ " · " \+ r\.Label/.test(fs.readFileSync("../backend/internal/vendor/rules.go", "utf8")), true);
+
+// ── Istilah yang disepakati tim pajak ─────────────────────────────────
+//
+// Kata-kata di formulir ini bukan selera: ia dipakai tim Tax dan Procurement
+// untuk berbicara dengan supplier. Sekali berubah, seluruh tempat yang
+// menyebutnya harus ikut — termasuk kamus Inggris, yang gagalnya diam.
+console.log("\nIstilah formulir & dashboard:");
+
+const frm = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+const dsh2 = fs.readFileSync("app/internal/page.tsx", "utf8");
+const drf = fs.readFileSync("app/internal/DateRangeFilter.tsx", "utf8");
+const det = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+
+const lama = {
+  "3. Nama & Kategori Pajak": frm, "4. Metode Pembayaran": frm,
+  "5. Dokumen yang Akan Diupload": frm, 'Tambah Objek Pajak")': frm,
+  'Jenis Pengadaan")': dsh2,
+};
+for (const [teks, src] of Object.entries(lama)) {
+  cek(`istilah lama hilang: ${teks}`, src.includes(teks), false);
+}
+
+const baru = {
+  "3. Nama & Identitas Pajak": frm, "4. Data Bank": frm, "5. Upload Document": frm,
+  'Tambah Jenis Transaksi")': frm, 'Jenis Transaksi")': dsh2,
+  'Menunggu Perbaikan")': dsh2, 'Filter Tanggal")': drf,
+};
+for (const [teks, src] of Object.entries(baru)) {
+  cek(`istilah baru dipakai: ${teks}`, src.includes(teks), true);
+}
+
+// Ringkasan eksekutif di halaman detail: bentuk usaha · subjek pajak · jenis
+// transaksi. Status PKP tetap ada sebagai fieldnya sendiri di panel verifikasi.
+cek("ringkasan detail memakai jenis transaksi",
+    /\[v\.record_type, v\.vendor_tax_category, \.\.\.jenisTransaksi\]/.test(det), true);
+cek("sumbernya sama dengan kolom dashboard", /taxObjectGroup\(m\.object_category\)/.test(det), true);
+
+// Baris angka pendukung dibuang; penyaringnya yang dipertahankan.
+cek("baris angka pendukung dihapus", /<MiniStat/.test(dsh2), false);
+cek("penyaring tampilan tetap ada", /<ViewMenu\n/.test(dsh2), true);
+
+// ─── Penyaring dashboard: satu menu, satu baris ────────────────────────────
+//
+// Enam tab bulat memakan satu baris penuh dan mendorong pencarian, filter
+// tanggal, Export, dan Refresh ke baris kedua yang menempel ke kanan —
+// menyisakan lubang di tengah layar lebar. Semuanya sekarang satu baris.
+cek("komponen Tab dicabut", /function Tab\(/.test(dsh2), false);
+cek("tidak ada lagi tab bulat yang dirender", /<Tab\b/.test(dsh2), false);
+// Enam pilihan itu harus tetap bisa dicapai, hanya pindah ke dalam menu.
+for (const v of ['"queue"', '"mine_done"', '"edit"', '"fix"', '"all"', '"done"']) {
+  cek(`pilihan ${v} ada di dalam menu`, new RegExp(`view: ${v}(?: as View)?,`).test(dsh2), true);
+}
+// Angkanya ikut pindah, tidak hilang.
+cek("angka ikut tercetak di tombolnya", /\{current\.count\}/.test(dsh2), true);
+// Baris kendali tidak lagi dipecah oleh ml-auto.
+cek("kendali tabel tidak lagi didorong ke kanan", /ml-auto flex flex-wrap items-center gap-2/.test(dsh2), false);
+cek("kotak pencarian mengisi sisa lebar", /min-w-\[12rem\] flex-1 rounded-lg border border-jne-border/.test(dsh2), true);
+// Kartu fokus: dua isi didorong ke tepi berlawanan, garis pemisahnya dicabut.
+cek("kartu fokus memisahkan kedua isinya", /lg:flex-row lg:items-center lg:justify-between lg:gap-7/.test(dsh2), true);
+cek("garis pemisah kartu fokus dicabut", /hidden w-px self-stretch bg-jne-border lg:block/.test(dsh2), false);
+
+// Keterangan yang diminta tim: apa itu SKB dan SKET, bukan hanya singkatannya.
+cek("SKB dijelaskan", /SKB — Surat Keterangan Bebas/.test(frm), true);
+cek("SKET dijelaskan", /SKET — Surat Keterangan dari KPP/.test(frm), true);
+cek("kewajiban surat PKS satu kalimat",
+    /Setiap objek pajak wajib melampirkan Surat PKS atau Surat Penawaran Harga — salah satu atau keduanya\./.test(frm), true);
+// Keterangan buku rekening dicabut dari bagian Data Bank; ia milik langkah
+// Upload Document, bukan langkah rekening.
+cek("keterangan buku rekening dicabut dari Data Bank",
+    /Buku rekening tiap rekening diunggah di langkah Dokumen/.test(frm), false);
+
+// ─── Langkah Dokumen: satu gaya kartu untuk semua berkas ───────────────────
+//
+// Buku rekening dan surat objek pajak dulu berdiri di blok sendiri dengan
+// judul kapital, paragraf pengantar, dan susunan kartu yang berbeda — padahal
+// pekerjaannya identik dengan dokumen biasa: mengunggah satu berkas. Aturan di
+// bawah menjaga agar ketiganya tetap satu bentuk.
+cek("ketiga jenis kartu berbagi satu daftar",
+    /\{visibleDocs\.map\(renderDocRow\)\}\s*\n\s*\{!isCash && banks\.map\(renderBankDocRow\)\}\s*\n\s*\{boqRows\.map\(renderBoqDocRow\)\}/.test(frm),
+    true);
+// Judul kapital mini yang dulu memisahkan blok bank & objek pajak. Judul
+// kapital di langkah Ringkasan memakai kelas lain dan tetap boleh ada.
+cek("judul kapital per-bagian dicabut",
+    /text-\[11px\] font-bold uppercase tracking-wide text-jne-navy/.test(frm), false);
+// Shell kartunya sama persis dengan kartu dokumen wajib.
+const shellKartu = frm.match(/rounded-xl border border-jne-red\/20 bg-red-50\/30 p-3\.5/g) ?? [];
+cek("shell kartu bank & objek pajak seragam", shellKartu.length >= 2, true);
+// Label kolom unggah: "Berkas", bukan "Buku Rekening…" atau "Upload {doc}".
+const labelBerkas = frm.match(/<Field label=\{t\("Berkas"\)\} required/g) ?? [];
+cek("kolom unggah dilabeli Berkas di ketiga kartu", labelBerkas.length >= 3, true);
+cek("label Upload {doc} tidak dipakai lagi", /Upload \{doc\}/.test(frm), false);
+// Lencana "Terpilih" — penanda yang sama untuk ketiga jenis kartu.
+const lencanaTerpilih = frm.match(/bg-emerald-100 px-2 py-0\.5 text-\[10px\] font-bold uppercase text-emerald-800/g) ?? [];
+cek("lencana Terpilih ada di ketiga kartu", lencanaTerpilih.length >= 3, true);
+// Identitas rekening/objek pindah ke keterangan, bukan judul kartu.
+cek("rekening disebut di keterangan", /Bukti kepemilikan \{rekening\}\./.test(frm), true);
+cek("objek pajak disebut di keterangan", /Surat untuk \{objek\}\./.test(frm), true);
+
+// ─── Nomor dokumen tidak boleh disembunyikan ───────────────────────────────
+//
+// Nomor resmi dokumen — NIK di KTP, nomor akta, nomor surat — diketik supplier
+// di langkah Dokumen dan tidak ada di langkah mana pun sebelumnya. Sempat ikut
+// tersembunyi bersama kolom tanggal sampai berkasnya dipilih, sehingga kartu
+// KTP tampil tanpa satu pun tempat mengisi NIK.
+cek("kolom nomor dokumen tidak menunggu berkas",
+    /\{adaBerkas && \(\s*\n\s*<div className="mt-3 grid/.test(frm), false);
+cek("wajibnya nomor mengikuti keadaan",
+    /required=\{numInfo\.required && \(wajib \|\| adaBerkas\)\}/.test(frm), true);
+// Tanggal memang membaca berkasnya, jadi ia yang tetap menunggu.
+cek("tanggal terbit tetap menunggu berkas", /\{adaBerkas && perluTanggalTerbit &&/.test(frm), true);
+cek("masa berlaku tetap menunggu berkas", /\{adaBerkas && perluMasaBerlaku &&/.test(frm), true);
+// KTP dan kawan-kawannya punya label nomornya sendiri; tanpa entri ini
+// labelnya jatuh ke "Nomor Dokumen" yang tidak memberi tahu apa-apa.
+for (const dok of ["KTP", "Akta Pendirian", "NIB"]) {
+  cek(`label nomor khusus untuk ${dok}`,
+      new RegExp(`"${dok}": \\{ label: "`).test(frm), true);
+}
+// NPWP satu-satunya yang dikunci: nilainya milik langkah 3.
+cek("hanya NPWP yang dikunci di langkah Dokumen",
+    /isLockedDocNumber = \(t: string\): boolean => t === "NPWP";/.test(frm), true);
+cek("nomor terkunci menjelaskan tempat mengubahnya",
+    /Otomatis dari data yang sudah diisi sebelumnya & tidak bisa diubah di sini\./.test(frm), true);
+
+// ─── Dropdown tidak boleh terkurung stacking context ───────────────────────
+//
+// .animate-fade-in dipakai oleh hampir semua kartu & langkah formulir, dan di
+// dalamnya ada dropdown ber-z-index. Dengan fill-mode "both", nilai keyframe
+// terakhir menempel selamanya, elemennya dianggap masih menganimasikan
+// transform + opacity, dan itu membentuk stacking context permanen — z-40 di
+// dalam kartu kalah oleh tombol biasa di kartu sesudahnya. Gejalanya persis:
+// menu Tim tertimpa tombol Tampilan, dan dropdown "Cari…" di formulir supplier
+// tertimpa field di bawahnya.
+const css = fs.readFileSync("app/globals.css", "utf8");
+cek("animate-fade-in tidak memakai fill-mode both",
+    /animation: fadeInUp [^;]*\bboth\b/.test(css), false);
+cek("animate-fade-in memakai fill-mode backwards",
+    /animation: fadeInUp 0\.4s ease-out backwards;/.test(css), true);
+// Selama animasinya masih berjalan, kartu fokus tetap membentuk stacking
+// context — jadi urutannya dinyatakan, bukan diwariskan dari urutan DOM.
+cek("kartu fokus menyatakan urutan tumpuknya", /animate-fade-in relative z-20 flex/.test(dsh2), true);
+
+// ─── Masa berlaku: satu popup, dipakai dua tempat ──────────────────────────
+//
+// Kartu di halaman detail dulu menggelar formulirnya sendiri — tiga tombol
+// preset, kolom tanggal, Simpan, Hapus — sementara dashboard memanggil popup
+// untuk pekerjaan yang sama persis. Dua salinan logika simpan di dua berkas
+// yang harus terus disamakan; yang satu sempat berbeda perilakunya. Sekarang
+// kartunya hanya melapor, dan tombolnya membuka popup yang sama.
+const vc = fs.readFileSync("app/internal/registrations/[id]/ValidityCard.tsx", "utf8");
+cek("kartu memanggil popup yang sama", /<ValidityDialog/.test(vc), true);
+cek("kartu tidak lagi punya formulir sendiri", /type="date"/.test(vc), false);
+cek("tombol presetnya ikut pindah ke popup", /PRESETS/.test(vc), false);
+// Satu-satunya penulis ke endpoint masa berlaku adalah popupnya.
+cek("kartu tidak menyimpan sendiri", /\/validity`/.test(vc), false);
+cek("popup yang menyimpan", /\/api\/vendors\/\$\{vendorId\}\/validity`/.test(
+  fs.readFileSync("app/internal/ValidityDialog.tsx", "utf8")), true);
+// Popup menampilkan nama vendornya, jadi halaman detail wajib mengirimkannya.
+cek("halaman detail mengirim nama vendor", /vendorName=\{v\.vendor_name\}/.test(det), true);
+// Penjaga hak akses tetap di tempatnya — tombolnya tidak boleh muncul untuk
+// role yang pasti ditolak backend.
+cek("tombol hanya untuk yang berhak", /\{boleh && \(/.test(vc), true);
+
+// ─── <button> tidak boleh bersarang di dalam <button> ──────────────────────
+//
+// HTML melarangnya, dan React menggagalkan hydration ketika menemukannya —
+// halamannya dirender ulang di klien dan error merah muncul di konsol. Kejadian
+// nyatanya: kartu vendor versi layar sempit dibungkus <button> supaya seluruh
+// kartunya bisa ditekan, lalu sel Aging di dalamnya berubah jadi tombol untuk
+// Procurement. Yang satu tidak tahu tentang yang lain.
+//
+// Pemeriksaannya dua lapis, karena tombol bisa datang sebagai komponen:
+// pertama dikumpulkan komponen mana saja yang MERENDER <button>, lalu tiap
+// wilayah di dalam <button> literal diperiksa — baik terhadap <button> lain
+// maupun terhadap komponen-komponen tadi.
+const berkasTsx = [];
+(function kumpulkan(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = `${dir}/${e.name}`;
+    if (e.isDirectory()) kumpulkan(p);
+    else if (e.name.endsWith(".tsx")) berkasTsx.push(p);
+  }
+})("app");
+kumpulkan_components: {
+  for (const e of fs.readdirSync("components", { withFileTypes: true })) {
+    if (e.isFile() && e.name.endsWith(".tsx")) berkasTsx.push(`components/${e.name}`);
+  }
+  break kumpulkan_components;
+}
+
+/**
+ * Buang komentar sebelum menghitung tag.
+ *
+ * Tanpa ini, catatan yang MENJELASKAN aturan ini — "Bukan <button>. Kartu ini
+ * memuat …" — ikut terbaca sebagai tag pembuka, dan aturannya menuduh berkas
+ * yang justru sudah benar. Panjang berkas dipertahankan (komentar diganti spasi
+ * sebanyak aslinya) supaya nomor barisnya tetap cocok bila perlu ditelusuri.
+ */
+const tanpaKomentar = (s) =>
+  s
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+
+/**
+ * Komponen yang salah satu cabang render-nya bisa menghasilkan <button> —
+ * termasuk secara tidak langsung.
+ *
+ * Penelusurannya harus transitif. Kasus nyatanya: kartu vendor memuat
+ * <AgingCell>, dan AgingCell sendiri tidak menulis <button> sama sekali — ia
+ * meneruskan ke AgingBody, dan AgingBody-lah yang memutuskan jadi tombol atau
+ * jadi keterangan biasa. Berhenti di lapis pertama berarti melewatkan persis
+ * bug yang aturan ini dibuat untuk menangkap.
+ */
+const badanKomponen = new Map();
+for (const f of berkasTsx) {
+  const isi = tanpaKomentar(fs.readFileSync(f, "utf8"));
+  // Potong per deklarasi komponen; namanya jadi kunci, isinya jadi nilai.
+  for (const bagian of isi.split(/\n(?=(?:export default )?function [A-Z])/)) {
+    const nama = bagian.match(/^(?:export default )?function ([A-Z]\w*)/)?.[1];
+    if (nama) badanKomponen.set(nama, bagian);
+  }
+}
+
+const komponenTombol = new Set();
+for (const [nama, badan] of badanKomponen) if (badan.includes("<button")) komponenTombol.add(nama);
+// Rambatkan sampai tidak ada yang bertambah lagi.
+for (let berubah = true; berubah; ) {
+  berubah = false;
+  for (const [nama, badan] of badanKomponen) {
+    if (komponenTombol.has(nama)) continue;
+    for (const anak of komponenTombol) {
+      if (new RegExp(`<${anak}[\\s/>]`).test(badan)) {
+        komponenTombol.add(nama);
+        berubah = true;
+        break;
+      }
+    }
+  }
+}
+
+/** Semua pelanggaran: nama berkas + apa yang ditemukan di dalam <button>. */
+const bersarang = [];
+for (const f of berkasTsx) {
+  const isi = tanpaKomentar(fs.readFileSync(f, "utf8"));
+  // Telusuri tag demi tag sambil menghitung kedalaman <button>.
+  const tag = /<(\/?)([A-Za-z][\w.]*)/g;
+  let dalam = 0;
+  let m;
+  while ((m = tag.exec(isi))) {
+    const tutup = m[1] === "/";
+    const nama = m[2];
+    if (nama === "button") {
+      if (tutup) dalam = Math.max(0, dalam - 1);
+      else {
+        if (dalam > 0) bersarang.push(`${f}: <button> di dalam <button>`);
+        // Tag yang menutup dirinya sendiri tidak menambah kedalaman.
+        const sisa = isi.slice(m.index);
+        const akhir = sisa.indexOf(">");
+        if (!(akhir > 0 && sisa[akhir - 1] === "/")) dalam++;
+      }
+    } else if (dalam > 0 && !tutup && komponenTombol.has(nama)) {
+      bersarang.push(`${f}: <${nama}> (merender <button>) di dalam <button>`);
+    }
+  }
+}
+cek("tidak ada <button> bersarang di dalam <button>", bersarang, []);
+// Kartu vendor layar sempit: pembungkusnya bukan lagi <button>, tetapi tetap
+// bisa ditekan dan tetap bisa dicapai lewat keyboard.
+cek("kartu vendor sempit bukan <button>", /<li>\n\s*\{\/\* Bukan <button>\./.test(dsh2), true);
+cek("kartu vendor sempit tetap punya peran tombol", /role="button"\n\s*tabIndex=\{0\}/.test(dsh2), true);
+cek("kartu vendor sempit bisa ditekan dari keyboard",
+    /e\.key === "Enter" \|\| e\.key === " "/.test(dsh2), true);
+// Dan seperti di tabel, menekan Aging tidak ikut membuka registrasinya.
+cek("klik Aging di kartu sempit tidak ikut membuka",
+    (dsh2.match(/onSetValidity && e\.stopPropagation\(\)/g) ?? []).length, 2);
+
+// ─── Aging kosong sebelum registrasi disetujui ─────────────────────────────
+//
+// Kolomnya bertanya "data ini boleh dipakai sampai kapan"; sebelum datanya
+// dinyatakan benar, pertanyaan itu belum punya jawaban. Yang dulu mengisi
+// tempatnya — umur antrean — menjawab pertanyaan lain, yang sudah dijawab
+// kolom Posisi verifikasi di sebelahnya.
+cek("sel Aging tidak lagi punya cabang antrean", /case "queue": \{/.test(dsh2), false);
+cek("umur antrean tidak dicetak di sel Aging",
+    /t\("Sudah berapa lama menunggu verifikasi"\)/.test(dsh2), false);
+// Tapi umurnya TETAP dihitung: urutan baris dan kartu fokus memakainya. Kalau
+// yang ini ikut hilang, "Mulai dari yang tertua" jadi menunjuk baris asal.
+cek("umur antrean tetap dihitung untuk urutan", /case "queue":\n\s*return 2_000_000 \+ a\.days;/.test(
+  fs.readFileSync("lib/aging.ts", "utf8")), true);
+cek("kartu fokus masih menyebut yang tertua",
+    /oldestAging\?\.kind === "queue" \? oldestAging\.days : null/.test(dsh2), true);
+
+// ─── Kartu registrasi supplier: strip judul tanpa lencana ringkasan ────────
+//
+// Ujung kanan strip navy dulu memuat tiga lencana — subjek pajak, jumlah objek
+// pajak, jumlah dokumen. Angkanya tidak menjawab pertanyaan yang dibawa
+// supplier ke halaman ini ("sampai mana registrasi saya"), dan rinciannya toh
+// ada di Lihat Detail.
+const supDash = fs.readFileSync("app/supplier/page.tsx", "utf8");
+cek("lencana jumlah objek pajak dicabut", /\{n\} objek pajak/.test(supDash), false);
+cek("lencana jumlah dokumen dicabut", /\{n\} dokumen/.test(supDash), false);
+cek("lencana subjek pajak dicabut", /v\.vendor_tax_category \|\| "-"/.test(supDash), false);
+// Nomor registrasi dan nama vendor tetap — itu isi strip yang sebenarnya.
+cek("nomor registrasi tetap di strip", /v\.registration_no \|\| "REG-DRAFT"/.test(supDash), true);
+
+// ─── Filter tanggal: urutan dulu, pemilih kolom dicabut ────────────────────
+//
+// Panel ini dulu dibuka oleh pemilih kolom (masuk / dibuat / diputuskan).
+// Yang ditanyakan sehari-hari cuma satu — "kapan ini masuk" — jadi rentangnya
+// sekarang selalu mengukur tanggal masuk, dan tempat teratas dipakai untuk
+// hal yang benar-benar sering diubah: Terbaru atau Terlama.
+cek("pemilih kolom tanggal dicabut", /DATE_FIELD_LABEL|DateField/.test(drf), false);
+cek("rentang selalu memakai tanggal masuk",
+    /const dateOf = \(v: Vendor\) => v\.submitted_at;/.test(dsh2), true);
+cek("urutan jadi bagian dari rentang", /sort: DateSort;/.test(drf), true);
+cek("dua pilihan urutan", /newest: "Terbaru",\n\s*oldest: "Terlama",/.test(drf), true);
+// Menekan pilihan yang sedang menyala mematikannya — tanpa itu urutan Aging
+// tidak bisa diraih lagi setelah sekali dipilih.
+cek("pilihan urutan bisa dimatikan lagi",
+    /sort: value\.sort === s \? "" : s/.test(drf), true);
+// Tombolnya menyala untuk KEDUA hal, bukan hanya rentang.
+cek("tombol menyala juga karena urutan",
+    /return rangeActive\(r\) \|\| r\.sort !== "";/.test(drf), true);
+// Pilihan pembaca menang atas urutan Aging, dan mengosongkannya mengembalikan
+// urutan Aging — bukan menguncinya selamanya.
+cek("urutan pilihan menang", /if \(range\.sort\) \{/.test(dsh2), true);
+cek("aging tetap jadi urutan bawaan",
+    /return agingRank\(agingFor\(b\)\) - agingRank\(agingFor\(a\)\);/.test(dsh2), true);
+// Baris tanpa tanggal masuk tidak punya tempat yang benar di antara yang punya.
+cek("baris tanpa tanggal selalu di bawah",
+    /if \(!x \|\| !y\) return \(x \? 0 : 1\) - \(y \? 0 : 1\);/.test(dsh2), true);
+// Antrean kerja tetap diurutkan Aging apa pun pilihan pembaca — "Mulai dari
+// yang terlama menunggu" harus menunjuk baris yang benar.
+cek("antrean kerja tetap memakai Aging",
+    /const queue = vendors\n\s*\.filter\(inQueue\)\n\s*\.sort\(\(a, b\) => agingRank/.test(dsh2), true);
+
+// ─── "Kosongkan Isian" benar-benar mengosongkan ────────────────────────────
+//
+// Tombolnya dulu hanya membuang draf di penyimpanan peramban dan menutup
+// spanduknya. Di layar tidak ada yang berubah — isian yang baru dipulihkan
+// masih terpampang, dan autosave langsung menuliskannya kembali sebagai draf
+// baru. Janji tombolnya dan hasilnya berkebalikan.
+const buangDraf = frm.slice(frm.indexOf("const discardDraft = () => {"));
+const badanBuang = buangDraf.slice(0, buangDraf.indexOf("\n  };"));
+cek("tombolnya masih ada", /\{t\("Kosongkan Isian"\)\}/.test(frm), true);
+for (const [apa, pola] of Object.entries({
+  "langkah kembali ke 1": /setStep\(1\);/,
+  "form kembali ke awal": /setForm\(INITIAL_FORM\);/,
+  "kontak kembali satu kosong": /setContacts\(\[emptyContact\(\)\]\);/,
+  "rekening kembali satu kosong": /setBanks\(\[emptyBankAccount\(\)\]\);/,
+  "objek pajak kembali satu kosong": /setRows\(\[emptyRow\("Badan"\)\]\);/,
+  "dokumen dikosongkan": /setDocs\(\{\}\);/,
+  "kode wilayah dikosongkan": /setProvinceCode\(""\);/,
+  // Daftar yang sudah terlanjur dimuat ikut dibuang: kecamatan tanpa induk
+  // menawarkan pilihan yang tidak lagi punya arti.
+  "daftar kecamatan ikut dibuang": /setDistricts\(\[\]\);/,
+  "daftar kelurahan ikut dibuang": /setVillages\(\[\]\);/,
+})) {
+  cek(`kosongkan isian — ${apa}`, pola.test(badanBuang), true);
+}
+// Penyimpanan draf TIDAK dihentikan: yang diminta pengguna adalah memulai dari
+// kosong, bukan berhenti menyimpan. Itu yang membedakannya dari retireDraft.
+cek("autosave tetap hidup setelah dikosongkan", /stoppedRef\.current = false;/.test(badanBuang), true);
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

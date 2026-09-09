@@ -35,7 +35,7 @@ type Contact struct {
 	Phone2      string `json:"phone2"`
 }
 
-// SpecialProvision = ketentuan khusus yang bisa menempel pada objek pajak apa
+// SpecialProvision = Sertifikat Khusus yang bisa menempel pada objek pajak apa
 // pun dan menggantikan tarifnya.
 type SpecialProvision struct {
 	ID               int      `json:"id"`
@@ -65,8 +65,8 @@ type TaxMapping struct {
 	KodeBoq        string   `json:"kode_boq"`
 	IsDefault      bool     `json:"is_default"`
 
-	// Ketentuan khusus yang dipilih supplier untuk objek pajak ini, bila ada.
-	// Tarifnya menggantikan Rate di atas — itulah gunanya ketentuan khusus.
+	// Sertifikat Khusus yang dipilih supplier untuk objek pajak ini, bila ada.
+	// Tarifnya menggantikan Rate di atas — itulah gunanya Sertifikat Khusus.
 	ProvisionID       *int     `json:"special_provision_id"`
 	ProvisionLabel    string   `json:"special_provision_label"`
 	ProvisionRate     *float64 `json:"special_provision_rate"`
@@ -76,7 +76,7 @@ type TaxMapping struct {
 
 // EffectiveRate mengembalikan tarif yang benar-benar berlaku.
 //
-// Ketentuan khusus ada justru untuk mengubah tarif, jadi tarif objek pajaknya
+// Sertifikat Khusus ada justru untuk mengubah tarif, jadi tarif objek pajaknya
 // tidak boleh dipakai begitu saja di mana pun. Fungsi ini satu-satunya jawaban
 // atas "berapa tarifnya" supaya panel verifikasi, export, dan ringkasan tidak
 // bisa berbeda.
@@ -136,25 +136,25 @@ type Vendor struct {
 	Address           string `json:"address"`
 	// Country: kode ISO 3166-1 alpha-2. Menentukan apakah kolom wilayah di
 	// bawah dipilih dari daftar (Indonesia) atau diketik bebas (negara lain).
-	Country           string `json:"country"`
-	Province          string `json:"province"`
-	City              string `json:"city"`
-	District          string `json:"district"`
-	Village           string `json:"village"`
-	PostalCode        string `json:"postal_code"`
-	ContactName       string `json:"contact_name"`
-	ContactType       string `json:"contact_type"`
-	Email             string `json:"email"`
-	Phone             string `json:"phone"`
-	Mobile            string `json:"mobile"`
-	Fax               string `json:"fax"`
-	PrimaryContact    string `json:"primary_contact"`
-	NpwpName          string `json:"npwp_name"`
-	NpwpAddress       string `json:"npwp_address"`
+	Country        string `json:"country"`
+	Province       string `json:"province"`
+	City           string `json:"city"`
+	District       string `json:"district"`
+	Village        string `json:"village"`
+	PostalCode     string `json:"postal_code"`
+	ContactName    string `json:"contact_name"`
+	ContactType    string `json:"contact_type"`
+	Email          string `json:"email"`
+	Phone          string `json:"phone"`
+	Mobile         string `json:"mobile"`
+	Fax            string `json:"fax"`
+	PrimaryContact string `json:"primary_contact"`
+	NpwpName       string `json:"npwp_name"`
+	NpwpAddress    string `json:"npwp_address"`
 	// Npwp16: NPWP 16 digit wajib pajaknya. Untuk vendor luar negeri kolom ini
 	// menampung Tax Identification Number (TIN) negaranya — nomor yang sama
 	// fungsinya, hanya penerbitnya berbeda.
-	Npwp16            string `json:"npwp_16"`
+	Npwp16 string `json:"npwp_16"`
 	// NpwpNitku: NITKU 22 digit, nomor identitas tempat kegiatan usaha. Kosong
 	// bila supplier tidak punya cabang/unit terdaftar, dan selalu kosong untuk
 	// vendor luar negeri.
@@ -167,7 +167,7 @@ type Vendor struct {
 	BankCurrency      string `json:"bank_currency"`
 	// BankCountry: negara tempat rekeningnya dibuka, kode ISO 3166-1 alpha-2.
 	// Tidak selalu sama dengan negara supplier.
-	BankCountry       string `json:"bank_country"`
+	BankCountry string `json:"bank_country"`
 
 	// Kolom master-only: tidak ada di form registrasi, diisi manual di master data
 	// (mis. oleh Procurement/Tax/Treasury saat staging ke ERP).

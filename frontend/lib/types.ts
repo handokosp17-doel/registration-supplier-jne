@@ -1,5 +1,5 @@
 /**
- * Ketentuan khusus: keadaan supplier yang menggantikan tarif objek pajaknya.
+ * Sertifikat Khusus: keadaan supplier yang menggantikan tarif objek pajaknya.
  *
  * Berlaku untuk kategori pajak apa pun — SKB, SKET, dan surat pernyataan
  * royalti bisa dimiliki supplier Badan maupun Orang Pribadi. `applies_to`
@@ -43,7 +43,7 @@ export interface TaxMapping {
   required_doc: string;
   kode_boq: string;
   is_default: boolean;
-  /** Ketentuan khusus yang dipilih; tarifnya menggantikan `rate` di atas. */
+  /** Sertifikat Khusus yang dipilih; tarifnya menggantikan `rate` di atas. */
   special_provision_id: number | null;
   special_provision_label: string;
   special_provision_rate: number | null;
@@ -302,6 +302,8 @@ export interface FieldReview {
   stage: number;
   role: string;
   field_key: string;
+  /** Kolom yang benar-benar ditolak di dalam baris majemuk; kosong = seluruh baris. */
+  columns?: string[];
   status: ReviewStatus;
   note: string;
   reviewer: string;

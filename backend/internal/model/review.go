@@ -26,7 +26,7 @@ type TaxMappingInput struct {
 	PphReferenceID int    `json:"pph_reference_id" binding:"required"`
 	KodeBoq        string `json:"kode_boq"`
 	IsDefault      bool   `json:"is_default"`
-	// 0 = tidak ada ketentuan khusus, tarifnya normal.
+	// 0 = tidak ada Sertifikat Khusus, tarifnya normal.
 	SpecialProvisionID int `json:"special_provision_id"`
 }
 
@@ -62,7 +62,7 @@ type VendorInput struct {
 	BankCurrency      string `json:"bank_currency"`
 	BankCountry       string `json:"bank_country"`
 
-	Contacts []ContactInput    `json:"contacts"`
+	Contacts []ContactInput `json:"contacts"`
 	// Mappings boleh kosong untuk vendor luar negeri: mereka tidak memilih objek
 	// pajak sama sekali. Kewajibannya ditegakkan di handler, yang tahu negara
 	// suppliernya — binding "required" di sini akan menolak keduanya.
@@ -123,8 +123,8 @@ type FieldRef struct {
 	// Empty menandai kolom opsional yang belum diisi, dan hanya pernah terisi
 	// pada daftar untuk supplier. Reviewer tidak pernah menerimanya: tidak ada
 	// yang bisa disetujui dari data yang belum ada.
-	Empty bool `json:"empty,omitempty"`
-	SystemNote   string        `json:"system_note,omitempty"`
+	Empty      bool   `json:"empty,omitempty"`
+	SystemNote string `json:"system_note,omitempty"`
 
 	// OwnerKey menunjuk data yang dibuktikan sebuah dokumen: "bank.4" untuk
 	// buku rekening, "mapping.7" untuk Surat PKS.
@@ -182,12 +182,22 @@ type FieldReview struct {
 	Note      string `json:"note"`
 	Reviewer  string `json:"reviewer"`
 	UpdatedAt string `json:"updated_at"`
+
+	// Columns menyempitkan penolakan ke kolom tertentu di dalam satu baris
+	// majemuk — mis. hanya "bank_account_number" pada sebuah rekening.
+	//
+	// Kosong berarti seluruh baris. Itu perilaku lama, dan tetap benar untuk
+	// field bernilai tunggal yang memang tidak punya kolom.
+	Columns []string `json:"columns,omitempty"`
 }
 
 type ReviewDecisionInput struct {
 	FieldKey string `json:"field_key" binding:"required"`
 	Status   string `json:"status" binding:"required"`
 	Note     string `json:"note"`
+	// Kolom yang benar-benar bermasalah. Hanya dipakai saat status "rejected",
+	// dan hanya untuk baris majemuk (rekening, kontak). Lihat FieldReview.Columns.
+	Columns []string `json:"columns"`
 }
 
 type ReviewSubmitInput struct {

@@ -176,7 +176,7 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_group TEXT NOT NULL DEFAULT ''
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_description TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_code TEXT NOT NULL DEFAULT '';
 
--- Ketentuan khusus: keadaan supplier yang mengubah tarif objek pajak apa pun.
+-- Sertifikat Khusus: keadaan supplier yang mengubah tarif objek pajak apa pun.
 --
 -- Sebelumnya ia sebuah object_category di dalam kategori "Supplier Khusus",
 -- sehingga hanya bisa dicapai oleh supplier yang kategori pajaknya itu.
@@ -211,7 +211,7 @@ CREATE TABLE IF NOT EXISTS vendor_tax_mappings (
 ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_from;
 ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_to;
 
--- Ketentuan khusus yang melekat pada satu objek pajak. NULL = tarif normal.
+-- Sertifikat Khusus yang melekat pada satu objek pajak. NULL = tarif normal.
 ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS special_provision_id INT
 	REFERENCES special_provisions(id) ON DELETE SET NULL;`
 
@@ -339,6 +339,17 @@ CREATE TABLE IF NOT EXISTS vendor_field_reviews (
 	UNIQUE (vendor_id, stage, field_key)
 );
 CREATE INDEX IF NOT EXISTS idx_field_reviews_vendor ON vendor_field_reviews(vendor_id, stage);
+
+-- Kolom yang benar-benar ditolak di dalam satu baris majemuk.
+--
+-- Daftar nama kolom dipisah koma, mis. "bank_account_number". Kosong berarti
+-- seluruh baris — perilaku lama, dan tetap benar untuk field bernilai tunggal
+-- yang memang tidak punya kolom.
+--
+-- Ini yang memisahkan "apa yang diputuskan verifikator" dari "apa yang harus
+-- disentuh supplier". Menolak sebuah rekening karena nomornya salah tidak lagi
+-- memaksa supplier meninjau ulang nama pemilik, mata uang, dan negara banknya.
+ALTER TABLE vendor_field_reviews ADD COLUMN IF NOT EXISTS columns TEXT NOT NULL DEFAULT '';
 
 -- Penanda satu role sudah menyelesaikan bagiannya untuk satu registrasi.
 -- Verifikasi berjalan paralel, jadi tabel inilah yang menentukan kapan seluruh
@@ -591,7 +602,21 @@ CREATE TABLE IF NOT EXISTS email_outbox (
 -- boleh sebanyak apa pun tanpa memperlambat antrean.
 CREATE INDEX IF NOT EXISTS idx_outbox_due
 	ON email_outbox(next_attempt_at) WHERE status = 'pending';
-CREATE INDEX IF NOT EXISTS idx_outbox_recent ON email_outbox(id DESC);`
+CREATE INDEX IF NOT EXISTS idx_outbox_recent ON email_outbox(id DESC);
+
+-- Jenis email, dipakai untuk membatalkan yang sudah tergantikan.
+--
+-- Kosong berarti "berdiri sendiri": pemberitahuan hasil verifikasi, ringkasan
+-- harian, pengingat masa berlaku. Email semacam itu tidak pernah menggantikan
+-- yang lain — dua pemberitahuan berbeda tetap dua hal yang perlu dibaca.
+--
+-- Yang diberi jenis hanya email yang isinya SEKALI PAKAI dan langsung mati
+-- begitu ada penggantinya: kode aktivasi dan tautan reset password.
+ALTER TABLE email_outbox ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT '';
+
+-- Dicari saat membatalkan yang tergantikan; sempit ke baris yang masih relevan.
+CREATE INDEX IF NOT EXISTS idx_outbox_supersede
+	ON email_outbox(recipient, kind) WHERE status = 'pending';`
 
 // backfill memperbaiki data lama. Gagal di sini tidak fatal — hanya dicatat,
 // karena kolom sumbernya mungkin memang sudah tidak ada.

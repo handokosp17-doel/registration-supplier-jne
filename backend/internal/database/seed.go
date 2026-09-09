@@ -18,7 +18,7 @@ var pphSeedJSON []byte
 //go:embed provision_seed.json
 var provisionSeedJSON []byte
 
-// SeedSpecialProvisions mengisi daftar ketentuan khusus.
+// SeedSpecialProvisions mengisi daftar Sertifikat Khusus.
 //
 // Label dan tarifnya bisa berubah kalau aturan pajaknya berubah, jadi baris
 // yang sudah ada diperbarui — bukan dilewati seperti pph_reference. Kuncinya
@@ -31,7 +31,7 @@ func SeedSpecialProvisions() {
 
 	tx, err := DB.Begin()
 	if err != nil {
-		log.Fatalf("seed: gagal memulai transaksi ketentuan khusus: %v", err)
+		log.Fatalf("seed: gagal memulai transaksi Sertifikat Khusus: %v", err)
 	}
 	defer tx.Rollback()
 
@@ -47,18 +47,18 @@ func SeedSpecialProvisions() {
 			applies_to = EXCLUDED.applies_to,
 			sort_order = EXCLUDED.sort_order`)
 	if err != nil {
-		log.Fatalf("seed: gagal menyiapkan statement ketentuan khusus: %v", err)
+		log.Fatalf("seed: gagal menyiapkan statement Sertifikat Khusus: %v", err)
 	}
 	defer stmt.Close()
 
 	for _, p := range list {
 		if _, err := stmt.Exec(p.Code, p.Label, p.Rate, p.PphCategory,
 			p.RequiredDoc, p.RequiresValidity, p.AppliesTo, p.SortOrder); err != nil {
-			log.Fatalf("seed: gagal menyisipkan ketentuan khusus: %v", err)
+			log.Fatalf("seed: gagal menyisipkan Sertifikat Khusus: %v", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		log.Fatalf("seed: gagal commit ketentuan khusus: %v", err)
+		log.Fatalf("seed: gagal commit Sertifikat Khusus: %v", err)
 	}
 	log.Printf("database: seed special_provisions — %d baris", len(list))
 }

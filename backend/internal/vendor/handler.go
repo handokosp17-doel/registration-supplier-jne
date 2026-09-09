@@ -21,7 +21,7 @@ import (
 	"backend/internal/workflow"
 )
 
-// GET /api/reference/special-provisions — ketentuan khusus yang bisa dipilih.
+// GET /api/reference/special-provisions — Sertifikat Khusus yang bisa dipilih.
 func GetSpecialProvisions(c *gin.Context) {
 	list, err := SpecialProvisions()
 	if err != nil {
@@ -61,31 +61,21 @@ func GetPphReference(c *gin.Context) {
 // ini, lalu memanggil /api/vendor/registrations/:id/submit — supaya reviewer
 // tidak pernah menerima registrasi yang dokumennya belum lengkap.
 //
-// Satu akun hanya boleh punya SATU registrasi; lihat ExistingRegistrationID.
+// Satu akun boleh punya lebih dari satu registrasi.
+//
+// Sempat dibatasi satu, dengan alasan bahwa satu akun mewakili satu badan usaha,
+// sehingga dua registrasi berarti dua data master untuk vendor yang sama.
+// Dicabut kembali karena kenyataannya tidak begitu: ada yang mendaftarkan
+// beberapa badan usaha dari satu akun, dan memaksa mereka membuat alamat email
+// baru untuk tiap badan usaha memindahkan kerumitannya, bukan menghapusnya.
+//
+// Yang menjaga agar tidak ada data master kembar sekarang adalah Procurement,
+// bukan aplikasi — seluruh registrasi masuk terlihat di dashboard internal.
 func Create(c *gin.Context) {
 	var in model.VendorInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
 		return
-	}
-
-	// Penjaga terakhir aturan "satu akun satu registrasi".
-	//
-	// Frontend sudah mengalihkan sebelum formulirnya terbuka, tetapi itu
-	// kenyamanan, bukan penjagaan: siapa pun yang memanggil endpoint ini
-	// langsung akan melewatinya. Pemeriksaan ini yang tidak bisa dilewati.
-	if uid := auth.VendorID(c); uid > 0 {
-		existing, err := ExistingRegistrationID(uid)
-		if err != nil {
-			httpx.Internal(c, "vendor.Create/existing", err)
-			return
-		}
-		if existing > 0 {
-			httpx.ConflictWith(c,
-				"Akun ini sudah punya registrasi. Satu akun hanya bisa mengajukan satu registrasi supplier.",
-				gin.H{"registration_id": existing})
-			return
-		}
 	}
 	// Objek pajak wajib untuk supplier Indonesia, tetapi tidak untuk vendor
 	// luar negeri: tabel referensi PPh hanya memuat objek pajak dalam negeri,

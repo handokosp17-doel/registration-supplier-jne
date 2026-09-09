@@ -118,7 +118,12 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 	}
 	// Field ini dihitung sudah ditinjau supplier. Penandanya bertahan sampai
 	// registrasi dikirim, jadi menyimpan berkali-kali tidak mengunci apa pun.
-	if err := MarkTouched(tx, vendorID, reviewKey); err != nil {
+	//
+	// Yang dikirim key PERBAIKAN (bank.4.bank_account_number), bukan key
+	// review-nya. Baris terbuka bisa tercatat dalam bentuk kolom maupun baris,
+	// dan MarkTouched menandai keduanya — mengirim key review saja akan meleset
+	// setiap kali yang terbuka hanya satu kolom.
+	if err := MarkTouched(tx, vendorID, key); err != nil {
 		return errors.New("Gagal mencatat peninjauan data ini")
 	}
 	return nil

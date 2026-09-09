@@ -18,6 +18,9 @@ import { staffFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import { Decision, ReviewResponse } from "./reviewTypes";
+// Daftar kolom dipakai bersama sisi supplier. Menyalinnya ke sini akan
+// membuat keduanya bisa berbeda diam-diam — persis cara bug lama lahir.
+import { columnsOf } from "@/lib/fieldColumns";
 
 /** Satu bagian pada halaman: sekelompok field dengan judul dan jangkar navigasi. */
 interface Section {
@@ -44,7 +47,9 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
     const mine = new Set(data.my_field_keys);
     const saved: Record<string, Decision> = {};
     data.reviews.forEach((r) => {
-      if (mine.has(r.field_key)) saved[r.field_key] = { status: r.status, note: r.note };
+      if (mine.has(r.field_key)) {
+        saved[r.field_key] = { status: r.status, note: r.note, columns: r.columns ?? [] };
+      }
     });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDecisions(saved);
@@ -72,6 +77,24 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
   const decidedCount = Object.keys(decisions).length;
   const rejectedCount = Object.values(decisions).filter((d) => d.status === "rejected").length;
   const missingNote = Object.values(decisions).some((d) => d.status === "rejected" && !d.note.trim());
+
+  /**
+   * Baris majemuk yang ditolak tanpa menyebut kolomnya.
+   *
+   * Dulu daftar kosong berarti "seluruh baris", dan itu keliru sebagai NILAI
+   * BAWAAN: menolak nomor rekening lalu lupa mencentang membuka keenam kolom
+   * rekening untuk supplier — persis kebalikan dari yang dimaksud verifikator,
+   * tanpa satu pun tanda bahwa ada yang terlewat.
+   *
+   * Sekarang wajib disebut. Kalau memang seluruh baris yang salah, ada tombol
+   * "pilih semua" satu klik. Yang hilang cuma satu klik; yang didapat adalah
+   * tidak ada lagi penolakan yang diam-diam melebar.
+   */
+  const missingColumns = Object.entries(decisions).some(
+    ([key, d]) => d.status === "rejected" && columnsOf(key).length > 0 && (d.columns ?? []).length === 0
+  );
+
+  const blocked = missingNote || missingColumns;
   const warningCount = reviewableFields.filter((f) => f.warning_level === "danger").length;
 
   const editable = data.can_review;
@@ -92,11 +115,50 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
         delete next[key];
         return next;
       }
-      return { ...prev, [key]: { status, note: prev[key]?.note ?? "" } };
+      // columns ikut dibawa: berpindah dari Setuju ke Tolak tidak boleh
+      // menghapus kolom yang sudah dicentang sebelumnya.
+      return { ...prev, [key]: { status, note: prev[key]?.note ?? "", columns: prev[key]?.columns ?? [] } };
     });
 
+  // note dan columns ditulis lewat jalur berbeda tetapi menghuni objek yang
+  // sama, jadi masing-masing WAJIB menyalin sisanya. Versi pertama tidak,
+  // sehingga mengetik alasan penolakan diam-diam menghapus centang kolomnya.
   const setNote = (key: string, note: string) =>
-    setDecisions((prev) => ({ ...prev, [key]: { status: prev[key]?.status ?? "rejected", note } }));
+    setDecisions((prev) => ({
+      ...prev,
+      [key]: {
+        status: prev[key]?.status ?? "rejected",
+        note,
+        columns: prev[key]?.columns ?? [],
+      },
+    }));
+
+  /** Centang/hapus centang satu kolom pada baris yang ditolak. */
+  const toggleColumn = (key: string, col: string) =>
+    setDecisions((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      const cols = cur.columns ?? [];
+      const next = cols.includes(col) ? cols.filter((c) => c !== col) : [...cols, col];
+      return { ...prev, [key]: { ...cur, columns: next } };
+    });
+
+  /**
+   * Pilih atau kosongkan seluruh kolom sekaligus.
+   *
+   * Ada supaya "memang seluruh baris yang salah" tetap satu klik. Tanpa ini,
+   * mewajibkan pemilihan kolom akan menghukum kasus yang sah — dan aturan yang
+   * menghukum pemakaian yang benar adalah aturan yang dicari-carikan jalan
+   * pintasnya.
+   */
+  const toggleAllColumns = (key: string) =>
+    setDecisions((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      const all = columnsOf(key).map((c) => c.col);
+      const done = (cur.columns ?? []).length === all.length;
+      return { ...prev, [key]: { ...cur, columns: done ? [] : all } };
+    });
 
   const approveRemaining = () =>
     setDecisions((prev) => {
@@ -121,6 +183,7 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
             field_key,
             status: d.status,
             note: d.note,
+            columns: d.status === "rejected" ? (d.columns ?? []) : [],
           })),
         }),
       });
@@ -252,6 +315,8 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
                     otherDecision={othersDecisions[f.key]}
                     onToggle={(status) => toggle(f.key, status)}
                     onNote={(note) => setNote(f.key, note)}
+                    onToggleColumn={(col) => toggleColumn(f.key, col)}
+                    onToggleAllColumns={() => toggleAllColumns(f.key)}
                   />
                 ))}
               </ul>
@@ -263,6 +328,11 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
           <div className="sticky bottom-4 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
             {missingNote ? (
               <p className="mr-auto text-xs font-medium text-jne-red">Data yang ditolak wajib diberi alasan.</p>
+            ) : missingColumns ? (
+              <p className="mr-auto text-xs font-medium text-jne-red">
+                Sebutkan kolom mana yang salah pada data yang Anda tolak — hanya kolom itu yang akan
+                dibuka untuk supplier.
+              </p>
             ) : decidedCount < total ? (
               <p className="mr-auto text-xs text-zinc-500">
                 Sisa {total - decidedCount} data bagian Anda belum diputuskan.
@@ -273,14 +343,14 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
 
             <button
               onClick={() => send("save")}
-              disabled={busy || decidedCount === 0 || missingNote}
+              disabled={busy || decidedCount === 0 || blocked}
               className="rounded-lg border border-jne-navy/20 bg-jne-navy/5 px-4 py-2.5 text-sm font-semibold text-jne-navy transition-all hover:bg-jne-navy/10 disabled:opacity-50"
             >
               Simpan Sementara
             </button>
             <button
               onClick={() => send("submit")}
-              disabled={busy || decidedCount < total || missingNote}
+              disabled={busy || decidedCount < total || blocked}
               className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-jne-red-dark disabled:opacity-50"
             >
               {busy
@@ -520,6 +590,8 @@ function FieldRow({
   otherDecision,
   onToggle,
   onNote,
+  onToggleColumn,
+  onToggleAllColumns,
 }: {
   field: FieldRef;
   token: string;
@@ -531,6 +603,8 @@ function FieldRow({
   otherDecision?: FieldReview;
   onToggle: (status: ReviewStatus) => void;
   onNote: (note: string) => void;
+  onToggleColumn: (col: string) => void;
+  onToggleAllColumns: () => void;
 }) {
   // Untuk field bagian role lain, tampilkan keputusan mereka apa adanya.
   const shown = mine
@@ -543,15 +617,20 @@ function FieldRow({
   const canEdit = mine && editable;
 
   return (
+    // Baris yang ditolak diberi palang merah di tepi kiri, sekelas dengan
+    // palang "perlu dicek ulang". Sebelumnya ia hanya berlatar merah sangat
+    // samar, dan pada daftar puluhan baris keputusan menolak jadi sulit
+    // ditemukan kembali — verifikator harus membaca kotak centang mana yang
+    // tercentang, satu per satu.
     <li
-      className={`px-5 py-3.5 ${
+      className={`py-3.5 ${
         rejected
-          ? "bg-red-50/50"
+          ? "border-l-4 border-jne-red bg-red-50/60 pl-4 pr-5"
           : approved
-            ? "bg-emerald-50/40"
+            ? "border-l-4 border-emerald-400 bg-emerald-50/40 pl-4 pr-5"
             : recheck
-              ? "border-l-4 border-amber-400 bg-amber-50/50 pl-4"
-              : ""
+              ? "border-l-4 border-amber-400 bg-amber-50/50 pl-4 pr-5"
+              : "px-5"
       }`}
     >
       <div className="flex flex-wrap items-start gap-3">
@@ -595,6 +674,21 @@ function FieldRow({
                 checked={rejected}
                 onChange={() => onToggle("rejected")}
               />
+              {/* Lencana keputusan, dengan bobot yang sama untuk setuju dan
+                  tolak. Tanpa ini, satu-satunya perbedaan antara keduanya
+                  adalah kotak centang mana yang tercentang — dan dua kotak
+                  bersebelahan yang sama bentuknya tidak terbaca sekilas.
+                  Baris yang belum diputuskan tidak menampilkan apa pun; yang
+                  perlu terlihat adalah keputusan, bukan ketiadaannya. */}
+              {(approved || rejected) && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    rejected ? "bg-red-100 text-jne-red" : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {rejected ? "Ditolak" : "Disetujui"}
+                </span>
+              )}
             </>
           ) : (
             <div className="text-right">
@@ -619,6 +713,43 @@ function FieldRow({
           )}
         </div>
       </div>
+
+      {/* Kolom mana yang salah.
+          Hanya untuk baris majemuk — rekening dan kontak punya lima sampai
+          enam kolom, dan menolak salah satunya dulu berarti supplier disuruh
+          meninjau ulang kelimanya. Tidak mencentang apa pun tetap sah dan
+          artinya seluruh baris, persis seperti sebelum ini ada. */}
+      {rejected && canEdit && columnsOf(field.key).length > 0 && (
+        <div className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2">
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[11px] font-semibold text-jne-red">
+              Yang salah bagian mana? <span className="font-normal">Wajib dipilih.</span>
+            </p>
+            <button
+              type="button"
+              onClick={onToggleAllColumns}
+              className="text-[11px] font-semibold text-jne-navy underline-offset-2 hover:underline"
+            >
+              {(decision?.columns ?? []).length === columnsOf(field.key).length
+                ? "Kosongkan semua"
+                : "Pilih semua"}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {columnsOf(field.key).map(({ col, label }) => (
+              <label key={col} className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-700">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-red-600"
+                  checked={(decision?.columns ?? []).includes(col)}
+                  onChange={() => onToggleColumn(col)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {rejected && canEdit && (
         <input

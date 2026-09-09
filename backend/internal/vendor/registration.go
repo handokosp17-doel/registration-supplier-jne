@@ -340,15 +340,45 @@ func SubmitMine(c *gin.Context) {
 //
 // Nomor rekening dan NPWP adalah dua data yang paling merugikan bila salah:
 // pembayaran bisa masuk ke rekening orang lain, dan potongan pajak bisa
-// dihitung atas nama yang keliru. Keduanya wajib disertai dokumen yang diunggah
-// SETELAH field-nya dibuka — dokumen lama tidak membuktikan apa-apa tentang
-// nilai yang baru.
+// dihitung atas nama yang keliru.
+//
+// TETAPI hanya berlaku pada perubahan yang DIAJUKAN SUPPLIER SENDIRI.
+//
+// Bedanya bukan soal seberapa sensitif datanya, melainkan siapa yang sudah
+// melihat buktinya:
+//
+//	requested — supplier mengubah data yang sudah disetujui. Belum ada satu
+//	            pun mata internal yang melihat rekening barunya. Dokumen itu
+//	            satu-satunya bukti, dan wajar diwajibkan.
+//
+//	rejected  — verifikator BARU SAJA memegang buku rekeningnya, lalu berkata
+//	            "nomor yang Anda ketik tidak cocok". Menyuruh supplier
+//	            mengunggah ulang berkas yang sama tidak menambah bukti apa
+//	            pun — ia hanya menuntut supplier membuktikan ulang hal yang
+//	            sudah dipakai verifikator sebagai dasar penolakannya.
+//
+// Aturan lama tidak membedakan keduanya, dan akibatnya buntu: nomor rekening
+// ditolak, buku rekeningnya justru DISETUJUI, dan supplier tidak bisa mengirim
+// ulang karena diminta mengunggah dokumen yang sudah dinyatakan benar.
+//
+// Sisi rawannya diakui: supplier bisa mengganti nomornya ke rekening yang
+// sama sekali lain, bukan sekadar membetulkan salah ketik. Yang menangkap itu
+// tetap verifikator pada putaran berikutnya — ia melihat nilai barunya
+// berdampingan dengan buku rekening yang ada, dan boleh menolak lagi sambil
+// meminta dokumennya. Menahan di sini tidak menambah keamanan, hanya
+// memindahkan kebuntuan ke pihak yang tidak bisa menyelesaikannya.
 //
 // Error sudah ditulis ke response; pemanggil cukup return.
 func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[string]string) error {
 	keys := make([]string, 0, len(unlocked))
-	for k := range unlocked {
+	for k, reason := range unlocked {
+		if reason == UnlockRejected {
+			continue
+		}
 		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 
 	for _, block := range workflow.RequiredDocsFor(keys) {

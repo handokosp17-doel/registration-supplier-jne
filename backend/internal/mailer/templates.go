@@ -40,7 +40,7 @@ Kalau Anda merasa tidak pernah mendaftar, abaikan saja email ini — jangan
 berikan kode ini kepada siapa pun.%s`,
 		greeting(name), code, hours, portalURL(), signature)
 
-	SendAsync(to, fmt.Sprintf("[JNE] Kode aktivasi: %s", code), body)
+	SendAsyncKind(to, KindVerify, fmt.Sprintf("[JNE] Kode aktivasi: %s", code), body)
 }
 
 // ResetPasswordEmail dikirim saat supplier meminta reset password.
@@ -61,7 +61,7 @@ Tautan ini berlaku %d jam dan hanya bisa dipakai sekali.
 Kalau Anda tidak meminta ini, abaikan email ini — password lama Anda tetap berlaku.%s`,
 		greeting(name), link, hours, signature)
 
-	SendAsync(to, "[JNE] Atur Ulang Password Portal Supplier", body)
+	SendAsyncKind(to, KindReset, "[JNE] Atur Ulang Password Portal Supplier", body)
 }
 
 // ================= Status registrasi =================

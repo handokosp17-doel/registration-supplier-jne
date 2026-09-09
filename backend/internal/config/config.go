@@ -89,6 +89,20 @@ type Validity struct {
 	Minute  int
 }
 
+// Brevo mengirim email lewat HTTPS, bukan SMTP.
+//
+// Diperlukan karena sebagian platform — Railway pada paket Free, Trial, dan
+// Hobby di antaranya — memblokir port SMTP keluar. Blokirnya di lapisan
+// jaringan, jadi tidak ada konfigurasi aplikasi yang bisa mengatasinya:
+// sambungan ke smtp.gmail.com:587 hanya berakhir sebagai timeout.
+type Brevo struct {
+	APIKey string
+	// SenderEmail harus alamat yang sudah diverifikasi di Brevo. Brevo menolak
+	// pengirim yang tidak dikenal dengan HTTP 401 — kode yang sama dengan API
+	// key salah, jadi pesan penolakannya perlu dibaca utuh (lihat brevo.go).
+	SenderEmail string
+}
+
 type Review struct {
 	Stages []string // urutan role yang harus menyetujui (maks. 3)
 }
@@ -127,6 +141,7 @@ type Config struct {
 	Google        Google
 	VendorAccount VendorAccount
 	SMTP          SMTP
+	Brevo         Brevo
 	Clamav        Clamav
 }
 
@@ -216,6 +231,14 @@ func Load() Config {
 			From:     envOr("SMTP_FROM", envOr("SMTP_USERNAME", "no-reply@jne.co.id")),
 			FromName: envOr("SMTP_FROM_NAME", "JNE Vendor Registration"),
 		},
+		Brevo: Brevo{
+			APIKey: envOr("BREVO_API_KEY", ""),
+			// Ikut SMTP_FROM bila tidak diisi sendiri. Keduanya menjawab
+			// pertanyaan yang sama — "email ini dari siapa" — dan memaksa dua
+			// variabel untuk satu jawaban hanya menciptakan peluang keduanya
+			// berbeda tanpa ada yang menyadarinya.
+			SenderEmail: envOr("BREVO_SENDER", envOr("SMTP_FROM", envOr("SMTP_USERNAME", ""))),
+		},
 	}
 
 	// Redirect URL Google boleh dikosongkan: turunkan dari FRONTEND_URL.
@@ -243,14 +266,38 @@ func (c Config) GoogleEnabled() bool {
 
 func (c Config) SMTPEnabled() bool { return c.SMTP.Host != "" }
 
+// BrevoEnabled menjawab apakah email dikirim lewat HTTPS API, bukan SMTP.
+//
+// Menuntut KEDUANYA terisi. API key tanpa alamat pengirim akan ditolak Brevo
+// pada setiap email, dan menjatuhkannya ke SMTP di keadaan itu lebih baik
+// daripada memilih jalur yang sudah pasti gagal.
+func (c Config) BrevoEnabled() bool {
+	return c.Brevo.APIKey != "" && c.Brevo.SenderEmail != ""
+}
+
+// EmailEnabled menjawab apakah ada jalur kirim sama sekali.
+func (c Config) EmailEnabled() bool { return c.BrevoEnabled() || c.SMTPEnabled() }
+
 // warn menyalakan lampu kuning untuk konfigurasi yang berisiko di produksi.
 func (c Config) warn() {
 	log.Printf("config: APP_ENV=%s, review stages=%v", c.Server.Env, c.Review.Stages)
 	if !c.GoogleEnabled() {
 		log.Println("config: GOOGLE_CLIENT_ID/SECRET kosong — tombol 'Masuk dengan Google' dinonaktifkan")
 	}
-	if !c.SMTPEnabled() {
-		log.Println("config: SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
+	switch {
+	case c.BrevoEnabled():
+		log.Printf("config: email dikirim lewat HTTPS API Brevo, pengirim %s", c.Brevo.SenderEmail)
+	case c.SMTPEnabled():
+		log.Printf("config: email dikirim lewat SMTP %s:%s", c.SMTP.Host, c.SMTP.Port)
+	default:
+		log.Println("config: BREVO_API_KEY dan SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
+	}
+	// API key terisi tetapi pengirimnya tidak: diam-diam jatuh ke SMTP, dan
+	// pada Railway itu berarti tidak ada email yang pernah sampai. Pantas
+	// disebut, karena dari luar keadaan ini terlihat seperti Brevo yang rusak.
+	if c.Brevo.APIKey != "" && c.Brevo.SenderEmail == "" {
+		log.Println("config: PERINGATAN — BREVO_API_KEY terisi tetapi alamat pengirim kosong, " +
+			"isi BREVO_SENDER (atau SMTP_FROM) dengan alamat yang sudah diverifikasi di Brevo")
 	}
 	if !c.IsProduction() {
 		return
@@ -264,8 +311,12 @@ func (c Config) warn() {
 	if c.Accounts.AdminPassword == "Jn3@2026!" {
 		log.Println("config: PERINGATAN — ADMIN_PASSWORD masih memakai nilai default")
 	}
-	if !c.SMTPEnabled() {
-		log.Println("config: PERINGATAN — SMTP belum dikonfigurasi, vendor tidak akan menerima email verifikasi")
+	// EmailEnabled, bukan SMTPEnabled: sejak ada jalur HTTPS, "SMTP kosong"
+	// tidak lagi berarti "email tidak jalan". Memakai yang lama akan mencetak
+	// peringatan palsu pada setiap deployment Railway yang justru sudah benar —
+	// dan peringatan yang selalu salah adalah peringatan yang berhenti dibaca.
+	if !c.EmailEnabled() {
+		log.Println("config: PERINGATAN — belum ada jalur kirim email, vendor tidak akan menerima kode verifikasi")
 	}
 }
 

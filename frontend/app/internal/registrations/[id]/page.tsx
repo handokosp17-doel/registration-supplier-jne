@@ -18,6 +18,7 @@ import ReviewPanel from "./ReviewPanel";
 import ValidityCard from "./ValidityCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
+import { taxObjectGroup } from "@/lib/taxObjects";
 
 export default function VendorDetailPage() {
   const router = useRouter();
@@ -67,6 +68,13 @@ export default function VendorDetailPage() {
   // Lencana memakai status TAMPILAN; sisa halaman ini menilai alur verifikasi
   // dan tetap memakai status tersimpan.
   const shownStatus = displayStatusOf(v);
+
+  // Jenis transaksi, dirangkum dari objek pajak yang dipilih supplier —
+  // Barang, Jasa, atau Penghasilan Lain. Sumbernya sama dengan kolom di
+  // dashboard, jadi keduanya tidak bisa berbeda.
+  const jenisTransaksi = Array.from(
+    new Set((v.mappings ?? []).map((m) => taxObjectGroup(m.object_category)))
+  );
 
   return (
     <div className="min-h-screen bg-jne-bg pb-20">
@@ -124,7 +132,13 @@ export default function VendorDetailPage() {
               </div>
               <h2 className="mt-1.5 text-lg font-bold text-jne-navy">{v.vendor_name}</h2>
               <p className="text-xs text-zinc-400">
-                {[v.record_type, v.vendor_tax_category, v.pkp_status].filter(Boolean).join(" · ") || "-"}
+                {/* Ringkasan eksekutif: Corporate · Badan · Jasa.
+                    Tiga hal yang menentukan perlakuan pajaknya — bentuk
+                    usahanya, subjek pajaknya, dan jenis transaksinya. Status
+                    PKP dulu menempati posisi ketiga; ia penting, tetapi sudah
+                    tampil sebagai fieldnya sendiri di panel verifikasi, dan
+                    tidak menjawab "vendor ini untuk pengadaan apa". */}
+                {[v.record_type, v.vendor_tax_category, ...jenisTransaksi].filter(Boolean).join(" · ") || "-"}
               </p>
             </div>
 
@@ -136,7 +150,7 @@ export default function VendorDetailPage() {
             </dl>
           </div>
 
-          <SystemFields data={data} />
+          {/* <SystemFields data={data} /> */}
         </div>
 
         {/* Masa berlaku hanya berarti untuk data yang sudah dinyatakan benar,
@@ -146,6 +160,7 @@ export default function VendorDetailPage() {
         {status === "approved" && (
           <ValidityCard
             vendorId={v.id}
+            vendorName={v.vendor_name}
             validUntil={v.valid_until}
             setBy={v.validity_set_by}
             setAt={v.validity_set_at}
@@ -186,28 +201,28 @@ export default function VendorDetailPage() {
  * ikut ke panel verifikasi. Tetap ditampilkan di sini karena reviewer sering
  * perlu melihatnya sebagai konteks.
  */
-function SystemFields({ data }: { data: ReviewResponse }) {
-  const automatic = data.fields.filter((f) => f.system);
-  if (automatic.length === 0) return null;
+// function SystemFields({ data }: { data: ReviewResponse }) {
+//   const automatic = data.fields.filter((f) => f.system);
+//   if (automatic.length === 0) return null;
 
-  return (
-    <div className="w-full border-t border-jne-border/60 pt-3">
-      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-        Dihitung otomatis oleh sistem
-      </p>
-      <div className="flex flex-wrap gap-x-6 gap-y-2">
-        {automatic.map((f) => (
-          <div key={f.key} className="min-w-0">
-            <p className="text-xs text-zinc-500">
-              {f.label}: <span className="font-semibold text-jne-navy">{f.value}</span>
-            </p>
-            {f.system_note && <p className="text-[11px] text-zinc-400">{f.system_note}</p>}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+//   return (
+//     <div className="w-full border-t border-jne-border/60 pt-3">
+//       <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+//         Dihitung otomatis oleh sistem
+//       </p>
+//       <div className="flex flex-wrap gap-x-6 gap-y-2">
+//         {automatic.map((f) => (
+//           <div key={f.key} className="min-w-0">
+//             <p className="text-xs text-zinc-500">
+//               {f.label}: <span className="font-semibold text-jne-navy">{f.value}</span>
+//             </p>
+//             {f.system_note && <p className="text-[11px] text-zinc-400">{f.system_note}</p>}
+//           </div>
+//         ))}
+//       </div>
+//     </div>
+//   );
+// }
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (

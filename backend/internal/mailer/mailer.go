@@ -1,11 +1,22 @@
 package mailer
 
-// Pengiriman email. Kalau SMTP_HOST kosong, email tidak dikirim tetapi isinya
-// dicetak ke log — supaya seluruh alur (verifikasi akun, hasil review, reset
-// password) tetap bisa dites tanpa server SMTP.
+// Pengiriman email, tiga jalur yang dipilih menurut konfigurasi:
 //
-// Berkas ini hanya tahu cara berbicara dengan SMTP. Kapan sebuah email dikirim,
-// berapa kali dicoba, dan apa yang terjadi kalau gagal — semuanya di outbox.go.
+//	BREVO_API_KEY diisi → HTTPS API Brevo (lihat brevo.go)
+//	SMTP_HOST diisi     → SMTP biasa
+//	keduanya kosong     → tidak dikirim, isinya dicetak ke log
+//
+// Jalur ketiga bukan kegagalan diam-diam melainkan pilihan: seluruh alur —
+// verifikasi akun, hasil review, reset password — tetap bisa dites tanpa server
+// email, karena kode aktivasinya bisa dibaca dari log.
+//
+// Brevo didahulukan karena ia jawaban atas kendala yang tidak bisa dikonfigurasi
+// keluar: Railway memblokir port SMTP keluar pada paket Free, Trial, dan Hobby.
+// Bila keduanya diisi, yang berjalan Brevo — deployment yang memang butuh HTTPS
+// tidak boleh diam-diam jatuh kembali ke jalur yang pasti gagal.
+//
+// Kapan sebuah email dikirim, berapa kali dicoba, dan apa yang terjadi kalau
+// gagal — semuanya tetap di outbox.go, dan ia tidak tahu jalur mana yang dipakai.
 
 import (
 	"fmt"
@@ -25,9 +36,13 @@ import (
 func deliver(to, subject, body string) error {
 	cfg := config.Get()
 
+	if cfg.BrevoEnabled() {
+		return deliverBrevo(to, subject, body)
+	}
+
 	if !cfg.SMTPEnabled() {
 		log.Printf("\n"+
-			"┌─ EMAIL (SMTP nonaktif — hanya dicetak) ─────────────\n"+
+			"┌─ EMAIL (tidak dikirim — hanya dicetak) ─────────────\n"+
 			"│ Kepada : %s\n"+
 			"│ Subjek : %s\n"+
 			"├─────────────────────────────────────────────────────\n"+
@@ -62,10 +77,16 @@ func deliver(to, subject, body string) error {
 // lalu menyerah, sekarang dicoba sampai berhasil atau sampai jelas tidak akan
 // pernah berhasil.
 func SendAsync(to, subject, body string) {
+	SendAsyncKind(to, "", subject, body)
+}
+
+// SendAsyncKind sama, untuk email yang menggantikan email sejenis sebelumnya.
+// Lihat EnqueueKind untuk alasannya.
+func SendAsyncKind(to, kind, subject, body string) {
 	if strings.TrimSpace(to) == "" {
 		return
 	}
-	Enqueue(to, subject, body)
+	EnqueueKind(to, kind, subject, body)
 }
 
 // signature adalah penutup seragam untuk semua email otomatis.

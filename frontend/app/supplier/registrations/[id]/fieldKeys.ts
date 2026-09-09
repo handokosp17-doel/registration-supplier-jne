@@ -8,35 +8,20 @@
 // yang bisa diubah — itulah kenapa keduanya tidak selalu satu lawan satu.
 
 import { BANKS } from "@/lib/banks";
-import { blockOwns, Contact, FieldBlock, Vendor } from "@/lib/types";
+import { blockOwns, FieldBlock, Vendor } from "@/lib/types";
 
-// `name` tidak ada di sini: ia turunan dari nama depan & belakang, dan server
-// menolak perubahan langsung atasnya. `email` juga tidak: satu supplier punya
-// satu email, dan tempatnya di level vendor — bukan di tiap kontak.
-export const CONTACT_COLUMNS: { col: keyof Contact; label: string }[] = [
-  { col: "first_name", label: "Nama Depan Kontak" },
-  { col: "last_name", label: "Nama Belakang Kontak" },
-  { col: "contact_type", label: "Tipe Kontak" },
-  { col: "phone", label: "No. HP 1" },
-  { col: "phone2", label: "No. HP 2" },
-];
+// Kolom & bentuk key pindah ke lib/fieldColumns.ts supaya bisa diimpor
+// pemeriksa aturan yang berjalan di Node polos — lihat catatan di sana.
+// Di-ekspor ulang agar pemanggil lama tidak perlu diubah.
+export {
+  BANK_COLUMNS,
+  CONTACT_COLUMNS,
+  columnsOf,
+  fixKeysOf,
+  isColumnKey,
+  rowKeyOf,
+} from "@/lib/fieldColumns";
 
-// `bank_name` tidak ada di sini: ia turunan dari singkatan bank & nomor
-// rekening, dan server menyusunnya ulang sendiri. `bank_code3` juga tidak —
-// ia tidak diketik, melainkan ikut terkirim saat Bank Grup diganti.
-export const BANK_COLUMNS: { col: string; label: string }[] = [
-  { col: "bank_country", label: "Negara Bank" },
-  { col: "bank_group", label: "Bank Grup" },
-  { col: "bank_currency", label: "Mata Uang" },
-  { col: "bank_account_name", label: "Nama Pemilik Rekening" },
-  { col: "bank_account_number", label: "Nomor Rekening" },
-];
-
-// ===== Data baru (kontak / rekening) =====
-//
-// Key data yang belum ada memakai penanda "baru": contact.baru1.first_name.
-// Bentuknya sengaja sama dengan key perbaikan biasa supaya pengelompokan
-// alasan, daftar usulan, dan riwayat bekerja tanpa perlu tahu bedanya.
 export const NEW_ROW_MARKER = "baru";
 
 export type NewRowKind = "contact" | "bank";
@@ -97,26 +82,6 @@ export function reviewKeyOfFix(fixKey: string): string {
  * empat sisanya tidak bisa diisi sama sekali. Daftarnya disatukan di sini
  * supaya penambahan jenis berikutnya tidak mengulang kekeliruan yang sama.
  */
-export function columnsOf(reviewKey: string): { col: string; label: string }[] {
-  if (reviewKey.startsWith("contact.")) {
-    return CONTACT_COLUMNS.map((c) => ({ col: String(c.col), label: c.label }));
-  }
-  if (reviewKey.startsWith("bank.")) return BANK_COLUMNS;
-  return [];
-}
-
-/** Seluruh kolom yang bisa diubah dari satu key review. */
-export function fixKeysOf(reviewKey: string): string[] {
-  if (reviewKey.startsWith("vendor.")) {
-    // vendor_tax_category dihitung sistem dari objek pajak, tidak diketik manual.
-    return reviewKey === "vendor.vendor_tax_category" ? [] : [reviewKey];
-  }
-  const cols = columnsOf(reviewKey);
-  if (cols.length > 0) return cols.map((c) => `${reviewKey}.${c.col}`);
-  if (reviewKey.startsWith("mapping.")) return [`${reviewKey}.kode_boq`];
-  return []; // document.* diganti lewat unggah berkas
-}
-
 /**
  * Melengkapi perubahan Bank Grup dengan singkatan banknya.
  *
