@@ -1529,5 +1529,289 @@ for (const [apa, pola] of Object.entries({
 // kosong, bukan berhenti menyimpan. Itu yang membedakannya dari retireDraft.
 cek("autosave tetap hidup setelah dikosongkan", /stoppedRef\.current = false;/.test(badanBuang), true);
 
+// ─── Superadmin: kelola user internal & data pajak ─────────────────────────
+console.log("\nSuperadmin:");
+const migSA = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+const adminUsers = fs.readFileSync("../backend/internal/admin/users.go", "utf8");
+const adminTax = fs.readFileSync("../backend/internal/admin/taxref.go", "utf8");
+const adminGuard = fs.readFileSync("../backend/internal/admin/guard.go", "utf8");
+const rtrSA = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+const staffHSA = fs.readFileSync("../backend/internal/auth/staff_handler.go", "utf8");
+const seedSA = fs.readFileSync("../backend/internal/database/seed.go", "utf8");
+const vStoreSA = fs.readFileSync("../backend/internal/vendor/store.go", "utf8");
+const vHandlerSA = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+
+// Nonaktif, bukan hapus — di ketiga tabel.
+for (const t of ["admin_users", "pph_reference", "special_provisions"]) {
+  cek(`${t} punya kolom active`,
+      new RegExp(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS active BOOLEAN`).test(migSA), true);
+}
+// Hapus ada, tetapi bersyarat di kedua sisi.
+cek("rute hapus tersedia", (rtrSA.match(/a\.DELETE\(/g) ?? []).length, 3);
+cek("baris pajak yang masih dipakai tidak bisa dihapus",
+    /SELECT count\(\*\) FROM vendor_tax_mappings WHERE pph_reference_id = \$1/.test(adminTax), true);
+cek("sertifikat yang masih dipakai juga dihitung dulu",
+    /SELECT count\(\*\) FROM vendor_tax_mappings WHERE special_provision_id = \$1/.test(adminTax), true);
+cek("penolakannya menawarkan jalan yang benar", /Nonaktifkan saja — ia hilang dari pilihan supplier baru/.test(adminTax), true);
+// SQL-nya ditulis utuh, bukan dirakit dari nama kolom: perakitan membuat
+// scripts/check.py buta tepat di tempat yang paling perlu dilihatnya.
+cek("nama kolom tidak dirakit ke dalam SQL", /WHERE `\+column\+`/.test(adminTax), false);
+cek("tidak bisa menghapus akun sendiri", /Anda tidak bisa menghapus akun Anda sendiri\./.test(adminUsers), true);
+
+// Akun nonaktif tidak bisa login, dan penolakannya tidak membocorkan bahwa
+// usernamenya ada.
+cek("login membaca kolom active",
+    /SELECT password_hash, role, active FROM admin_users/.test(
+      fs.readFileSync("../backend/internal/auth/store.go", "utf8")), true);
+cek("akun nonaktif ditolak", /if !staff\.Active \{/.test(staffHSA), true);
+cek("pesannya sama dengan password salah",
+    (staffHSA.match(/httpx\.Unauthorized\(c, "Username atau password salah"\)/g) ?? []).length, 3);
+
+// Penjaganya middleware untuk seluruh grup, bukan diulang tiap handler.
+cek("grup admin dijaga middleware", /g\.Group\("\/admin", admin\.Only\(\)\)/.test(rtrSA), true);
+cek("penjaganya memeriksa role admin", /auth\.Role\(c\) != workflow\.RoleAdmin/.test(adminGuard), true);
+
+// Superadmin tidak boleh mengunci dirinya sendiri di luar pintu.
+cek("tidak bisa menonaktifkan diri sendiri",
+    /Anda tidak bisa menonaktifkan akun Anda sendiri\./.test(adminUsers), true);
+cek("tidak bisa memindahkan role diri sendiri",
+    /Anda tidak bisa memindahkan akun Anda sendiri ke role lain\./.test(adminUsers), true);
+// Dan tidak boleh melucuti admin aktif yang terakhir — termasuk admin LAIN.
+cek("admin aktif terakhir dijaga",
+    /SELECT count\(\*\) FROM admin_users WHERE role = \$1 AND active AND id <> \$2/.test(adminUsers), true);
+cek("password tidak pernah dikirim balik", /password_hash/.test(adminUsers.replace(/INSERT INTO admin_users[\s\S]*?RETURNING id/, "")), false);
+
+// Baris pajak yang nonaktif hilang dari supplier, tetap terlihat oleh admin.
+cek("supplier hanya menerima objek pajak aktif", /PphReferences\(true\)/.test(vHandlerSA), true);
+cek("supplier hanya menerima sertifikat aktif", /SpecialProvisions\(true\)/.test(vHandlerSA), true);
+cek("layar admin melihat yang nonaktif juga", /PphReferences\(false\)/.test(adminTax), true);
+cek("penyaringnya satu parameter, bukan dua query",
+    (vStoreSA.match(/WHERE \(\$1 = FALSE OR active\)/g) ?? []).length, 2);
+
+// Suntingan superadmin tidak boleh ditimpa seeder pada restart berikutnya.
+cek("seeder melewati baris yang sudah disunting",
+    /WHERE special_provisions\.edited = FALSE/.test(seedSA), true);
+cek("menyunting menandai barisnya", /edited = TRUE\n\t\tWHERE id = \$10/.test(adminTax), true);
+cek("baris buatan admin lahir sudah bertanda", /VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,TRUE\)/.test(adminTax), true);
+
+// Tarif boleh kosong — "tidak bertarif" berbeda dari "nol persen".
+const admTax = fs.readFileSync("app/internal/admin/TaxPanel.tsx", "utf8");
+cek("kotak tarif kosong berarti null",
+    /onChange\(e\.target\.value === "" \? null : Number\(e\.target\.value\)\)/.test(admTax), true);
+cek("tarif di luar 0–100 ditolak backend",
+    /Tarif harus antara 0 dan 100 persen\./.test(adminTax), true);
+
+// Tautannya hanya muncul untuk admin; backend tetap penjaga sesungguhnya.
+cek("tautan Pengaturan hanya untuk admin", /\{myRole === "admin" && \(/.test(dsh2), true);
+
+// ─── Data Pajak: dikelompokkan, diberi ruang, dokumen dipilih ──────────────
+//
+// Bentuk pertamanya satu tabel datar ~90 baris dengan tujuh kotak isian kecil
+// berdampingan: "Pekerjaan Kontru…" tidak bisa dibaca sampai habis, dan tidak
+// ada cara melihat isi satu Subjek Pajak selain menggulir sambil mengingat.
+cek("dikelompokkan per Subjek Pajak", /<SubjectGroup\n/.test(admTax), true);
+cek("lalu per Kategori Objek", /<CategoryGroup key=\{category\}/.test(admTax), true);
+cek("kelompoknya tertutup saat dibuka pertama kali",
+    (admTax.match(/const \[open, setOpen\] = useState\(false\);/g) ?? []).length, 2);
+// Barisnya berhenti jadi formulir: ia dibaca utuh, disunting di panel lebar.
+cek("baris jadi ringkasan, bukan deretan kotak", /<PphCard key=\{r\.id\}/.test(admTax), true);
+cek("penyuntingan digelar di panel tersendiri", /function PphEditor\(/.test(admTax), true);
+cek("panelnya memberi ruang penuh untuk nama panjang",
+    /<Field label="Jenis Objek Pajak" wide>/.test(admTax), true);
+
+// Dokumen wajib dipilih dari daftar yang sama persis dengan formulir supplier.
+const { ALL_DOC_TYPES, DOC_TYPES: DOK, parseDocs, joinDocs } = await import("../lib/documentTypes.ts");
+cek("formulir supplier memakai daftar bersama",
+    /import \{ BOQ_DOC_TYPES, DOC_TYPES \} from "@\/lib\/documentTypes";/.test(frm), true);
+cek("daftarnya tidak lagi disalin di formulir", /^const DOC_TYPES = \[/m.test(frm), false);
+cek("layar admin memakai daftar yang sama",
+    /import \{ ALL_DOC_TYPES, joinDocs, parseDocs \} from "@\/lib\/documentTypes";/.test(admTax), true);
+cek("dokumen dipilih, bukan diketik", /function DocPicker\(/.test(admTax), true);
+// Bentuk simpannya tidak berubah — pembacanya, termasuk export ke ERP, sudah
+// membaca kolom itu sebagai daftar dipisah koma.
+cek("bolak-balik teks berkoma tetap utuh",
+    joinDocs(parseDocs("NPWP, KTP ,  NIB ")), "NPWP, KTP, NIB");
+cek("spasi berlebih dan entri kosong dibuang", parseDocs("NPWP,, ,KTP").length, 2);
+cek("surat per objek pajak ikut bisa dipilih", ALL_DOC_TYPES.length, DOK.length + 2);
+// Nama yang terlanjur tersimpan tetapi tidak ada di daftar tetap ditampilkan —
+// menyembunyikannya membuat isian salah bertahan tanpa ada yang tahu.
+cek("nama asing ditampilkan supaya bisa dilepas", /const asing = picked\.filter/.test(admTax), true);
+
+// Sertifikat Khusus bisa dibuat, bukan hanya disunting.
+cek("ada tombol tambah Sertifikat Khusus", /\+ Tambah Sertifikat Khusus/.test(admTax), true);
+cek("endpointnya sudah ada di backend", /a\.POST\("\/provisions", admin\.CreateProvision\)/.test(rtrSA), true);
+cek("baris barunya dikirim ke endpoint itu", /send\("provisions", "POST", body\)/.test(admTax), true);
+// Satu formulir untuk membuat dan mengubah: dua salinan berarti dua tempat
+// yang harus diingat setiap kali kolomnya bertambah, dan yang kedua selalu
+// yang terlupakan.
+cek("membuat dan mengubah memakai formulir yang sama",
+    (admTax.match(/<ProvisionEditor\n/g) ?? []).length, 2);
+cek("formulirnya satu definisi", (admTax.match(/function ProvisionEditor\(/g) ?? []).length, 1);
+// Kolom yang ada di model tetapi tidak punya kendali akan selamanya lahir
+// dengan nilai bawaannya tanpa pembuatnya pernah ditanya.
+// sort_order tidak lagi punya kotak angka — ia digeser; lihat blok "Urutan &
+// hubungan bisnis" di bawah.
+cek("kolom perlu masa berlaku punya kendali",
+    /set\(\{ requires_validity: e\.target\.value === "1" \}\)/.test(admTax), true);
+cek("objek pajak juga bisa menyetel masa berlaku",
+    (admTax.match(/requires_validity: e\.target\.value === "1"/g) ?? []).length, 2);
+
+// ─── Urutan Sertifikat Khusus digeser, bukan diketik ───────────────────────
+console.log("\nUrutan & hubungan bisnis:");
+cek("kolom angka urutan dicabut", /set\(\{ sort_order: Number/.test(admTax), false);
+cek("barisnya punya pegangan seret", /draggable\n\s*onDragStart=\{onDragStart\}/.test(admTax), true);
+// Hanya pegangannya yang draggable: kartu yang ikut terseret saat teksnya
+// diblok membuat menyalin kodenya jadi mustahil.
+cek("hanya pegangannya yang bisa diseret", (admTax.match(/draggable\n/g) ?? []).length, 1);
+// Seluruh urutan dikirim sekali, bukan satu PUT per baris yang berubah.
+cek("urutan dikirim sebagai satu daftar",
+    /send\("provisions\/reorder", "POST", \{ ids: urut\.map\(\(p\) => p\.id\) \}\)/.test(admTax), true);
+cek("backend menulisnya dalam satu UPDATE",
+    /UPDATE special_provisions AS sp\n\s*SET sort_order = t\.pos, edited = TRUE/.test(adminTax), true);
+cek("posisinya diambil dari urutan array yang dikirim",
+    /unnest\(\$1::bigint\[\]\) WITH ORDINALITY/.test(adminTax), true);
+// Rutenya POST dan lebih dalam dari PUT /provisions/:id, jadi tidak ada segmen
+// statis yang bersaing dengan parameter di pohon rute gin.
+cek("rute urutan tidak bersaing dengan /provisions/:id",
+    /a\.POST\("\/provisions\/reorder", admin\.ReorderProvisions\)/.test(rtrSA), true);
+
+// ─── Hubungan bisnis vendor ────────────────────────────────────────────────
+//
+// Kolom business_relationship sudah lama ada dan sudah ikut ke export ERP,
+// tetapi tidak pernah ada yang mengisinya dari aplikasi.
+const rel = fs.readFileSync("../backend/internal/vendor/relationship.go", "utf8");
+cek("dua nilainya istilah ERP, bukan kode pendek",
+    /RelationshipProspective     = "Prospective"/.test(rel) &&
+      /RelationshipSpendAuthorized = "Spend Authorized"/.test(rel), true);
+cek("nilai lain ditolak", /Hubungan bisnis hanya boleh/.test(rel), true);
+cek("mengosongkan berarti mencabut penetapan", /if v == "" \{\n\t\treturn true/.test(rel), true);
+// Aturan aksesnya sama persis dengan masa berlaku — keduanya keputusan
+// pengadaan atas data yang sudah dinyatakan benar.
+cek("hanya Procurement yang boleh", /if !CanSetValidity\(role\) \{/.test(rel), true);
+cek("hanya untuk registrasi yang sudah disetujui",
+    /if v\.Status != workflow\.StatusApproved \{/.test(rel), true);
+// Ini keputusan yang membuka atau menutup pintu pembayaran; siapa dan kapan
+// akan ditanyakan suatu saat.
+cek("perubahannya masuk riwayat", /vendor\.business_relationship/.test(rel), true);
+cek("kartunya hanya muncul setelah disetujui",
+    /\{status === "approved" && \(\n\s*<RelationshipCard/.test(det), true);
+const relCard = fs.readFileSync("app/internal/registrations/[id]/RelationshipCard.tsx", "utf8");
+const relDlg = fs.readFileSync("app/internal/RelationshipDialog.tsx", "utf8");
+cek("pilihan yang menyala bisa dicabut lagi", /simpan\(aktif \? "" : p\.value\)/.test(relDlg), true);
+// Bentuknya mengikuti Masa Berlaku: kartu hanya melapor, penyetelannya popup —
+// dan popup yang sama dipakai sel pada dashboard, supaya menetapkannya untuk
+// sepuluh vendor tidak menuntut sepuluh kali buka-tutup halaman.
+cek("kartunya memanggil popup", /<RelationshipDialog\n/.test(relCard), true);
+cek("kartunya tidak menyimpan sendiri", /\/relationship`/.test(relCard), false);
+cek("popup yang menyimpan", /\/api\/vendors\/\$\{vendorId\}\/relationship`/.test(relDlg), true);
+cek("popup dirender sekali di tingkat halaman",
+    (dsh2.match(/<RelationshipDialog\n/g) ?? []).length, 1);
+// Kolom baru di daftar registrasi, dengan syarat yang sama seperti Aging.
+cek("kolom Hubungan Bisnis ada di tabel", /\{t\("Hubungan Bisnis"\)\}/.test(dsh2), true);
+cek("selnya jadi tombol hanya untuk yang berhak", /if \(!onSet\) \{\n\s*if \(!value\) return/.test(dsh2), true);
+cek("syaratnya sama dengan Aging",
+    (dsh2.match(/canSetValidity && statusOf\(v\) === "approved"/g) ?? []).length, 4);
+cek("klik selnya tidak ikut membuka registrasi",
+    (dsh2.match(/onSetRelationship && e\.stopPropagation\(\)/g) ?? []).length, 2);
+// Lebar minimum tabel ikut naik: enam kolom di dalam 860px membuat dua di
+// antaranya terpotong, dan yang terpotong selalu yang paling kanan.
+cek("lebar minimum tabel ikut disesuaikan", /min-w-\[1000px\]/.test(dsh2), true);
+cek("baris kosong menutupi seluruh kolom", (dsh2.match(/colSpan=\{6\}/g) ?? []).length, 2);
+cek("kolomnya memang sudah ikut ke export ERP",
+    /v\.RecordType, v\.BusinessRelationship, v\.VendorTaxCategory/.test(
+      fs.readFileSync("../backend/internal/export/excel.go", "utf8")), true);
+
+// ─── Impor massal master data vendor ───────────────────────────────────────
+console.log("\nImpor master data:");
+const impParse = fs.readFileSync("../backend/internal/importer/parse.go", "utf8");
+const impCheck = fs.readFileSync("../backend/internal/importer/validate.go", "utf8");
+const impHand = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
+const impPage = fs.readFileSync("app/internal/import/page.tsx", "utf8");
+
+// Templatnya berkas Export, bukan bentuk kedua yang harus dirawat sejajar.
+for (const sheet of ["Vendor Master", "Bank Account", "Vendor Tax"]) {
+  cek(`sheet ${sheet} dibaca`, new RegExp(`"${sheet}"`).test(impParse), true);
+}
+// Kolom dicocokkan menurut judulnya: berkas yang kolomnya digeser tetap terbaca.
+cek("kolom dicocokkan menurut judul", /row\[h\] = v/.test(impParse), true);
+cek("judul wajib yang hilang disebutkan", /kehilangan kolom wajib/.test(impParse), true);
+// Baris kosong dilewati tanpa dilaporkan — Excel menyimpan ratusan di bawah data.
+cek("baris kosong tidak jadi laporan palsu", /if !isi \{\n\t\t\tcontinue/.test(impParse), true);
+
+// Pratinjau tidak menyimpan apa pun; commit menolak berkas yang berubah.
+cek("pratinjau memakai pemeriksa yang sama", /func Preview\(c \*gin\.Context\) \{\n\tf, res, ok := bacaDanPeriksa/.test(impHand), true);
+cek("commit membandingkan sidik jari berkas",
+    /c\.PostForm\("digest"\)\); d != f\.Digest/.test(impHand), true);
+cek("sidik jarinya sha256 isi berkas", /sha256\.Sum256\(raw\)/.test(impParse), true);
+// Satu transaksi: impor yang berhenti di tengah meninggalkan separuh master data.
+cek("seluruh berkas dalam satu transaksi", /tx, err := database\.DB\.Begin\(\)/.test(impHand), true);
+cek("gagal berarti tidak ada yang masuk", /defer func\(\) \{ _ = tx\.Rollback\(\) \}\(\)/.test(impHand), true);
+// Hak aksesnya sama dengan masa berlaku & hubungan bisnis.
+cek("hanya Procurement yang boleh mengimpor",
+    /func CanImport\(role string\) bool \{ return vendor\.CanSetValidity\(role\) \}/.test(impHand), true);
+
+// Yang diperiksa: hal yang kalau salah merusak data lain.
+cek("nomor registrasi kembar ditolak", /kembar dengan baris/.test(impCheck), true);
+cek("nomor yang sudah ada ditolak", /sudah ada di sistem/.test(impCheck), true);
+cek("nilai enum yang tidak dikenal ditolak", /tidak dikenal \(pilihannya/.test(impCheck), true);
+// Sel kosong lewat: kolom yang tidak diisi berarti tidak diketahui, dan itu
+// keadaan yang sah untuk data lama.
+cek("sel kosong tidak dianggap salah", /if v == "" \{\n\t\treturn nil\n\t\}/.test(impCheck), true);
+// Rekening yang salah ketik nomor registrasinya tidak boleh hilang tanpa jejak.
+cek("baris anak tanpa induk dilaporkan", /tidak ada di sheet %s/.test(impCheck), true);
+cek("bukan diam-diam dibuang", /res\.Orphans = append/.test(impCheck), true);
+
+// Vendor hasil impor harus bisa dibedakan dari yang benar-benar diperiksa.
+cek("kolom penanda impor ada",
+    /ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT/.test(migSA), true);
+cek("penandanya diisi saat impor", /workflow\.StatusApproved, staf,/.test(impHand), true);
+cek("dashboard menampilkannya", /function ImportedTag\(/.test(dsh2), true);
+// Objek pajak dicocokkan ke referensi yang ada; yang tidak cocok dilewati,
+// bukan dibuatkan barisnya sendiri — tabel tarif tidak boleh tumbuh oleh salah ketik.
+cek("objek pajak tidak menambah baris referensi",
+    /SELECT id FROM pph_reference/.test(impHand) && !/INSERT INTO pph_reference/.test(impHand), true);
+
+// Layar menyebutkan dua hal yang tidak dilakukan impor ini.
+cek("dokumen disebut tidak ikut", /Dokumen tidak ikut\./.test(impPage), true);
+cek("status langsung disetujui disebut",
+    /Vendor hasil impor langsung berstatus disetujui/.test(impPage), true);
+cek("tombol jalankan menyebut jumlahnya", /Jalankan — impor \$\{preview\.valid\} vendor/.test(impPage), true);
+
+// ─── Staf mengunggah dokumen — hanya untuk vendor hasil impor ──────────────
+//
+// Ini satu-satunya jalur yang membiarkan staf mengubah isi registrasi, dan
+// batasnya harus tetap sempit. Seluruh alur verifikasi berdiri di atas
+// perbedaan antara "yang dinyatakan supplier" dan "yang diperiksa JNE";
+// perbedaan itu hilang begitu keduanya boleh menulis ke kolom yang sama.
+// Vendor impor tidak punya perbedaan itu untuk dijaga — tidak ada akun supplier
+// di balik namanya.
+console.log("\nDokumen oleh tim internal:");
+const sd = fs.readFileSync("../backend/internal/vendor/staffdoc.go", "utf8");
+const sdCard = fs.readFileSync("app/internal/registrations/[id]/StaffDocumentsCard.tsx", "utf8");
+
+cek("hanya untuk vendor hasil impor", /if importedBy == "" \{/.test(sd), true);
+cek("penolakannya menjelaskan jalur yang benar",
+    /dokumennya diunggah supplier/.test(sd), true);
+cek("hanya Procurement yang boleh", /if !CanSetValidity\(role\) \{/.test(sd), true);
+// Jalur supplier tidak ikut dilonggarkan.
+cek("aturan lama untuk registrasi biasa tetap",
+    /Staf hanya membaca dan memverifikasi/.test(rtrSA), true);
+// Berkas dari orang dalam bukan berkas yang aman menurut definisi.
+cek("unggahan staf ikut dipindai", /if !scanUpload\(c, file\) \{/.test(sd), true);
+cek("batas ukuran & tipe sama dengan jalur supplier",
+    /file\.Size > maxDocumentSize/.test(sd) && /allowedExtensions\[strings\.ToLower/.test(sd), true);
+// Setiap perubahan tercatat: unggah, ganti, hapus.
+cek("tiga tindakan masuk riwayat", (sd.match(/LogFieldChange\(/g) ?? []).length, 3);
+// Mengganti memperbarui baris yang sama — nomor dokumen & masa berlakunya tetap.
+cek("ganti berkas tidak membuat baris baru",
+    /UPDATE vendor_documents SET file_name = \$1, stored_name = \$2/.test(sd), true);
+// Berkas lama dibuang SETELAH barisnya menunjuk yang baru.
+cek("berkas lama dibuang setelah baris diperbarui",
+    /if oldStored != "" && oldStored != storedName \{\n\t\t_ = os\.Remove/.test(sd), true);
+// Kartunya menutup diri untuk vendor biasa; backend menjaga batas yang sama.
+cek("kartu menutup diri untuk vendor biasa", /if \(!importedBy\) return null;/.test(sdCard), true);
+cek("jenis dokumen dipilih dari daftar bersama",
+    /import \{ ALL_DOC_TYPES \} from "@\/lib\/documentTypes";/.test(sdCard), true);
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

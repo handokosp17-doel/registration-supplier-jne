@@ -18,10 +18,10 @@ import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDr
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
+import { BOQ_DOC_TYPES, DOC_TYPES } from "@/lib/documentTypes";
 import { apiUrl } from "@/lib/apiBase";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
-const BOQ_DOC_TYPES = ["Surat PKS", "Surat Penawaran Harga"];
 
 // Surat lawannya (untuk surat kedua): PKS <-> Penawaran Harga.
 const otherBoqDoc = (t: string) => (t === "Surat PKS" ? "Surat Penawaran Harga" : "Surat PKS");
@@ -151,24 +151,6 @@ const emptyBankAccount = (): BankAccount => ({
 //   surat itulah yang menjadikan seseorang PKP.
 // - Surat PKS / Surat Penawaran Harga: per objek pajak yang Kode BOQ-nya diisi (di kartu terpisah)
 // - SUKET PP 23 / PP 55 (+tanggal berlaku & berakhir), SBU, Bukti Setor, SKB, dll: dari mapping pajak terpilih
-const DOC_TYPES = [
-  "NPWP",
-  "KTP",
-  "NIB",
-  "Akta Pendirian",
-  "Surat Keterangan Non PKP",
-  "Surat Pengukuhan PKP (SPPKP)",
-  "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
-  "SUKET PP 23 / PP 55 (Legalisir KPP)",
-  "Bukti Setor PPh 0,5%",
-  "SKB PPh 23 (Legalisir KPP)",
-  "Surat Pernyataan Software License",
-  // Dokumen vendor luar negeri. Keduanya OPSIONAL: tanpa DGT dan SKD/COR yang
-  // sah, PPh Pasal 26 dipotong penuh 20% — dan itu keputusan yang boleh diambil
-  // supplier. Mewajibkannya justru menutup pintu bagi yang rela dipotong penuh.
-  "Form DGT",
-  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
-];
 
 // Klasifikasi kebutuhan tanggal per jenis dokumen:
 // 1) Statis, tidak kedaluwarsa — cukup satu "Tanggal Terbit" (disimpan di field validFrom).

@@ -8,11 +8,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"backend/internal/admin"
 	"backend/internal/auth"
 	"backend/internal/config"
 	"backend/internal/emailqueue"
 	"backend/internal/export"
 	"backend/internal/httpx"
+	"backend/internal/importer"
 	"backend/internal/model"
 	"backend/internal/review"
 	"backend/internal/vendor"
@@ -138,6 +140,17 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// ada di dalam handler, sama seperti keputusan permintaan ubah.
 	g.PUT("/vendors/:id/validity", vendor.SetValidity)
 
+	// Hubungan bisnis vendor — Prospective atau Spend Authorized. Aturan
+	// aksesnya sama persis dengan masa berlaku, dan alasannya juga sama:
+	// keduanya keputusan pengadaan atas data yang sudah dinyatakan benar.
+	g.PUT("/vendors/:id/relationship", vendor.SetRelationship)
+
+	// Unggah/ganti/hapus dokumen oleh tim internal — SATU-SATUNYA jalur yang
+	// membiarkan staf mengubah isi registrasi, dan hanya untuk vendor hasil
+	// impor master data. Alasannya panjang; ada di kepala vendor/staffdoc.go.
+	g.POST("/vendors/:id/staff-documents", vendor.StaffUploadDocument)
+	g.DELETE("/vendors/:id/staff-documents/:docId", vendor.StaffDeleteDocument)
+
 	// Permintaan ubah data dari supplier. Semua staf boleh melihat daftarnya
 	// supaya tahu ada perubahan yang sedang berjalan, tetapi hanya Procurement
 	// yang boleh memutuskan — pemeriksaannya ada di dalam handler.
@@ -166,4 +179,46 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// sedikit lebih rapi.
 	g.GET("/email-queue", emailqueue.Get)
 	g.POST("/email-queue/retry", emailqueue.Retry)
+
+	// Impor massal master data vendor. Pratinjau tidak menyentuh database sama
+	// sekali; commit menolak berkas yang berbeda dari yang dipratinjau.
+	// Pembatasannya di dalam handler, sama seperti masa berlaku.
+	g.POST("/import/preview", importer.Preview)
+	g.POST("/import/commit", importer.Commit)
+
+	registerAdminRoutes(g)
+}
+
+// ---------- Superadmin ----------
+//
+// Penjaganya middleware untuk seluruh grup, bukan pemeriksaan di tiap handler:
+// di sini tidak ada satu pun rute yang boleh disentuh selain admin, dan aturan
+// yang berlaku untuk semuanya lebih aman dinyatakan sekali. Lihat admin.Only.
+func registerAdminRoutes(g *gin.RouterGroup) {
+	a := g.Group("/admin", admin.Only())
+
+	// Akun internal. Password hanya ditetapkan sekali, saat akunnya dibuat.
+	// DELETE ada, tetapi menonaktifkan tetap jalan yang dianjurkan — lihat
+	// catatan di admin.DeleteUser.
+	a.GET("/users", admin.ListUsers)
+	a.POST("/users", admin.CreateUser)
+	a.PUT("/users/:id", admin.UpdateUser)
+	a.DELETE("/users/:id", admin.DeleteUser)
+
+	// Data pajak yang dilihat supplier saat memilih objek pajak. DELETE-nya
+	// menolak baris yang masih ditunjuk registrasi — lihat admin.deleteRef.
+	a.GET("/pph", admin.ListPph)
+	a.POST("/pph", admin.CreatePph)
+	a.PUT("/pph/:id", admin.UpdatePph)
+	a.DELETE("/pph/:id", admin.DeletePph)
+
+	a.GET("/provisions", admin.ListProvisions)
+	a.POST("/provisions", admin.CreateProvision)
+	a.PUT("/provisions/:id", admin.UpdateProvision)
+	a.DELETE("/provisions/:id", admin.DeleteProvision)
+
+	// Urutan tampil Sertifikat Khusus, seluruh daftar sekaligus. POST, dan satu
+	// segmen lebih dalam dari PUT /provisions/:id — tidak ada segmen statis yang
+	// bersaing dengan parameter di pohon rute gin.
+	a.POST("/provisions/reorder", admin.ReorderProvisions)
 }

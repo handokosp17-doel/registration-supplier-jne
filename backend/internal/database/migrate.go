@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS admin_users (
 -- otomatis dari STAFF_EMAILS setiap backend start.
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 
+-- Akun yang dinonaktifkan superadmin tidak bisa login lagi, tetapi barisnya
+-- tetap ada. Menghapusnya akan memutus jejak verifikasi yang pernah ia buat —
+-- keputusan yang tercatat atas nama seseorang harus tetap bisa ditelusuri
+-- sesudah orangnya pindah tim atau keluar.
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
 -- Akun supplier. Bisa dibuat lewat pendaftaran email+password maupun login Google.
 CREATE TABLE IF NOT EXISTS vendor_users (
 	id SERIAL PRIMARY KEY,
@@ -95,7 +101,12 @@ CREATE TABLE IF NOT EXISTS pph_reference (
 	required_doc TEXT NOT NULL DEFAULT '',
 	requires_validity BOOLEAN NOT NULL DEFAULT FALSE,
 	UNIQUE (tax_category, object_category, object_type, qualification)
-);`
+);
+
+-- Baris yang dinonaktifkan superadmin hilang dari pilihan supplier baru, tetapi
+-- TIDAK dihapus: vendor_tax_mappings menunjuk id-nya, dan registrasi lama harus
+-- tetap bisa dibaca dengan tarif yang berlaku saat itu.
+ALTER TABLE pph_reference ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;`
 
 // ---------- Registrasi vendor ----------
 
@@ -198,6 +209,19 @@ CREATE TABLE IF NOT EXISTS special_provisions (
 	applies_to TEXT NOT NULL DEFAULT '',
 	sort_order INT NOT NULL DEFAULT 0
 );
+
+ALTER TABLE special_provisions ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- Penanda "sudah disunting orang".
+--
+-- Seeder Sertifikat Khusus memakai ON CONFLICT DO UPDATE: setiap backend start,
+-- isi provision_seed.json ditimpakan ke barisnya. Itu benar selama tabel ini
+-- hanya diisi berkas seed — tetapi begitu superadmin bisa menyuntingnya lewat
+-- layar, perilaku yang sama berarti suntingannya lenyap diam-diam pada restart
+-- berikutnya. Baris yang pernah disentuh manusia ditandai di sini, dan seeder
+-- melewatinya. Baris yang belum pernah disentuh tetap ikut perbaikan dari
+-- berkas seed.
+ALTER TABLE special_provisions ADD COLUMN IF NOT EXISTS edited BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS vendor_tax_mappings (
 	id SERIAL PRIMARY KEY,
@@ -319,6 +343,17 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
 -- Berapa kali supplier mengirim ulang setelah diminta perbaikan.
 -- 0 = kiriman pertama. Dipakai reviewer untuk tahu ini putaran keberapa.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
+
+-- Penanda vendor yang masuk lewat impor massal master data, bukan lewat
+-- pendaftaran supplier.
+--
+-- Barisnya berstatus "approved" tanpa satu pun tim pernah memeriksanya —
+-- datanya memang sudah lama berjalan di ERP. Tetapi "approved" di sistem ini
+-- selama ini berarti "tiga tim sudah mencentang bagiannya", dan dua hal berbeda
+-- yang tampil sama adalah cara paling rapi untuk menyesatkan orang. Kolom ini
+-- yang membedakannya, dan dashboard menampilkannya sebagai lencana tersendiri.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_vendors_owner ON vendors(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status, review_stage);

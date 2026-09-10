@@ -15,6 +15,8 @@ export interface SpecialProvision {
   requires_validity: boolean;
   applies_to: string;
   sort_order: number;
+  /** Nonaktif = tidak lagi ditawarkan ke supplier baru; registrasi lama utuh. */
+  active: boolean;
 }
 
 export interface PphReference {
@@ -28,6 +30,7 @@ export interface PphReference {
   pph_category: string;
   required_doc: string;
   requires_validity: boolean;
+  active: boolean;
 }
 
 export interface TaxMapping {
@@ -139,6 +142,9 @@ export interface Vendor {
   vendor_code: string;
   vendor_group: string;
   business_relationship: string;
+  /** Terisi bila vendor masuk lewat impor massal, bukan pendaftaran supplier. */
+  imported_by: string;
+  imported_at: string | null;
   business_unit: string;
   sales_tax_group: string;
   payment_terms: string;
@@ -282,6 +288,28 @@ export interface StaffIdentity {
   roles: string[];
   scopes: Scope[];
   scope_label: string;
+}
+
+/**
+ * Akun internal JNE, seperti dilihat layar superadmin.
+ *
+ * Tidak ada password di sini dan tidak akan pernah ada: backend hanya menerima
+ * password saat akunnya dibuat, dan tidak pernah mengirimkannya kembali.
+ */
+export interface StaffUser {
+  id: number;
+  username: string;
+  role: string;
+  role_label: string;
+  email: string;
+  active: boolean;
+  created_at: string;
+}
+
+/** Role yang boleh diberikan ke akun — admin + seluruh REVIEW_STAGES. */
+export interface AssignableRole {
+  role: string;
+  label: string;
 }
 
 // Kemajuan satu role, untuk ditampilkan di panel verifikasi.

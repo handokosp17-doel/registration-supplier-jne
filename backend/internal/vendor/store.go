@@ -30,7 +30,9 @@ SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_categ
        to_char(v.created_at,   'YYYY-MM-DD HH24:MI'),
        to_char(v.valid_until,     'YYYY-MM-DD'),
        v.validity_set_by,
-       to_char(v.validity_set_at, 'YYYY-MM-DD HH24:MI')
+       to_char(v.validity_set_at, 'YYYY-MM-DD HH24:MI'),
+       v.imported_by,
+       to_char(v.imported_at, 'YYYY-MM-DD HH24:MI')
 FROM vendors v
 LEFT JOIN vendor_users u ON u.id = v.owner_user_id`
 
@@ -46,11 +48,18 @@ LEFT JOIN special_provisions sp ON sp.id = m.special_provision_id
 ORDER BY m.vendor_id, m.id`
 
 // SpecialProvisions mengembalikan seluruh Sertifikat Khusus, urut tampil.
-func SpecialProvisions() ([]model.SpecialProvision, error) {
+// SpecialProvisions membaca daftar Sertifikat Khusus.
+//
+// onlyActive=true dipakai jalur supplier: yang dinonaktifkan tidak lagi
+// ditawarkan. Layar superadmin memanggilnya dengan false karena ia justru perlu
+// melihat yang nonaktif — itu satu-satunya tempat ia bisa menyalakannya lagi.
+func SpecialProvisions(onlyActive bool) ([]model.SpecialProvision, error) {
 	rows, err := database.DB.Query(`
 		SELECT id, code, label, rate, pph_category, required_doc, requires_validity,
-		       applies_to, sort_order
-		FROM special_provisions ORDER BY sort_order, id`)
+		       applies_to, sort_order, active
+		FROM special_provisions
+		WHERE ($1 = FALSE OR active)
+		ORDER BY sort_order, id`, onlyActive)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +69,36 @@ func SpecialProvisions() ([]model.SpecialProvision, error) {
 	for rows.Next() {
 		var p model.SpecialProvision
 		if err := rows.Scan(&p.ID, &p.Code, &p.Label, &p.Rate, &p.PphCategory,
-			&p.RequiredDoc, &p.RequiresValidity, &p.AppliesTo, &p.SortOrder); err != nil {
+			&p.RequiredDoc, &p.RequiresValidity, &p.AppliesTo, &p.SortOrder, &p.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PphReferences membaca tabel objek pajak. Aturan onlyActive-nya sama dengan
+// SpecialProvisions di atas.
+func PphReferences(onlyActive bool) ([]model.PphReference, error) {
+	rows, err := database.DB.Query(`
+		SELECT id, tax_category, object_category, object_type, qualification,
+		       rate, rate_note, pph_category, required_doc, requires_validity, active
+		FROM pph_reference
+		WHERE ($1 = FALSE OR active)
+		ORDER BY id`, onlyActive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.PphReference{}
+	for rows.Next() {
+		var r model.PphReference
+		if err := rows.Scan(&r.ID, &r.TaxCategory, &r.ObjectCategory, &r.ObjectType, &r.Qualification,
+			&r.Rate, &r.RateNote, &r.PphCategory, &r.RequiredDoc, &r.RequiresValidity, &r.Active); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }
@@ -357,6 +392,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 		&v.Status, &v.ReviewStage, &v.Revision, &v.OwnerUserID, &v.OwnerEmail,
 		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
 		&v.ValidUntil, &v.ValiditySetBy, &v.ValiditySetAt,
+		&v.ImportedBy, &v.ImportedAt,
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.
 	v.Contacts = []model.Contact{}

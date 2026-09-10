@@ -128,6 +128,7 @@ export const en: Record<string, string> = {
   // ---------- Dashboard internal ----------
   "Dashboard": "Dashboard",
   "Keluar dari dashboard": "Sign out of the dashboard",
+  "Pengaturan": "Settings",
   "Semua Tim": "All Teams",
   "Tidak ada registrasi yang cocok dengan filter ini.": "No registrations match this filter.",
   "Vendor": "Vendor",
@@ -144,6 +145,14 @@ export const en: Record<string, string> = {
   "Mulai dari yang terlama menunggu": "Start with the longest waiting",
   "Terlama menunggu {n} hari": "Longest wait: {n} days",
   "Terdaftar": "Registered",
+  "Impor": "Imported",
+  "Diimpor oleh {oleh} pada {kapan}": "Imported by {oleh} on {kapan}",
+  "Hubungan Bisnis": "Business Relationship",
+  "Apakah vendor sudah boleh ditransaksikan": "Whether this vendor may be transacted with yet",
+  "Klik untuk menetapkan hubungan bisnis vendor ini": "Click to set this vendor's business relationship",
+  "Menentukan apakah vendor ini sudah boleh ditransaksikan. Ikut terkirim ke ERP pada export.":
+    "Determines whether this vendor may be transacted with. Included in the ERP export.",
+  "Tekan pilihan yang menyala untuk mencabutnya.": "Press the highlighted option to unset it.",
   "{n} objek pajak": "{n} tax objects",
 
   // ---------- Export ----------

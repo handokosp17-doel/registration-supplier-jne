@@ -45,7 +45,8 @@ func SeedSpecialProvisions() {
 			required_doc = EXCLUDED.required_doc,
 			requires_validity = EXCLUDED.requires_validity,
 			applies_to = EXCLUDED.applies_to,
-			sort_order = EXCLUDED.sort_order`)
+			sort_order = EXCLUDED.sort_order
+		WHERE special_provisions.edited = FALSE`)
 	if err != nil {
 		log.Fatalf("seed: gagal menyiapkan statement Sertifikat Khusus: %v", err)
 	}

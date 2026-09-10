@@ -30,6 +30,7 @@
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   DISPLAY_STATUS_CLASS,
@@ -50,6 +51,7 @@ import { Aging, agingOf, agingRank, formatDateID } from "@/lib/aging";
 import ExportPanel from "./ExportPanel";
 import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
 import ValidityDialog from "./ValidityDialog";
+import RelationshipDialog, { RelationshipBadge } from "./RelationshipDialog";
 
 /** Tim yang dipegang pembaca layar ini. Lihat catatan di kepala berkas. */
 const MY_TEAM_KEY = "jne_my_team";
@@ -98,6 +100,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   const [myRole, setMyRole] = useState("");
   // Registrasi yang sedang dibuka popup masa berlakunya.
   const [aging, setAging] = useState<Vendor | null>(null);
+  // Registrasi yang sedang dibuka popup hubungan bisnisnya.
+  const [relationship, setRelationship] = useState<Vendor | null>(null);
 
   // Tim yang dipegang pembaca.
   //
@@ -279,6 +283,28 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {/* Pengaturan hanya untuk admin. Menyembunyikannya di sini bukan
+                pengamanan — backend menolak seluruh /api/admin untuk role lain
+                — melainkan supaya verifikator tidak menemukan pintu yang
+                setiap kali dibuka menjawab "bukan hak Anda". */}
+            {canSetValidity && (
+              <Link
+                href={staffUrl("/import")}
+                title="Impor massal master data vendor dari Excel"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
+              >
+                {t("Impor")}
+              </Link>
+            )}
+            {myRole === "admin" && (
+              <Link
+                href={staffUrl("/admin")}
+                title="Kelola akun internal & data pajak"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
+              >
+                {t("Pengaturan")}
+              </Link>
+            )}
             {/* Tombol "Sistem ⋯" dicabut dari sini. Isinya antrean email —
                 keperluan teknis yang tidak pernah jadi bagian dari pekerjaan
                 harian verifikator, tetapi menempati sudut yang paling sering
@@ -416,7 +442,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
         <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[860px] text-left text-sm">
+            <table className="w-full min-w-[1000px] text-left text-sm">
               {/* Kepala tabel abu terang, bukan navy pekat: barisnya sendiri yang
                   perlu perhatian, bukan judul kolomnya. */}
               <thead className="border-b border-jne-border bg-jne-bg/70 text-[10.5px] uppercase tracking-wide text-zinc-500">
@@ -424,6 +450,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <th className="px-5 py-3 font-bold">{t("Vendor")}</th>
                   <th className="px-4 py-3 font-bold">{t("Posisi verifikasi")}</th>
                   <th className="px-4 py-3 font-bold">{t("Jenis Transaksi")}</th>
+                  <th className="px-4 py-3 font-bold" title={t("Apakah vendor sudah boleh ditransaksikan")}>
+                    {t("Hubungan Bisnis")}
+                  </th>
                   <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku data")}>
                     {t("Aging")}
                   </th>
@@ -433,13 +462,13 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
               <tbody className="divide-y divide-jne-border/60">
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className="px-5 py-10 text-center text-zinc-400">
+                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400">
                       {t("Memuat…")}
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-5 py-10 text-center text-zinc-400">
+                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400">
                       {view === "mine_done"
                         ? t("Belum ada yang selesai Anda periksa hari ini.")
                         : view === "queue"
@@ -457,6 +486,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                       aging={agingFor(v)}
                       onSetValidity={
                         canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
+                      }
+                      onSetRelationship={
+                        canSetValidity && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
                       }
                       onOpen={() => open(v)}
                     />
@@ -489,6 +521,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                     onSetValidity={
                       canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
                     }
+                    onSetRelationship={
+                      canSetValidity && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
+                    }
                     onOpen={() => open(v)}
                   />
                 ))}
@@ -501,6 +536,17 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       {/* Popup masa berlaku. Dirender di tingkat halaman, bukan di dalam baris:
           satu popup untuk seluruh tabel, dan posisinya tidak terpengaruh
           scroll baris mana pun. */}
+      {relationship && (
+        <RelationshipDialog
+          vendorId={relationship.id}
+          vendorName={relationship.vendor_name}
+          value={relationship.business_relationship}
+          onClose={() => setRelationship(null)}
+          onSaved={load}
+          onSessionExpired={onLogout}
+        />
+      )}
+
       {aging && (
         <ValidityDialog
           vendorId={aging.id}
@@ -996,6 +1042,76 @@ function AgingCell({
   }
 }
 
+/**
+ * Sel Hubungan Bisnis pada daftar registrasi.
+ *
+ * Bentuknya mengikuti AgingBody di bawah: keterangan biasa untuk yang tidak
+ * berhak menyetel, tombol untuk yang berhak. Menggambar semuanya sebagai tombol
+ * akan menjanjikan sesuatu yang ditolak backend saat ditekan.
+ *
+ * Kosong untuk registrasi yang belum disetujui — bukan karena tampilannya,
+ * melainkan karena pertanyaannya belum ada jawabannya: menyatakan vendor boleh
+ * dibelanjakan sementara datanya masih diperiksa berarti memberi izin atas
+ * sesuatu yang belum tentu benar. Backend menolaknya juga.
+ */
+function RelationshipCell({
+  value,
+  onSet,
+  compact,
+}: {
+  value: string;
+  onSet?: () => void;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+
+  if (!onSet) {
+    if (!value) return <span className="text-xs text-zinc-400">-</span>;
+    return <RelationshipBadge value={value} />;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onSet}
+      title={t("Klik untuk menetapkan hubungan bisnis vendor ini")}
+      className={`rounded-lg border border-transparent transition-colors hover:border-jne-border hover:bg-jne-bg ${
+        compact ? "-mx-1 -my-0.5 px-1 py-0.5" : "-mx-2 -my-1 px-2 py-1"
+      }`}
+    >
+      {value ? (
+        <RelationshipBadge value={value} />
+      ) : (
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="size-[7px] shrink-0 rounded-full bg-sky-400" aria-hidden />
+          <span className="text-xs font-bold text-sky-700">{t("Belum diatur")}</span>
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * Penanda vendor hasil impor massal.
+ *
+ * Statusnya "approved" tanpa satu pun tim pernah memeriksanya — datanya memang
+ * sudah lama berjalan di ERP. Tetapi "approved" di sistem ini selama ini
+ * berarti "tiga tim sudah mencentang bagiannya", dan dua hal berbeda yang
+ * tampil sama adalah cara paling rapi untuk menyesatkan orang.
+ */
+function ImportedTag({ v }: { v: Vendor }) {
+  const { t, tf } = useI18n();
+  if (!v.imported_by) return null;
+  return (
+    <span
+      title={tf("Diimpor oleh {oleh} pada {kapan}", { oleh: v.imported_by, kapan: v.imported_at ?? "" })}
+      className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700"
+    >
+      {t("Impor")}
+    </span>
+  );
+}
+
 function AgingBody({
   dot,
   tone,
@@ -1063,6 +1179,7 @@ function VendorRow({
   decider,
   aging,
   onSetValidity,
+  onSetRelationship,
 }: {
   v: Vendor;
   myTeam: string;
@@ -1071,6 +1188,8 @@ function VendorRow({
   aging: Aging;
   /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
   onSetValidity?: () => void;
+  /** Sama syaratnya: hanya Procurement, hanya registrasi yang sudah disetujui. */
+  onSetRelationship?: () => void;
 }) {
   const { t, tf } = useI18n();
   const status = displayStatusOf(v);
@@ -1082,6 +1201,7 @@ function VendorRow({
       <td className="px-5 py-3.5">
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
         <RegNo v={v} />
+        <ImportedTag v={v} />
       </td>
 
       {/* Kolom ini menjawab satu pertanyaan: bagian siapa yang sedang ditunggu.
@@ -1108,8 +1228,12 @@ function VendorRow({
         <TaxGroupBadges vendor={v} />
       </td>
 
-      {/* Klik pada sel ini TIDAK boleh ikut membuka registrasinya — stopPropagation
-          ada karena seluruh barisnya sendiri sudah bisa diklik. */}
+      {/* Klik pada dua sel ini TIDAK boleh ikut membuka registrasinya —
+          stopPropagation ada karena seluruh barisnya sendiri sudah bisa diklik. */}
+      <td className="px-4 py-3.5" onClick={(e) => onSetRelationship && e.stopPropagation()}>
+        <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} />
+      </td>
+
       <td className="px-4 py-3.5" onClick={(e) => onSetValidity && e.stopPropagation()}>
         <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
       </td>
@@ -1142,6 +1266,7 @@ function VendorCard({
   decider,
   aging,
   onSetValidity,
+  onSetRelationship,
 }: {
   v: Vendor;
   myTeam: string;
@@ -1150,6 +1275,8 @@ function VendorCard({
   aging: Aging;
   /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
   onSetValidity?: () => void;
+  /** Sama syaratnya: hanya Procurement, hanya registrasi yang sudah disetujui. */
+  onSetRelationship?: () => void;
 }) {
   const { t, tf } = useI18n();
   const status = displayStatusOf(v);
@@ -1180,11 +1307,18 @@ function VendorCard({
           <div className="min-w-0">
             <p className="truncate font-semibold text-jne-navy">{v.vendor_name}</p>
             <RegNo v={v} />
+            <ImportedTag v={v} />
           </div>
-          {/* Sama seperti di tabel: menekan Aging tidak boleh ikut membuka
-              registrasinya, karena seluruh kartunya sendiri sudah bisa diklik. */}
-          <div onClick={(e) => onSetValidity && e.stopPropagation()}>
-            <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
+          {/* Sama seperti di tabel: menekan Aging atau Hubungan Bisnis tidak
+              boleh ikut membuka registrasinya, karena seluruh kartunya sendiri
+              sudah bisa diklik. */}
+          <div className="flex flex-col items-end gap-1.5">
+            <div onClick={(e) => onSetValidity && e.stopPropagation()}>
+              <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
+            </div>
+            <div onClick={(e) => onSetRelationship && e.stopPropagation()}>
+              <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} compact />
+            </div>
           </div>
         </div>
 

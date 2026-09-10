@@ -65,6 +65,18 @@ func StaffLogin(c *gin.Context) {
 		return
 	}
 
+	// Akun yang dinonaktifkan superadmin ditolak SETELAH passwordnya diperiksa,
+	// dan dengan pesan yang sama seperti password salah. Menolaknya lebih awal
+	// atau dengan kalimat khusus akan memberi tahu siapa pun yang mencoba bahwa
+	// username itu ada — pemiliknya sendiri sudah tahu akunnya dimatikan, dan
+	// ia bertanya ke rekannya, bukan ke layar login.
+	if !staff.Active {
+		RecordFailure(ip, in.Username)
+		log.Printf("login staf ditolak (akun nonaktif): ip=%s user=%q", ip, in.Username)
+		httpx.Unauthorized(c, "Username atau password salah")
+		return
+	}
+
 	ClearFailures(ip, in.Username)
 	log.Printf("login staf berhasil: ip=%s user=%q role=%s", ip, in.Username, staff.Role)
 

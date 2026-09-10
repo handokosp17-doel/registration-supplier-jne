@@ -1,0 +1,462 @@
+"use client";
+
+// Layar superadmin: akun internal & data pajak.
+//
+// Dua hal yang sampai sekarang hanya bisa diubah dengan menyentuh database atau
+// menyunting berkas seed lalu me-restart backend:
+//
+//   Pengguna   — akun staf lahir dari seeding, satu per role. Tim yang isinya
+//                lebih dari satu orang terpaksa berbagi username, dan
+//                memindahkan seseorang ke tim lain berarti UPDATE manual.
+//   Data Pajak — tarif dan daftar objek pajak yang dilihat supplier. Perubahan
+//                dari DJP menunggu deployment berikutnya.
+//
+// Keduanya digabung di satu halaman, bukan dua, karena keduanya dipakai jarang
+// dan oleh orang yang sama. Dua entri menu untuk pekerjaan sekali sebulan hanya
+// menambah tempat yang harus dicari.
+//
+// Hapus ada di kedua tab, tetapi bersyarat, dan syaratnya beda menurut apa
+// yang menunjuk barisnya. Baris pajak yang sudah dipakai registrasi tidak bisa
+// dihapus sama sekali — menghapusnya membuat tarif yang tercatat pada vendor
+// kehilangan artinya. Akun boleh dihapus (riwayat verifikasi menyimpan nama
+// pemeriksanya sebagai teks, bukan foreign key), kecuali akun Anda sendiri dan
+// admin aktif yang terakhir.
+
+import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AssignableRole, StaffIdentity, StaffUser } from "@/lib/types";
+import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
+import { useAdminGuard } from "@/lib/useAuthGuard";
+import { staffUrl } from "@/lib/staffPath";
+import TaxPanel from "./TaxPanel";
+
+type Tab = "users" | "tax";
+
+export default function AdminSettingsPage() {
+  const guard = useAdminGuard();
+  if (guard === "checking") return null;
+  return <Settings />;
+}
+
+function Settings() {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("users");
+  const [role, setRole] = useState("");
+  const [checked, setChecked] = useState(false);
+
+  const onExpired = useCallback(() => {
+    clearAdminSession();
+    router.replace(staffUrl("/login?expired=1"));
+  }, [router]);
+
+  // Halaman ini tetap dijaga backend pada setiap request; yang di sini hanya
+  // menghindari menampilkan layar yang seluruh isinya akan ditolak.
+  useEffect(() => {
+    adminJson<StaffIdentity>("/api/auth/me")
+      .then((me) => setRole(me.role ?? ""))
+      .catch(() => setRole(""))
+      .finally(() => setChecked(true));
+  }, []);
+
+  if (!checked) return null;
+
+  if (role !== "admin") {
+    return (
+      <Shell>
+        <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
+          <p className="text-sm text-zinc-500">Halaman ini hanya untuk akun admin.</p>
+          <Link href={staffUrl()} className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
+            ← Kembali ke Dashboard
+          </Link>
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <TabButton label="Pengguna" active={tab === "users"} onClick={() => setTab("users")} />
+        <TabButton label="Data Pajak" active={tab === "tax"} onClick={() => setTab("tax")} />
+      </div>
+
+      {tab === "users" ? <UsersPanel onExpired={onExpired} /> : <TaxPanel onExpired={onExpired} />}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-jne-bg pb-20">
+      <header className="sticky top-0 z-40 bg-white shadow-sm">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <Image src="/jne-logo.svg" alt="JNE Express" width={120} height={44} priority className="h-9 w-auto shrink-0 sm:h-11" />
+            <div className="hidden sm:block h-8 w-px bg-jne-border" />
+            <div className="hidden min-w-0 sm:block">
+              <h1 className="text-sm font-bold text-jne-navy">Pengaturan</h1>
+              <p className="truncate text-[11px] text-zinc-400">Akun internal & data pajak</p>
+            </div>
+          </div>
+          <Link
+            href={staffUrl()}
+            className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-jne-navy/90"
+          >
+            ← Dashboard
+          </Link>
+        </div>
+        <div className="jne-accent-line" />
+      </header>
+
+      <main className="mx-auto mt-6 max-w-6xl px-4">{children}</main>
+    </div>
+  );
+}
+
+function TabButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-full px-4 py-2 text-xs font-bold transition-all ${
+        active
+          ? "bg-jne-navy text-white shadow-sm"
+          : "border border-jne-border bg-white text-zinc-500 hover:bg-jne-bg hover:text-jne-navy"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+// ================= Pengguna =================
+
+function UsersPanel({ onExpired }: { onExpired: () => void }) {
+  const [users, setUsers] = useState<StaffUser[]>([]);
+  const [roles, setRoles] = useState<AssignableRole[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    adminJson<{ users: StaffUser[]; roles: AssignableRole[] }>("/api/admin/users")
+      .then((d) => {
+        setUsers(d.users ?? []);
+        setRoles(d.roles ?? []);
+      })
+      .catch((e) => {
+        if (isSessionExpired(e)) return onExpired();
+        setNote({ ok: false, text: e instanceof Error ? e.message : "Gagal memuat" });
+      })
+      .finally(() => setLoading(false));
+  }, [onExpired]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(load, [load]);
+
+  const save = async (u: StaffUser, patch: Partial<StaffUser>) => {
+    setNote(null);
+    try {
+      const d = await adminJson<{ message: string }>(`/api/admin/users/${u.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      setNote({ ok: true, text: d.message });
+      load();
+    } catch (e) {
+      if (isSessionExpired(e)) return onExpired();
+      setNote({ ok: false, text: e instanceof Error ? e.message : "Gagal menyimpan" });
+    }
+  };
+
+  const hapus = async (u: StaffUser) => {
+    setNote(null);
+    try {
+      const d = await adminJson<{ message: string }>(`/api/admin/users/${u.id}`, { method: "DELETE" });
+      setNote({ ok: true, text: d.message });
+      load();
+    } catch (e) {
+      if (isSessionExpired(e)) return onExpired();
+      setNote({ ok: false, text: e instanceof Error ? e.message : "Gagal menghapus" });
+    }
+  };
+
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-zinc-500">
+          <span className="font-semibold text-jne-navy">Nonaktifkan</span> untuk staf yang sudah keluar — barisnya tetap ada
+          dan riwayatnya tetap terbaca. Hapus permanen tersedia untuk akun yang memang salah dibuat; akun Anda sendiri dan
+          admin aktif yang terakhir tidak bisa dihapus.
+        </p>
+        <button
+          type="button"
+          onClick={() => setAdding((v) => !v)}
+          className="shrink-0 rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark"
+        >
+          {adding ? "Tutup" : "+ Tambah User"}
+        </button>
+      </div>
+
+      <Note note={note} />
+
+      {adding && (
+        <AddUserForm
+          roles={roles}
+          onCancel={() => setAdding(false)}
+          onExpired={onExpired}
+          onDone={(text) => {
+            setAdding(false);
+            setNote({ ok: true, text });
+            load();
+          }}
+        />
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead className="border-b border-jne-border bg-jne-bg/70 text-[10.5px] uppercase tracking-wide text-zinc-500">
+            <tr>
+              <th className="px-4 py-3 font-bold">Username</th>
+              <th className="px-4 py-3 font-bold">Role</th>
+              <th className="px-4 py-3 font-bold">Email ringkasan</th>
+              <th className="px-4 py-3 font-bold">Status</th>
+              <th className="px-4 py-3 font-bold"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-jne-border/60">
+            {loading ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center text-zinc-400">
+                  Memuat…
+                </td>
+              </tr>
+            ) : (
+              users.map((u) => <UserRow key={u.id} u={u} roles={roles} onSave={save} onDelete={hapus} />)
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function UserRow({
+  u,
+  roles,
+  onSave,
+  onDelete,
+}: {
+  u: StaffUser;
+  roles: AssignableRole[];
+  onSave: (u: StaffUser, patch: Partial<StaffUser>) => void;
+  onDelete: (u: StaffUser) => void;
+}) {
+  const [username, setUsername] = useState(u.username);
+  const [role, setRole] = useState(u.role);
+  const [email, setEmail] = useState(u.email);
+  // Dua ketukan untuk menghapus. Tombolnya duduk bersebelahan dengan Simpan,
+  // dan yang satu ini tidak bisa dibatalkan.
+  const [confirming, setConfirming] = useState(false);
+
+  const changed = username !== u.username || role !== u.role || email !== u.email;
+
+  return (
+    <tr className={u.active ? "" : "bg-jne-bg/40"}>
+      <td className="px-4 py-2.5">
+        <input className={cellCls} value={username} onChange={(e) => setUsername(e.target.value)} />
+      </td>
+      <td className="px-4 py-2.5">
+        <select className={cellCls} value={role} onChange={(e) => setRole(e.target.value)}>
+          {roles.map((r) => (
+            <option key={r.role} value={r.role}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-4 py-2.5">
+        <input className={cellCls} value={email} placeholder="—" onChange={(e) => setEmail(e.target.value)} />
+      </td>
+      <td className="px-4 py-2.5">
+        <span
+          className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${
+            u.active ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"
+          }`}
+        >
+          {u.active ? "Aktif" : "Nonaktif"}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+        <button
+          type="button"
+          disabled={!changed}
+          onClick={() => onSave(u, { username, role, email })}
+          className="rounded-lg bg-jne-navy px-3 py-1.5 text-xs font-bold text-white transition-all hover:bg-jne-navy/90 disabled:opacity-30"
+        >
+          Simpan
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave(u, { active: !u.active })}
+          className="ml-2 rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-zinc-600 transition-all hover:bg-jne-bg"
+        >
+          {u.active ? "Nonaktifkan" : "Aktifkan"}
+        </button>
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                onDelete(u);
+              }}
+              className="ml-2 rounded-lg bg-jne-red px-3 py-1.5 text-xs font-bold text-white transition-all hover:bg-jne-red-dark"
+            >
+              Ya, hapus
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="ml-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-zinc-500 hover:text-jne-navy"
+            >
+              Batal
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="ml-2 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-red-50"
+          >
+            Hapus
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function AddUserForm({
+  roles,
+  onCancel,
+  onDone,
+  onExpired,
+}: {
+  roles: AssignableRole[];
+  onCancel: () => void;
+  onDone: (message: string) => void;
+  onExpired: () => void;
+}) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState(roles[0]?.role ?? "admin");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const d = await adminJson<{ message: string }>("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password, role, email }),
+      });
+      onDone(d.message);
+    } catch (e) {
+      if (isSessionExpired(e)) return onExpired();
+      setError(e instanceof Error ? e.message : "Gagal membuat akun");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 rounded-2xl border border-jne-border bg-white p-4 shadow-sm">
+      <p className="mb-3 text-sm font-bold text-jne-navy">Akun Baru</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="Username">
+          <input className={cellCls} value={username} onChange={(e) => setUsername(e.target.value)} />
+        </Field>
+        <Field label="Password awal">
+          {/* Password hanya ditetapkan di sini, sekali. Superadmin tidak bisa
+              membacanya kembali dan tidak bisa menggantinya nanti — sesudah
+              akunnya jadi, password adalah urusan pemiliknya. */}
+          <input
+            type="password"
+            className={cellCls}
+            value={password}
+            placeholder="minimal 8 karakter"
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
+        <Field label="Role">
+          <select className={cellCls} value={role} onChange={(e) => setRole(e.target.value)}>
+            {roles.map((r) => (
+              <option key={r.role} value={r.role}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Email ringkasan">
+          <input className={cellCls} value={email} placeholder="opsional" onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+      </div>
+
+      {error && <p className="mt-2 text-xs font-semibold text-jne-red">{error}</p>}
+
+      <div className="mt-3 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg border border-jne-border px-4 py-2 text-xs font-semibold text-zinc-500 transition-all hover:bg-jne-bg"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void submit()}
+          className="rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
+        >
+          {busy ? "Menyimpan…" : "Buat Akun"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ================= Potongan kecil =================
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-zinc-400">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Note({ note }: { note: { ok: boolean; text: string } | null }) {
+  if (!note) return null;
+  return (
+    <div
+      className={`mb-3 rounded-xl border px-4 py-2.5 text-sm font-medium ${
+        note.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-jne-red"
+      }`}
+    >
+      {note.text}
+    </div>
+  );
+}
+
+const cellCls =
+  "w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";

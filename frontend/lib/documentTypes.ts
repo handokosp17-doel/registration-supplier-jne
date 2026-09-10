@@ -1,0 +1,59 @@
+// Jenis dokumen yang dikenal sistem.
+//
+// Dulu daftar ini hidup di dalam formulir registrasi supplier — satu-satunya
+// tempat yang membutuhkannya. Layar superadmin sekarang juga membutuhkannya:
+// kolom "Dokumen wajib" pada objek pajak dan Sertifikat Khusus menyebut nama
+// dokumen, dan nama yang diketik bebas di sana tidak akan pernah cocok dengan
+// dokumen yang benar-benar diminta formulir. Satu salah ketik berarti supplier
+// diberi tahu ia perlu melampirkan sesuatu yang tidak ada kotak unggahnya.
+//
+// Berkas ini sengaja tanpa dependensi apa pun — tanpa React, tanpa alias "@/" —
+// supaya scripts/check-rules.mjs bisa mengimpornya langsung dan mengujinya
+// terhadap kode yang sungguhan, bukan terhadap salinan yang lama-lama basi.
+
+export const DOC_TYPES = [
+  "NPWP",
+  "KTP",
+  "NIB",
+  "Akta Pendirian",
+  "Surat Keterangan Non PKP",
+  "Surat Pengukuhan PKP (SPPKP)",
+  "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
+  "SUKET PP 23 / PP 55 (Legalisir KPP)",
+  "Bukti Setor PPh 0,5%",
+  "SKB PPh 23 (Legalisir KPP)",
+  "Surat Pernyataan Software License",
+  // Dokumen vendor luar negeri. Keduanya OPSIONAL: tanpa DGT dan SKD/COR yang
+  // sah, PPh Pasal 26 dipotong penuh 20% — dan itu keputusan yang boleh diambil
+  // supplier. Mewajibkannya justru menutup pintu bagi yang rela dipotong penuh.
+  "Form DGT",
+  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
+];
+
+/**
+ * Dokumen yang menempel pada satu objek pajak, bukan pada suppliernya.
+ *
+ * Tidak ikut DOC_TYPES karena formulir memperlakukannya berbeda: kartunya
+ * muncul sekali per objek pajak, bukan sekali per registrasi. Tetapi ia tetap
+ * boleh disebut sebagai "dokumen wajib" di layar superadmin.
+ */
+export const BOQ_DOC_TYPES = ["Surat PKS", "Surat Penawaran Harga"];
+
+/** Semua nama dokumen yang sah ditulis pada kolom "Dokumen wajib". */
+export const ALL_DOC_TYPES = [...DOC_TYPES, ...BOQ_DOC_TYPES];
+
+/**
+ * Kolom required_doc disimpan sebagai satu teks berisi nama dokumen yang
+ * dipisah koma. Bentuk itu dipertahankan — seluruh pembacanya, termasuk export
+ * ke ERP, sudah membacanya begitu — jadi yang berubah hanya cara mengisinya.
+ */
+export function parseDocs(value: string): string[] {
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function joinDocs(docs: string[]): string {
+  return docs.join(", ");
+}

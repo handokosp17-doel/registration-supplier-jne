@@ -15,6 +15,9 @@ type PphReference struct {
 	PphCategory      string   `json:"pph_category"`
 	RequiredDoc      string   `json:"required_doc"`
 	RequiresValidity bool     `json:"requires_validity"`
+	// Active=false: tidak lagi ditawarkan ke supplier baru, tetapi registrasi
+	// lama yang menunjuk baris ini tetap terbaca lengkap.
+	Active bool `json:"active"`
 }
 
 // Contact = contact person yang tersimpan (mapping per vendor).
@@ -48,6 +51,7 @@ type SpecialProvision struct {
 	// AppliesTo kosong = semua supplier; "Individual" = hanya perorangan.
 	AppliesTo string `json:"applies_to"`
 	SortOrder int    `json:"sort_order"`
+	Active    bool   `json:"active"`
 }
 
 // TaxMapping = satu objek pajak milik vendor, sudah digabung dengan data referensinya.
@@ -196,6 +200,12 @@ type Vendor struct {
 	// Nil berarti BELUM ditetapkan, bukan berlaku selamanya. Dashboard perlu
 	// membedakan keduanya: yang belum ditetapkan adalah pekerjaan yang belum
 	// selesai, sedangkan yang sudah ditetapkan adalah data yang sedang berjalan.
+	// Vendor yang masuk lewat impor massal master data, bukan pendaftaran
+	// supplier. Statusnya "approved" tanpa satu pun tim pernah memeriksanya —
+	// dan itu harus terbaca, bukan disamarkan.
+	ImportedBy string  `json:"imported_by"`
+	ImportedAt *string `json:"imported_at"`
+
 	ValidUntil    *string `json:"valid_until"`
 	ValiditySetBy string  `json:"validity_set_by"`
 	ValiditySetAt *string `json:"validity_set_at"`

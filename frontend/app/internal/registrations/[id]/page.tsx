@@ -16,6 +16,8 @@ import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
 import ValidityCard from "./ValidityCard";
+import RelationshipCard from "./RelationshipCard";
+import StaffDocumentsCard from "./StaffDocumentsCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
 import { taxObjectGroup } from "@/lib/taxObjects";
@@ -157,6 +159,28 @@ export default function VendorDetailPage() {
             jadi kartunya baru muncul setelah registrasi disetujui. Sebelum itu
             pertanyaannya masih "datanya benar atau tidak", bukan "dipakai
             sampai kapan". */}
+        {/* Hanya untuk vendor hasil impor; komponennya sendiri yang menutup
+            diri untuk yang lain, dan backend menjaga batas yang sama. */}
+        <StaffDocumentsCard
+          vendorId={v.id}
+          importedBy={v.imported_by}
+          documents={v.documents ?? []}
+          myRole={data.my_role}
+          onSaved={load}
+          onSessionExpired={onSessionExpired}
+        />
+
+        {status === "approved" && (
+          <RelationshipCard
+            vendorId={v.id}
+            vendorName={v.vendor_name}
+            value={v.business_relationship}
+            myRole={data.my_role}
+            onSaved={load}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
+
         {status === "approved" && (
           <ValidityCard
             vendorId={v.id}

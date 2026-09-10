@@ -737,7 +737,7 @@ export default function VendorRegistrationDetailPage() {
               <StepChip
                 n={3}
                 label={t("Tulis alasan")}
-                value={tf("{done}/{total} paket", {
+                value={tf("{done}/{total} data", {
                   done: activeGroups.length - missingReasons.length,
                   total: activeGroups.length,
                 })}
@@ -1335,9 +1335,9 @@ function FieldRow({
                       supplier perlu tahu ia sedang menjelaskan APA, bukan
                       sekadar diminta mengisi satu kotak lagi. */}
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-jne-navy px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                    {/* <span className="rounded-full bg-jne-navy px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                       {t("Paket")}
-                    </span>
+                    </span> */}
                     <span className="text-[11px] font-bold text-jne-navy">{t(groupName)}</span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${

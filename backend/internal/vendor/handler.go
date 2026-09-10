@@ -23,7 +23,7 @@ import (
 
 // GET /api/reference/special-provisions — Sertifikat Khusus yang bisa dipilih.
 func GetSpecialProvisions(c *gin.Context) {
-	list, err := SpecialProvisions()
+	list, err := SpecialProvisions(true)
 	if err != nil {
 		httpx.Internal(c, "vendor.GetSpecialProvisions", err)
 		return
@@ -33,24 +33,13 @@ func GetSpecialProvisions(c *gin.Context) {
 
 // GET /api/reference/pph — daftar datar; frontend yang membangun cascade-nya.
 func GetPphReference(c *gin.Context) {
-	rows, err := database.DB.Query(`SELECT id, tax_category, object_category, object_type, qualification,
-		rate, rate_note, pph_category, required_doc, requires_validity
-		FROM pph_reference ORDER BY id`)
+	// Hanya baris aktif. Yang dinonaktifkan superadmin tidak boleh lagi dipilih
+	// supplier baru — tetapi barisnya tetap ada, karena registrasi lama
+	// menunjuk id-nya dan harus tetap terbaca dengan tarif yang berlaku dulu.
+	refs, err := PphReferences(true)
 	if err != nil {
 		httpx.Internal(c, "vendor.GetPphReference", err)
 		return
-	}
-	defer rows.Close()
-
-	refs := []model.PphReference{}
-	for rows.Next() {
-		var r model.PphReference
-		if err := rows.Scan(&r.ID, &r.TaxCategory, &r.ObjectCategory, &r.ObjectType, &r.Qualification,
-			&r.Rate, &r.RateNote, &r.PphCategory, &r.RequiredDoc, &r.RequiresValidity); err != nil {
-			httpx.Internal(c, "vendor.GetPphReference/scan", err)
-			return
-		}
-		refs = append(refs, r)
 	}
 	httpx.OK(c, refs)
 }

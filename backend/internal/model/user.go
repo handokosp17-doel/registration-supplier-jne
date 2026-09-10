@@ -18,8 +18,16 @@ type VendorUser struct {
 }
 
 // StaffUser = akun internal JNE (admin / reviewer).
+//
+// Active dikelola superadmin. Akun yang nonaktif tidak bisa login, tetapi
+// barisnya tetap ada supaya keputusan verifikasi yang pernah dicatat atas
+// namanya tidak kehilangan pemiliknya.
 type StaffUser struct {
-	ID       int    `json:"id"`
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	ID        int    `json:"id"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	RoleLabel string `json:"role_label"`
+	Email     string `json:"email"`
+	Active    bool   `json:"active"`
+	CreatedAt string `json:"created_at"`
 }
