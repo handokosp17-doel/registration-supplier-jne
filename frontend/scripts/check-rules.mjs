@@ -699,7 +699,7 @@ SCAN.forEach(walk);
 // path-nya turun ke baris berikutnya karena panjang. Pembungkusnya ada, hanya
 // tidak berada di baris yang sama. Menengok 160 karakter ke belakang
 // menemukannya tanpa perlu mengurai TypeScript.
-const PEMBUNGKUS = /(apiUrl|vendorJson|adminJson|vendorFetch|adminFetch|postJson)\s*(<[^>]*>)?\s*\($/;
+const PEMBUNGKUS = /(apiUrl|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc)\s*(<[^>]*>)?\s*\($/;
 const liar = [];
 for (const f of semuaBerkas) {
   if (f.endsWith("lib/apiBase.ts")) continue;
@@ -1812,6 +1812,53 @@ cek("berkas lama dibuang setelah baris diperbarui",
 cek("kartu menutup diri untuk vendor biasa", /if \(!importedBy\) return null;/.test(sdCard), true);
 cek("jenis dokumen dipilih dari daftar bersama",
     /import \{ ALL_DOC_TYPES \} from "@\/lib\/documentTypes";/.test(sdCard), true);
+
+// ─── Input supplier manual oleh tim internal ───────────────────────────────
+//
+// Saudara kembar impor massal: sama-sama memasukkan vendor yang tidak
+// mendaftar sendiri, sama-sama menghasilkan baris bertanda, sama-sama hanya
+// untuk Procurement. Bedanya cuma jumlahnya.
+console.log("\nInput supplier oleh tim internal:");
+const intPage = fs.readFileSync("app/internal/registrations/new/page.tsx", "utf8");
+const intCreate = fs.readFileSync("../backend/internal/vendor/internalcreate.go", "utf8");
+const vHandlerSA2 = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+
+// Formulirnya BUKAN salinan — dua salinan berarti dua tempat yang harus
+// diingat setiap kali ada field, aturan validasi, atau jenis dokumen baru.
+cek("memakai formulir supplier yang sama",
+    /import \{ RegistrationForm \} from "@\/app\/supplier\/registrations\/new\/page";/.test(intPage), true);
+cek("formulirnya satu definisi", (frm.match(/export function RegistrationForm\(/g) ?? []).length, 1);
+cek("modenya dinyatakan, bukan ditebak", /<RegistrationForm mode="internal"/.test(intPage), true);
+cek("jalur supplier tetap memakai mode supplier", /<RegistrationForm mode="supplier"/.test(frm), true);
+// Dua mode memakai dua jenis sesi, jadi penjaganya di pembungkus — memanggil
+// salah satu hook secara bersyarat melanggar aturan hook React.
+cek("penjaga sesi ada di pembungkus, bukan di formulir",
+    /if \(guard === "checking"\) return null;\n  return <RegistrationForm mode="supplier"/.test(frm), true);
+cek("formulir tidak memanggil hook penjaga", /const guard = useVendorGuard\(\);/.test(
+  frm.slice(frm.indexOf("export function RegistrationForm("))), false);
+
+// Satu pintu HTTP per mode; keduanya sudah melewati apiUrl.
+cek("pintu HTTP dipilih dari mode", /const req = internal \? adminFetch : vendorFetch;/.test(frm), true);
+cek("dokumen internal lewat staff-documents",
+    /req\(`\/api\/vendors\/\$\{id\}\/staff-documents`/.test(frm), true);
+// Mode internal tidak mengirim ke antrean: barisnya sudah tercatat.
+cek("mode internal melewati langkah submit", /if \(!internal\) \{/.test(frm), true);
+
+// Backend: handlernya tipis, pekerjaannya diserahkan ke Create yang sudah ada.
+cek("hanya Procurement yang boleh menginput", /if !CanSetValidity\(role\) \{/.test(intCreate), true);
+cek("asal-usulnya dipasang lalu diserahkan",
+    /c\.Set\(InternalOriginKey, auth\.Username\(c\)\)\n\tCreate\(c\)/.test(intCreate), true);
+cek("tidak menyalin logika pembuatan registrasi", /INSERT INTO vendors/.test(intCreate), false);
+// Hasilnya sama bentuknya dengan baris impor: tercatat & bertanda.
+cek("lahir tercatat, bukan draft",
+    /statusAwal = workflow\.StatusApproved/.test(vHandlerSA2), true);
+cek("penandanya diisi", /\n\t\t imported_by, imported_at, submitted_at, reviewed_at\)/.test(vHandlerSA2), true);
+cek("supplier biasa tetap lahir sebagai draft",
+    /statusAwal := workflow\.StatusDraft/.test(vHandlerSA2), true);
+cek("tanpa penanda, kolom waktunya tetap kosong",
+    /CASE WHEN \$33 = '' THEN NULL ELSE now\(\) END/.test(vHandlerSA2), true);
+// Tautannya hanya untuk yang berhak; backend tetap penjaga sesungguhnya.
+cek("tautan input hanya untuk Procurement", /staffUrl\("\/registrations\/new"\)/.test(dsh2), true);
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

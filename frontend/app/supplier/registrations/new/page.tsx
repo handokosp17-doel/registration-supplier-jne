@@ -14,6 +14,8 @@ import FilePreview from "@/components/FilePreview";
 import { BANKS, makeNamaBank } from "@/lib/banks";
 import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
+import { adminFetch } from "@/lib/adminAuth";
+import { staffUrl } from "@/lib/staffPath";
 import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDraft } from "@/lib/formDraft";
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
@@ -349,18 +351,58 @@ const PRISTINE_DRAFT = JSON.stringify({
   villageManual: false,
 } satisfies DraftData);
 
+/**
+ * Siapa yang sedang mengisi formulir ini.
+ *
+ *   supplier  — pemilik datanya sendiri. Hasilnya draft, lalu masuk antrean
+ *               verifikasi tiga tim.
+ *   internal  — tim Procurement mengisikan untuk supplier yang tidak mendaftar
+ *               sendiri. Hasilnya langsung tercatat dan ditandai, persis seperti
+ *               baris yang masuk lewat impor massal — lihat catatan panjang di
+ *               backend/internal/vendor/staffdoc.go tentang kenapa keduanya
+ *               harus tetap bisa dibedakan.
+ */
+export type FormMode = "supplier" | "internal";
+
 export default function NewRegistrationPage() {
-  const router = useRouter();
   // Form ini hanya untuk supplier yang sudah masuk, supaya setiap registrasi
   // punya pemilik dan statusnya bisa dipantau.
   const guard = useVendorGuard();
-  const { t, tf } = useI18n();
   const [profile, setProfile] = useState<VendorProfile | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setProfile(getVendorProfile());
   }, []);
+
+  // Penjaga sesi dipindahkan ke pembungkus, bukan di dalam formulirnya: dua
+  // mode memakai dua jenis sesi, dan memanggil salah satu hook secara
+  // bersyarat melanggar aturan hook React.
+  if (guard === "checking") return null;
+  return <RegistrationForm mode="supplier" account={profile?.email ?? ""} />;
+}
+
+export function RegistrationForm({ mode, account }: { mode: FormMode; account: string }) {
+  const router = useRouter();
+  const { t, tf } = useI18n();
+  const internal = mode === "internal";
+
+  // Satu pintu HTTP untuk kedua mode. Keduanya sudah melewati apiUrl dan
+  // menyisipkan token sesinya masing-masing.
+  const req = internal ? adminFetch : vendorFetch;
+
+  // Jalur unggah dokumen berbeda per mode. Yang internal melewati
+  // staff-documents, yang hanya terbuka untuk vendor bertanda hasil input
+  // internal — penjaganya ada di backend/internal/vendor/staffdoc.go.
+  //
+  // Alamatnya ditulis utuh di dalam pemanggilnya, bukan dirakit lalu dioper:
+  // scripts/check-rules.mjs memastikan setiap "/api/..." menempel pada fungsi
+  // yang sudah melewati apiUrl, dan merakitnya lebih dulu membuat pemeriksa itu
+  // buta.
+  const uploadDoc = (id: number, fd: FormData) =>
+    internal
+      ? req(`/api/vendors/${id}/staff-documents`, { method: "POST", body: fd })
+      : req(`/api/vendors/${id}/documents`, { method: "POST", body: fd });
 
   const [refs, setRefs] = useState<PphReference[]>([]);
   const [provisions, setProvisions] = useState<SpecialProvision[]>([]);
@@ -1358,7 +1400,7 @@ export default function NewRegistrationPage() {
 
     setSubmitting(true);
     try {
-      const res = await vendorFetch("/api/vendors", {
+      const payload = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1394,7 +1436,10 @@ export default function NewRegistrationPage() {
           primary_contact: contacts[0]?.phone ?? "",
           mappings,
         }),
-      });
+      };
+      const res = internal
+        ? await req("/api/internal/vendors", payload)
+        : await req("/api/vendors", payload);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal menyimpan");
 
@@ -1411,7 +1456,7 @@ export default function NewRegistrationPage() {
         fd.append("valid_to", d.validTo);
         fd.append("file", d.file);
         try {
-          const up = await vendorFetch(`/api/vendors/${data.id}/documents`, { method: "POST", body: fd });
+          const up = await uploadDoc(data.id, fd);
           if (up.ok) uploaded++;
           else failed++;
         } catch {
@@ -1433,7 +1478,7 @@ export default function NewRegistrationPage() {
         fd.append("file", b.passbook);
         if (bankIds[i]) fd.append("bank_account_id", String(bankIds[i]));
         try {
-          const up = await vendorFetch(`/api/vendors/${data.id}/documents`, { method: "POST", body: fd });
+          const up = await uploadDoc(data.id, fd);
           if (up.ok) uploaded++;
           else failed++;
         } catch {
@@ -1459,7 +1504,7 @@ export default function NewRegistrationPage() {
           fd.append("file", rd.file);
           if (mappingIds[index]) fd.append("mapping_id", String(mappingIds[index]));
           try {
-            const up = await vendorFetch(`/api/vendors/${data.id}/documents`, { method: "POST", body: fd });
+            const up = await uploadDoc(data.id, fd);
             if (up.ok) uploaded++;
             else failed++;
           } catch {
@@ -1470,12 +1515,16 @@ export default function NewRegistrationPage() {
 
       // Registrasi dibuat sebagai draft; setelah semua dokumen terupload barulah
       // dikirim ke antrean verifikasi supaya reviewer tidak menerima data setengah jadi.
+      // Mode internal tidak mengirim ke antrean: barisnya sudah tercatat
+      // sebagai data master begitu dibuat. Yang tersisa hanya dokumennya.
       let submitted = true;
-      try {
-        const sub = await vendorFetch(`/api/vendor/registrations/${data.id}/submit`, { method: "POST" });
-        submitted = sub.ok;
-      } catch {
-        submitted = false;
+      if (!internal) {
+        try {
+          const sub = await req(`/api/vendor/registrations/${data.id}/submit`, { method: "POST" });
+          submitted = sub.ok;
+        } catch {
+          submitted = false;
+        }
       }
 
       // Datanya sudah ada di server; draf di peramban tidak lagi mewakili apa pun.
@@ -1484,6 +1533,10 @@ export default function NewRegistrationPage() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       if (err instanceof Error && err.message === "SESSION_EXPIRED") {
+        if (internal) {
+          router.replace(staffUrl("/login?expired=1"));
+          return;
+        }
         clearVendorSession();
         router.replace("/supplier/login");
         return;
@@ -1599,8 +1652,8 @@ export default function NewRegistrationPage() {
 
   // --- Pulihkan draf begitu identitas akun diketahui ---
   useEffect(() => {
-    if (!profile) return;
-    const key = draftKey(profile.email);
+    if (!account) return;
+    const key = draftKey((internal ? "internal:" : "") + account);
     keyRef.current = key;
 
     const restore = async () => {
@@ -1651,7 +1704,7 @@ export default function NewRegistrationPage() {
     };
 
     void restore();
-  }, [profile]);
+  }, [account, internal]);
 
   // --- Simpan setiap perubahan, ditunda sesaat ---
   useEffect(() => {
@@ -1699,9 +1752,6 @@ export default function NewRegistrationPage() {
   const section = "rounded-2xl border border-jne-border bg-white p-4 shadow-sm animate-fade-in sm:p-6";
   const sectionTitle = "mb-5 flex flex-wrap items-center gap-2 border-b border-jne-border/50 pb-3 text-sm font-bold uppercase tracking-wider text-jne-navy";
 
-  // Tunggu pengecekan sesi selesai supaya form tidak sempat tampil untuk user yang belum masuk.
-  if (guard === "checking") return null;
-
   return (
     <div className="min-h-screen bg-jne-bg pb-16">
       {/* ===== JNE-style Navbar ===== */}
@@ -1719,8 +1769,8 @@ export default function NewRegistrationPage() {
             />
             <div className="hidden sm:block h-8 w-px bg-jne-border"></div>
             <div className="hidden sm:block">
-              <h1 className="text-sm font-bold text-jne-navy">{t("Pendaftaran Supplier")}</h1>
-              <p className="text-[11px] text-zinc-400">{profile?.email || t("Formulir registrasi")}</p>
+              <h1 className="text-sm font-bold text-jne-navy">{internal ? t("Input Supplier oleh Tim Internal") : t("Pendaftaran Supplier")}</h1>
+              <p className="text-[11px] text-zinc-400">{account || t("Formulir registrasi")}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -1740,10 +1790,10 @@ export default function NewRegistrationPage() {
               </span>
             )}
             <Link
-              href="/supplier"
+              href={internal ? staffUrl() : "/supplier"}
               className="rounded-lg border border-jne-border px-4 py-2 text-sm font-semibold text-jne-navy transition-all duration-200 hover:bg-jne-bg"
             >
-              {t("← Portal Supplier")}
+              {internal ? t("← Dashboard") : t("← Portal Supplier")}
             </Link>
           </div>
         </div>
@@ -1759,9 +1809,11 @@ export default function NewRegistrationPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold text-jne-navy">{t("Terima Kasih!")}</h2>
+            <h2 className="text-2xl font-bold text-jne-navy">{internal ? t("Supplier Tercatat") : t("Terima Kasih!")}</h2>
             <p className="mt-2 text-sm text-zinc-600">
-              {done.submitted
+              {internal
+                ? t("Data supplier tercatat sebagai data master dan ditandai sebagai input tim internal. Dokumen yang belum lengkap bisa ditambahkan dari halaman detailnya.")
+                : done.submitted
                 ? t("Pendaftaran Anda sudah masuk antrean verifikasi. Hasilnya akan dikirim ke email Anda.")
                 : t("Data Anda tersimpan, tetapi belum berhasil dikirim untuk verifikasi. Buka Portal Supplier untuk mengirimnya.")}
             </p>
@@ -1789,10 +1841,10 @@ export default function NewRegistrationPage() {
                 menawarkan sama sekali. */}
             <div className="mt-6 flex justify-center">
               <Link
-                href={`/supplier/registrations/${done.id}`}
+                href={internal ? staffUrl(`/registrations/${done.id}`) : `/supplier/registrations/${done.id}`}
                 className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow"
               >
-                {t("Lihat Status Registrasi")}
+                {internal ? t("Buka Detail Supplier") : t("Lihat Status Registrasi")}
               </Link>
             </div>
           </div>

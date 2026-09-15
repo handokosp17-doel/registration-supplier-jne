@@ -180,6 +180,10 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	g.GET("/email-queue", emailqueue.Get)
 	g.POST("/email-queue/retry", emailqueue.Retry)
 
+	// Input supplier satu per satu oleh tim internal. Hasilnya sama bentuknya
+	// dengan baris impor massal — lihat vendor/internalcreate.go.
+	g.POST("/internal/vendors", vendor.CreateByStaff)
+
 	// Impor massal master data vendor. Pratinjau tidak menyentuh database sama
 	// sekali; commit menolak berkas yang berbeda dari yang dipratinjau.
 	// Pembatasannya di dalam handler, sama seperti masa berlaku.

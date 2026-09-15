@@ -88,6 +88,20 @@ func Create(c *gin.Context) {
 		ownerID = uid
 	}
 
+	// Registrasi yang diisikan tim internal lahir sudah tercatat, bukan draft.
+	//
+	// Tidak ada akun supplier di balik namanya, jadi tidak ada siapa pun yang
+	// akan menekan "Kirim untuk Verifikasi" — dan memasukkannya ke antrean
+	// berarti meminta tiga tim memeriksa data yang baru saja diketik rekannya
+	// sendiri. Penandanya diisi supaya barisnya tetap bisa dibedakan dari
+	// "approved" yang berarti tiga tim sudah mencentang; lihat catatan panjang
+	// di staffdoc.go.
+	internalBy := c.GetString(InternalOriginKey)
+	statusAwal := workflow.StatusDraft
+	if internalBy != "" {
+		statusAwal = workflow.StatusApproved
+	}
+
 	var vendorID int
 	err = tx.QueryRow(`INSERT INTO vendors
 		(vendor_name, record_type, vendor_tax_category, address_type, address, country, province, city,
@@ -95,8 +109,13 @@ func Create(c *gin.Context) {
 		 contact_name, contact_type, email, phone, mobile, fax, primary_contact,
 		 npwp_name, npwp_address, npwp_16, npwp_nitku, pkp_status,
 		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_country, bank_group,
-		 owner_user_id, status, review_stage)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,0)
+		 owner_user_id, status, review_stage,
+		 imported_by, imported_at, submitted_at, reviewed_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,0,
+		        $33,
+		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
+		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
+		        CASE WHEN $33 = '' THEN NULL ELSE now() END)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
 		countryOr(in.Country), in.Province, in.City, in.District, in.Village, in.PostalCode,
@@ -107,7 +126,7 @@ func Create(c *gin.Context) {
 		// utama oleh syncPrimaryBankFromAccounts di bawah, supaya hanya ada satu
 		// jalur yang menuliskannya dan keduanya tidak bisa berbeda.
 		in.PaymentMethod, "", "", "", "", DefaultCountry, "",
-		ownerID, workflow.StatusDraft,
+		ownerID, statusAwal, internalBy,
 	).Scan(&vendorID)
 	if err != nil {
 		httpx.Internal(c, "vendor.Create/insert", err)

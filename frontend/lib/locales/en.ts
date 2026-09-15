@@ -146,6 +146,13 @@ export const en: Record<string, string> = {
   "Terlama menunggu {n} hari": "Longest wait: {n} days",
   "Terdaftar": "Registered",
   "Impor": "Imported",
+  "+ Supplier": "+ Supplier",
+  "Input Supplier oleh Tim Internal": "Supplier Entry by Internal Team",
+  "← Dashboard": "← Dashboard",
+  "Supplier Tercatat": "Supplier Recorded",
+  "Data supplier tercatat sebagai data master dan ditandai sebagai input tim internal. Dokumen yang belum lengkap bisa ditambahkan dari halaman detailnya.":
+    "The supplier is recorded as master data and marked as internal-team entry. Any missing documents can be added from its detail page.",
+  "Buka Detail Supplier": "Open Supplier Details",
   "Diimpor oleh {oleh} pada {kapan}": "Imported by {oleh} on {kapan}",
   "Hubungan Bisnis": "Business Relationship",
   "Apakah vendor sudah boleh ditransaksikan": "Whether this vendor may be transacted with yet",
@@ -879,7 +886,7 @@ export const en: Record<string, string> = {
   "Tulis alasan": "Write a reason",
   "{n} dipilih": "{n} selected",
   "{n} berubah": "{n} changed",
-  "{done}/{total} paket": "{done}/{total} packages",
+  "{done}/{total} data": "{done}/{total} packages",
   "Centang kotak di kiri data yang ingin diubah.":
     "Tick the box to the left of the data you want to change.",
   "Kolom isiannya muncul di baris yang dicentang.":

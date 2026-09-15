@@ -289,6 +289,15 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 setiap kali dibuka menjawab "bukan hak Anda". */}
             {canSetValidity && (
               <Link
+                href={staffUrl("/registrations/new")}
+                title="Input satu supplier secara manual"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
+              >
+                {t("+ Supplier")}
+              </Link>
+            )}
+            {canSetValidity && (
+              <Link
                 href={staffUrl("/import")}
                 title="Impor massal master data vendor dari Excel"
                 className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
