@@ -18,6 +18,7 @@
 // untuk registrasi ini".
 
 import { useRef, useState } from "react";
+import FilePicker from "@/components/FilePicker";
 import { VendorDocument } from "@/lib/types";
 import { adminFetch, adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { ALL_DOC_TYPES } from "@/lib/documentTypes";
@@ -152,20 +153,21 @@ function DocRow({
           {/* Mengganti berkas memperbarui baris yang sama — nomor dokumen dan
               masa berlakunya tetap. Membuat baris baru akan menghasilkan dua
               dokumen berjenis sama yang salah satunya sudah tidak berlaku. */}
-          <input
-            ref={fileRef}
-            type="file"
+          <FilePicker
+            inputRef={fileRef}
+            hidden
             accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
+            /* Tanpa onReject: kotaknya memang disembunyikan, tetapi pesan
+               penolakannya tetap digambar di baris dokumen ini — tempat yang
+               paling dekat dengan tombol yang barusan ditekan. */
+            onPick={(f) => {
               if (!f) return;
               const form = new FormData();
               form.append("file", f);
               form.append("doc_type", doc.doc_type);
               form.append("replace_document_id", String(doc.id));
               void onReplace(form);
-              e.target.value = "";
+              if (fileRef.current) fileRef.current.value = "";
             }}
           />
           <button
@@ -247,10 +249,13 @@ function AddForm({ busy, onSubmit }: { busy: boolean; onSubmit: (form: FormData)
         </label>
         <label className="block">
           <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Berkas</span>
-          <input
-            ref={fileRef}
-            type="file"
+          <FilePicker
+            inputRef={fileRef}
             accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+            /* Berkasnya dibaca lewat ref saat tombol Unggah ditekan, bukan
+               disimpan ke state. FilePicker sudah mengosongkan kotaknya bila
+               terlalu besar, jadi yang terbaca nanti memang kosong. */
+            onPick={() => undefined}
             className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
           />
         </label>

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"backend/internal/database"
 	"backend/internal/model"
 )
@@ -22,6 +24,7 @@ var (
 	ErrCodeExpired      = errors.New("kode aktivasi kedaluwarsa")
 	ErrTooManyAttempts  = errors.New("terlalu banyak percobaan kode")
 	ErrAlreadyVerified  = errors.New("akun sudah aktif")
+	ErrSamePassword     = errors.New("password baru sama dengan yang lama")
 )
 
 // maxVerifyAttempts membatasi percobaan kode sebelum kodenya dihanguskan dan
@@ -119,9 +122,37 @@ func createVendorAccount(email, name, passwordHash, verifyToken string, verified
 // percobaan dari nol (dipakai saat pendaftaran dan saat kirim ulang kode).
 func setVerificationCode(userID int, code string, ttl time.Duration) error {
 	_, err := database.DB.Exec(`UPDATE vendor_users
-		SET verify_token = $1, verify_expires_at = now() + $2::interval, verify_attempts = 0
+		SET verify_token = $1, verify_expires_at = now() + $2::interval,
+		    verify_attempts = 0, verify_sent_at = now()
 		WHERE id = $3`, code, intervalOf(ttl), userID)
 	return err
+}
+
+// resendCooldownLeft menjawab berapa lama lagi sebelum akun ini boleh minta
+// kode baru. Nol berarti boleh sekarang.
+//
+// Jumlah pengiriman TIDAK dibatasi — yang dibatasi hanya jedanya. Kode hanya
+// berumur dua menit dan hangus setelah lima kali salah, jadi meminta yang baru
+// adalah hal yang wajar dan sering; yang perlu dicegah cuma satu alamat email
+// dibanjiri berkali-kali dalam semenit.
+//
+// Dihitung dari kolom di database, bukan dari ingatan proses: backend yang
+// restart tidak boleh menghapus jeda yang sedang berjalan, dan dua instance
+// tidak boleh punya hitungan sendiri-sendiri.
+func resendCooldownLeft(userID int, cooldown time.Duration) (time.Duration, error) {
+	var sisa sql.NullFloat64
+	err := database.DB.QueryRow(`
+		SELECT EXTRACT(EPOCH FROM (verify_sent_at + $2::interval - now()))
+		FROM vendor_users WHERE id = $1`, userID, intervalOf(cooldown)).Scan(&sisa)
+	if err != nil {
+		return 0, err
+	}
+	// NULL = belum pernah dikirim sama sekali (akun lama, atau kolomnya baru
+	// ditambahkan). Tidak ada jeda yang perlu ditunggu.
+	if !sisa.Valid || sisa.Float64 <= 0 {
+		return 0, nil
+	}
+	return time.Duration(sisa.Float64 * float64(time.Second)), nil
 }
 
 // verifyCode memeriksa kode aktivasi milik sebuah email.
@@ -147,30 +178,38 @@ func verifyCode(email, code string) (vendorAccount, error) {
 		return vendorAccount{}, err
 	}
 
+	// Setiap jalur gagal di bawah ini mengembalikan AKUN-nya, bukan struct
+	// kosong.
+	//
+	// Pemanggilnya memakai akun itu untuk menyusun pesan — "sisa 4 kesempatan"
+	// dibaca dari barisnya. Struct kosong berarti id 0, tidak ada baris dengan
+	// id itu, dan hitungannya jatuh ke nol: percobaan salah yang PERTAMA pun
+	// mengaku "sisa 0 kesempatan", dan pengguna mengira kodenya sudah hangus
+	// padahal masih ada empat kesempatan lagi.
 	if !storedCode.Valid || storedCode.String == "" {
-		return vendorAccount{}, ErrCodeExpired
+		return account, ErrCodeExpired
 	}
 	if attempts >= maxVerifyAttempts {
-		return vendorAccount{}, ErrTooManyAttempts
+		return account, ErrTooManyAttempts
 	}
 	if !expiresAt.Valid || expiresAt.Time.Before(time.Now()) {
-		return vendorAccount{}, ErrCodeExpired
+		return account, ErrCodeExpired
 	}
 
 	if subtle.ConstantTimeCompare([]byte(storedCode.String), []byte(code)) != 1 {
 		if _, err := database.DB.Exec(
 			`UPDATE vendor_users SET verify_attempts = verify_attempts + 1 WHERE id = $1`,
 			account.ID); err != nil {
-			return vendorAccount{}, err
+			return account, err
 		}
 		if attempts+1 >= maxVerifyAttempts {
 			// Hanguskan kodenya sekalian supaya tidak bisa dicoba lagi.
 			_, _ = database.DB.Exec(
 				`UPDATE vendor_users SET verify_token = NULL, verify_expires_at = NULL WHERE id = $1`,
 				account.ID)
-			return vendorAccount{}, ErrTooManyAttempts
+			return account, ErrTooManyAttempts
 		}
-		return vendorAccount{}, ErrCodeInvalid
+		return account, ErrCodeInvalid
 	}
 
 	if _, err := database.DB.Exec(`UPDATE vendor_users
@@ -184,11 +223,18 @@ func verifyCode(email, code string) (vendorAccount, error) {
 }
 
 // remainingVerifyAttempts dipakai untuk memberi tahu sisa kesempatan pada pesan error.
+// remainingVerifyAttempts menjawab berapa kali lagi kode boleh dicoba.
+//
+// -1 berarti TIDAK DIKETAHUI, bukan nol. Barisnya gagal dibaca adalah keadaan
+// yang berbeda dari jatah yang habis, dan menjawab nol pada keduanya membuat
+// kegagalan baca terbaca sebagai "kode Anda sudah hangus" — kalimat yang
+// membuat orang berhenti mencoba padahal kodenya masih hidup. Pemanggilnya
+// yang memutuskan cara menyebut ketidaktahuan itu.
 func remainingVerifyAttempts(userID int) int {
 	var attempts int
 	if err := database.DB.QueryRow(
 		`SELECT verify_attempts FROM vendor_users WHERE id = $1`, userID).Scan(&attempts); err != nil {
-		return 0
+		return -1
 	}
 	remaining := maxVerifyAttempts - attempts
 	if remaining < 0 {
@@ -206,13 +252,51 @@ func setResetToken(userID int, token string, ttl time.Duration) error {
 
 // consumeResetToken mengganti password dan menghanguskan token reset.
 // Sekalian menandai email terverifikasi: pemilik token terbukti bisa membuka inbox-nya.
-func consumeResetToken(token, passwordHash string) (vendorAccount, error) {
+// findByResetToken membaca akun pemilik sebuah tautan reset yang masih berlaku.
+//
+// Dipakai dua kali: sekali untuk menampilkan email pemiliknya di halaman reset,
+// dan sekali lagi saat menyimpan — untuk membandingkan password barunya dengan
+// yang lama.
+func findByResetToken(token string) (vendorAccount, error) {
+	row := database.DB.QueryRow(
+		`SELECT `+vendorAccountColumns+` FROM vendor_users
+		 WHERE reset_token = $1 AND reset_expires_at > now()`, token)
+	return scanVendorAccount(row)
+}
+
+// consumeResetToken memasang password baru dan menghanguskan tautannya.
+//
+// Password barunya dibandingkan dulu dengan yang lama. Mengizinkan keduanya
+// sama membuat seluruh alur ini tidak berarti apa-apa: orang yang mereset
+// karena curiga passwordnya bocor akan mengetik password yang sama, menerima
+// layar "berhasil", dan pulang dengan keyakinan bahwa ia sudah menggantinya.
+//
+// Perbandingannya memakai bcrypt, bukan menyamakan hash: dua hash dari kata
+// yang sama tidak pernah identik karena salt-nya berbeda tiap kali.
+func consumeResetToken(token, newPassword string) (vendorAccount, error) {
+	account, err := findByResetToken(token)
+	if err != nil {
+		return vendorAccount{}, err
+	}
+	if account.PasswordHash != "" &&
+		bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(newPassword)) == nil {
+		return vendorAccount{}, ErrSamePassword
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return vendorAccount{}, err
+	}
+
+	// Tautannya dihanguskan dalam statement yang sama dengan pemasangan
+	// passwordnya. Dua statement terpisah membuka celah dua permintaan yang
+	// datang bersamaan sama-sama lolos dengan tautan yang sama.
 	var id int
-	err := database.DB.QueryRow(`
+	err = database.DB.QueryRow(`
 		UPDATE vendor_users
 		SET password_hash = $2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE
 		WHERE reset_token = $1 AND reset_expires_at > now()
-		RETURNING id`, token, passwordHash).Scan(&id)
+		RETURNING id`, token, string(hash)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return vendorAccount{}, ErrNotFound
 	}

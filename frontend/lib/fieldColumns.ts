@@ -23,11 +23,11 @@
  * satu email, dan tempatnya di level vendor — bukan di tiap kontak.
  */
 export const CONTACT_COLUMNS: { col: string; label: string }[] = [
-  { col: "first_name", label: "Nama Depan Kontak" },
-  { col: "last_name", label: "Nama Belakang Kontak" },
+  { col: "first_name", label: "Nama Depan" },
+  { col: "last_name", label: "Nama Belakang" },
   { col: "contact_type", label: "Tipe Kontak" },
-  { col: "phone", label: "No. HP 1" },
-  { col: "phone2", label: "No. HP 2" },
+  { col: "phone", label: "Nomor Handphone 1" },
+  { col: "phone2", label: "Nomor Handphone 2" },
 ];
 
 /**
@@ -41,13 +41,38 @@ export const BANK_COLUMNS: { col: string; label: string }[] = [
   { col: "bank_group", label: "Bank Grup" },
   { col: "bank_currency", label: "Mata Uang" },
   { col: "bank_account_name", label: "Nama Pemilik Rekening" },
-  { col: "bank_account_number", label: "Nomor Rekening" },
+  { col: "bank_account_number", label: "Nomor Rekening Bank" },
+];
+
+/**
+ * Kolom objek pajak yang bisa diubah supplier.
+ *
+ * Hanya empat, karena tabel vendor_tax_mappings memang hanya menyimpan empat
+ * hal. Jenis Transaksi Pajak, Objek Pajak Supplier, Kualifikasi, Tarif PPh,
+ * Kategori PPh, dan Dokumen Wajib semuanya dibaca server lewat JOIN ke baris
+ * referensi yang ditunjuk `pph_reference_id` — jadi memilih baris lain mengubah
+ * keenamnya sekaligus, dan tidak ada jalan bagi keenamnya untuk saling
+ * bertentangan.
+ *
+ * `note` adalah satu-satunya kalimat yang ditulis supplier sendiri di sini, dan
+ * ia hanya berarti untuk objek pajak yang bernama "Lain-lain".
+ *
+ * Subjek Pajak Supplier tidak ada di sini: ia dikunci satu untuk seluruh
+ * registrasi. Pilihan yang ditawarkan disaring ke subjek pajak yang sekarang,
+ * dan server menolak yang di luar itu.
+ */
+export const MAPPING_COLUMNS: { col: string; label: string }[] = [
+  { col: "pph_reference_id", label: "Objek Pajak Supplier" },
+  { col: "special_provision_id", label: "Sertifikat Khusus" },
+  { col: "note", label: "Keterangan Objek Pajak" },
+  { col: "kode_boq", label: "Kode Pajak dalam BOQ" },
 ];
 
 /** Kolom yang membentuk satu baris data majemuk; kosong untuk nilai tunggal. */
 export function columnsOf(reviewKey: string): { col: string; label: string }[] {
   if (reviewKey.startsWith("contact.")) return CONTACT_COLUMNS;
   if (reviewKey.startsWith("bank.")) return BANK_COLUMNS;
+  if (reviewKey.startsWith("mapping.")) return MAPPING_COLUMNS;
   return [];
 }
 
@@ -74,7 +99,6 @@ export function fixKeysOf(reviewKey: string): string[] {
   if (isColumnKey(reviewKey)) return [reviewKey];
   const cols = columnsOf(reviewKey);
   if (cols.length > 0) return cols.map((c) => `${reviewKey}.${c.col}`);
-  if (reviewKey.startsWith("mapping.")) return [`${reviewKey}.kode_boq`];
   return []; // document.* diganti lewat unggah berkas
 }
 

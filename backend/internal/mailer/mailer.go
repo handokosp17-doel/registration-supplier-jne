@@ -99,4 +99,12 @@ Tim Vendor Management JNE
 Email ini dikirim otomatis, mohon tidak membalas.`
 
 // portalURL = tautan ke portal supplier, dipakai di hampir semua email.
-func portalURL() string { return config.Get().Server.FrontendURL + "/supplier" }
+func portalURL() string { return config.Get().SupplierURL() }
+
+// staffURL = tautan ke konsol tim internal.
+//
+// Sengaja berbeda dari portalURL: akar situs adalah halaman supplier, jadi
+// email tim yang menaut ke sana mengirim verifikator ke tempat yang salah.
+// Alamat konsolnya disamarkan dan hanya diketahui lewat STAFF_PATH, maka
+// tautannya dirakit di satu tempat ini saja.
+func staffURL() string { return config.Get().StaffURL() }

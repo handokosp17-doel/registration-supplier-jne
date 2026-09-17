@@ -73,6 +73,13 @@ ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NUL
 -- verify_token menyimpan kode aktivasi 6 digit yang dikirim lewat email.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_expires_at TIMESTAMPTZ;
+-- Kapan kode terakhir dikirim. Dipakai menegakkan jeda antar pengiriman.
+--
+-- Disimpan sendiri, tidak diturunkan dari verify_expires_at: keduanya kebetulan
+-- sama-sama dua menit sekarang, tetapi keduanya menjawab pertanyaan berbeda
+-- (berapa lama kode berlaku vs berapa lama harus menunggu sebelum minta lagi)
+-- dan mengubah salah satunya tidak boleh diam-diam mengubah yang lain.
+ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;
 -- Jumlah kode salah yang sudah dicoba. Kode 6 digit hanya punya sejuta
 -- kemungkinan, jadi percobaan harus dibatasi.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_attempts INT NOT NULL DEFAULT 0;
@@ -237,7 +244,16 @@ ALTER TABLE vendor_tax_mappings DROP COLUMN IF EXISTS doc_valid_to;
 
 -- Sertifikat Khusus yang melekat pada satu objek pajak. NULL = tarif normal.
 ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS special_provision_id INT
-	REFERENCES special_provisions(id) ON DELETE SET NULL;`
+	REFERENCES special_provisions(id) ON DELETE SET NULL;
+
+-- Keterangan bebas untuk objek pajak yang namanya sendiri tidak menjelaskan apa
+-- pun.
+--
+-- Beberapa baris referensi memang bernama "Lain-lain" — itu jawaban yang jujur
+-- di tabel master, tetapi tidak berarti apa-apa di sebuah registrasi. Tanpa
+-- kolom ini, verifikator melihat "Lain-lain" dan harus bertanya balik ke
+-- supplier apa yang sebenarnya dimaksud.
+ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';`
 
 // ---------- Dokumen & kontak ----------
 
@@ -669,6 +685,34 @@ func backfill() {
 			`UPDATE pph_reference SET required_doc = replace(required_doc, ' + ', ', ')`},
 		{"submitted_at data lama diisi dari created_at",
 			`UPDATE vendors SET submitted_at = created_at WHERE submitted_at IS NULL`},
+
+		// Tarif SMU dipecah dua: yang dibayar ke supplier, dan admin fee-nya.
+		//
+		// Keduanya memang ada dan memang mirip — bedanya baris Airlines selalu
+		// berupa "Admin Fee ...". Selama keduanya satu object_category,
+		// supplier harus membedakan delapan belas baris yang namanya berpasangan
+		// dalam satu daftar. Registrasi lama menunjuk id barisnya, bukan nama
+		// kategorinya, jadi mereka ikut pindah tanpa perlu disentuh.
+		{"Tarif SMU Supplier dipisah dari Tarif SMU Airlines",
+			`UPDATE pph_reference SET object_category = 'Tarif SMU Supplier'
+			 WHERE object_category = 'Tarif SMU Airlines'
+			   AND object_type NOT LIKE 'Admin Fee%'`},
+
+		// Jenis dokumennya disebut "SKET Legalisir KPP" di seluruh tabel
+		// referensi, tetapi daftar unggahan memakai nama panjang bernomor
+		// peraturan. Dua nama untuk satu berkas, dan nomor peraturannya ikut
+		// basi setiap kali aturannya diganti.
+		{"nama dokumen SUKET PP 23 / PP 55 disamakan",
+			`UPDATE vendor_documents SET doc_type = 'SKET Legalisir KPP'
+			 WHERE doc_type = 'SUKET PP 23 / PP 55 (Legalisir KPP)'`},
+
+		// Sertifikat Khusus "setor sendiri" dicabut atas permintaan tim Tax.
+		// DINONAKTIFKAN, bukan dihapus: registrasi lama menunjuk barisnya dan
+		// harus tetap terbaca dengan tarif yang berlaku dulu. Baris yang sudah
+		// disunting superadmin tidak disentuh — keputusannya lebih baru.
+		{"Sertifikat Khusus setor sendiri dinonaktifkan",
+			`UPDATE special_provisions SET active = FALSE
+			 WHERE code = 'umkm_setor_sendiri' AND edited = FALSE`},
 	}
 	for _, s := range steps {
 		if _, err := DB.Exec(s.sql); err != nil {

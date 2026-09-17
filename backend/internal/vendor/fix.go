@@ -7,7 +7,7 @@ package vendor
 //
 //	vendor.<kolom>          → kolom di tabel vendors
 //	contact.<id>.<kolom>    → satu kolom pada satu contact person
-//	mapping.<id>.kode_boq   → Kode BOQ satu objek pajak
+//	mapping.<id>.<kolom>    → satu kolom pada satu objek pajak
 //	bank.<id>.<kolom>       → satu kolom pada satu rekening bank
 //
 // Dokumen tidak lewat sini — penggantiannya butuh unggah berkas
@@ -95,11 +95,11 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 		}
 		err = fixBankColumn(tx, vendorID, parts[1], parts[2], value)
 
-	case len(parts) == 3 && parts[0] == "mapping" && parts[2] == "kode_boq":
+	case len(parts) == 3 && parts[0] == "mapping" && mappingEditableColumns[parts[2]]:
 		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
-			before = currentFieldValue(tx, "vendor_tax_mappings", "kode_boq", "id", id, vendorID)
+			before = mappingFieldBefore(tx, parts[2], id, vendorID)
 		}
-		err = fixMappingBoq(tx, vendorID, parts[1], value)
+		err = fixMappingColumn(tx, vendorID, parts[1], parts[2], value)
 
 	default:
 		return fmt.Errorf("Field tidak dikenal: %s", key)
@@ -110,7 +110,12 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 
 	// Hanya nilai yang benar-benar berubah yang masuk riwayat — menekan
 	// "sudah sesuai" tidak menghasilkan baris apa pun.
-	LogFieldChange(tx, vendorID, revision, key, label, before, value, ActorSupplier)
+	//
+	// Yang dicatat kalimatnya, bukan id-nya: riwayat berisi "Objek Pajak
+	// Supplier: 41 → 58" tidak bisa dibaca siapa pun setahun dari sekarang,
+	// dan riwayat memang dibuat untuk dibaca belakangan.
+	LogFieldChange(tx, vendorID, revision, key, label, before,
+		describeProposedValue(key, value), ActorSupplier)
 
 	reviewKey := reviewKeyOf(key)
 	if err := invalidateFieldReview(tx, vendorID, reviewKey); err != nil {
@@ -215,15 +220,197 @@ func fixBankColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error 
 	return nil
 }
 
-func fixMappingBoq(tx *sql.Tx, vendorID int, rawID, value string) error {
+// Kolom objek pajak yang boleh diubah supplier.
+//
+// Hanya tiga, karena tabel vendor_tax_mappings memang hanya menyimpan tiga hal:
+// baris mana di tabel referensi pajak yang dipilih, Sertifikat Khusus mana yang
+// menyertainya, dan nomor BOQ-nya. Jenis Transaksi, Objek Pajak, Kualifikasi,
+// Tarif, Kategori PPh, dan Dokumen Wajib semuanya dibaca lewat JOIN ke
+// pph_reference — jadi mengubah pph_reference_id mengubah keenamnya sekaligus,
+// dan tidak ada jalan bagi keenamnya untuk saling bertentangan.
+//
+// tax_category sengaja TIDAK ada di sini: Subjek Pajak dikunci satu untuk
+// seluruh registrasi, dan menggantinya pada satu baris saja akan membuat satu
+// registrasi punya dua subjek pajak. Penjaganya ada di fixMappingReference.
+var mappingEditableColumns = map[string]bool{
+	"pph_reference_id": true, "special_provision_id": true, "kode_boq": true, "note": true,
+}
+
+// mappingFieldBefore membaca nilai lama untuk riwayat.
+//
+// Untuk kolom id, yang dicatat bukan angkanya melainkan kalimat yang dibaca
+// orang. Riwayat berisi "pph_reference_id: 41 → 58" tidak memberi tahu siapa
+// pun apa yang sebenarnya berubah.
+func mappingFieldBefore(tx *sql.Tx, column string, mappingID, vendorID int) string {
+	switch column {
+	case "pph_reference_id":
+		var s string
+		err := tx.QueryRow(`
+			SELECT btrim(concat_ws(' · ', r.object_category, r.object_type, r.qualification))
+			FROM vendor_tax_mappings m
+			JOIN pph_reference r ON r.id = m.pph_reference_id
+			WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&s)
+		if err != nil {
+			return ""
+		}
+		return s
+	case "special_provision_id":
+		var s string
+		err := tx.QueryRow(`
+			SELECT COALESCE(sp.label, '')
+			FROM vendor_tax_mappings m
+			LEFT JOIN special_provisions sp ON sp.id = m.special_provision_id
+			WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&s)
+		if err != nil {
+			return ""
+		}
+		return s
+	case "note":
+		return currentFieldValue(tx, "vendor_tax_mappings", "note", "id", mappingID, vendorID)
+	default:
+		return currentFieldValue(tx, "vendor_tax_mappings", "kode_boq", "id", mappingID, vendorID)
+	}
+}
+
+func fixMappingColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error {
 	mappingID, err := strconv.Atoi(rawID)
 	if err != nil {
 		return fmt.Errorf("Objek pajak tidak valid: mapping.%s", rawID)
 	}
+	if !mappingEditableColumns[column] {
+		return fmt.Errorf("Field objek pajak tidak bisa diubah: %s", column)
+	}
+
+	switch column {
+	case "pph_reference_id":
+		return fixMappingReference(tx, vendorID, mappingID, value)
+	case "special_provision_id":
+		return fixMappingProvision(tx, vendorID, mappingID, value)
+	case "note":
+		res, err := tx.Exec(`UPDATE vendor_tax_mappings SET note = $1 WHERE id = $2 AND vendor_id = $3`,
+			value, mappingID, vendorID)
+		if err != nil {
+			return errors.New("Gagal menyimpan keterangan objek pajak")
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+		}
+		return nil
+	}
+
 	res, err := tx.Exec(`UPDATE vendor_tax_mappings SET kode_boq = $1 WHERE id = $2 AND vendor_id = $3`,
 		value, mappingID, vendorID)
 	if err != nil {
 		return errors.New("Gagal menyimpan perubahan objek pajak")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+	}
+	return nil
+}
+
+// fixMappingReference memindahkan satu baris objek pajak ke baris referensi
+// lain — inilah yang mengubah Jenis Transaksi, Objek Pajak, Kualifikasi, Tarif,
+// Kategori PPh, dan Dokumen Wajib sekaligus.
+//
+// Dua penjaga, keduanya ditegakkan di sini dan bukan hanya di layar:
+//
+//  1. Subjek Pajak harus tetap sama. Ia milik seluruh registrasi, bukan milik
+//     satu baris; membiarkannya berubah di satu baris akan membuat
+//     vendor_tax_category dan seluruh perlakuan pajaknya bergantung pada baris
+//     mana yang kebetulan dibaca lebih dulu.
+//  2. Barisnya harus masih aktif. Yang dinonaktifkan superadmin tidak lagi
+//     ditawarkan ke siapa pun — registrasi lama tetap menunjuk baris lamanya,
+//     tetapi tidak boleh ada yang PINDAH ke sana sekarang.
+func fixMappingReference(tx *sql.Tx, vendorID, mappingID int, value string) error {
+	refID, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || refID <= 0 {
+		return errors.New("Objek pajak yang dipilih tidak dikenali")
+	}
+
+	var lama string
+	err = tx.QueryRow(`
+		SELECT r.tax_category
+		FROM vendor_tax_mappings m
+		JOIN pph_reference r ON r.id = m.pph_reference_id
+		WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&lama)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+	}
+	if err != nil {
+		return errors.New("Gagal membaca objek pajak yang sekarang")
+	}
+
+	var baru string
+	var aktif bool
+	err = tx.QueryRow(`SELECT tax_category, active FROM pph_reference WHERE id = $1`, refID).
+		Scan(&baru, &aktif)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("Objek pajak yang dipilih tidak ada di daftar")
+	}
+	if err != nil {
+		return errors.New("Gagal membaca daftar objek pajak")
+	}
+	if !aktif {
+		return errors.New("Objek pajak yang dipilih sudah tidak dipakai lagi. Pilih yang lain dari daftar.")
+	}
+	if baru != lama {
+		return fmt.Errorf("Subjek Pajak Supplier tetap %s untuk seluruh objek pajak pada registrasi ini, "+
+			"jadi objek pajak dari subjek %s tidak bisa dipilih di sini.", lama, baru)
+	}
+
+	// Sertifikat Khusus ikut dilepas: ia dipilih untuk objek pajak yang lama,
+	// dan tarif penggantinya belum tentu berlaku untuk yang baru. Dibiarkan
+	// menempel, tarif efektifnya akan diam-diam datang dari sertifikat yang
+	// tidak ada hubungannya dengan objek pajak yang sekarang.
+	res, err := tx.Exec(`
+		UPDATE vendor_tax_mappings
+		SET pph_reference_id = $1, special_provision_id = NULL
+		WHERE id = $2 AND vendor_id = $3`, refID, mappingID, vendorID)
+	if err != nil {
+		return errors.New("Gagal menyimpan perubahan objek pajak")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+	}
+	return nil
+}
+
+// fixMappingProvision mengganti (atau melepas) Sertifikat Khusus satu objek
+// pajak. Nilai kosong berarti tidak memakai sertifikat apa pun.
+func fixMappingProvision(tx *sql.Tx, vendorID, mappingID int, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		if _, err := tx.Exec(`
+			UPDATE vendor_tax_mappings SET special_provision_id = NULL
+			WHERE id = $1 AND vendor_id = $2`, mappingID, vendorID); err != nil {
+			return errors.New("Gagal melepas Sertifikat Khusus")
+		}
+		return nil
+	}
+
+	provID, err := strconv.Atoi(value)
+	if err != nil || provID <= 0 {
+		return errors.New("Sertifikat Khusus yang dipilih tidak dikenali")
+	}
+
+	var aktif bool
+	err = tx.QueryRow(`SELECT active FROM special_provisions WHERE id = $1`, provID).Scan(&aktif)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("Sertifikat Khusus yang dipilih tidak ada di daftar")
+	}
+	if err != nil {
+		return errors.New("Gagal membaca daftar Sertifikat Khusus")
+	}
+	if !aktif {
+		return errors.New("Sertifikat Khusus yang dipilih sudah tidak dipakai lagi. Pilih yang lain dari daftar.")
+	}
+
+	res, err := tx.Exec(`
+		UPDATE vendor_tax_mappings SET special_provision_id = $1
+		WHERE id = $2 AND vendor_id = $3`, provID, mappingID, vendorID)
+	if err != nil {
+		return errors.New("Gagal menyimpan Sertifikat Khusus")
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")

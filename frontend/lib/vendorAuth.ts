@@ -79,12 +79,15 @@ export type NextAction = "login" | "verify" | "resend" | "google";
 export class AuthError extends Error {
   action?: NextAction;
   email?: string;
+  /** Sisa detik sebelum boleh mencoba lagi; hanya terisi pada jawaban 429. */
+  retryAfter?: number;
 
-  constructor(message: string, action?: NextAction, email?: string) {
+  constructor(message: string, action?: NextAction, email?: string, retryAfter?: number) {
     super(message);
     this.name = "AuthError";
     this.action = action;
     this.email = email;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -99,9 +102,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     error?: string;
     action?: NextAction;
     email?: string;
+    retry_after?: number;
   };
   if (!res.ok) {
-    throw new AuthError(data.error || "Terjadi kesalahan pada server", data.action, data.email);
+    throw new AuthError(data.error || "Terjadi kesalahan pada server", data.action, data.email, data.retry_after);
   }
   return data as T;
 }
@@ -113,6 +117,10 @@ export interface AuthOptions {
   verification_required: boolean;
   min_password_length: number;
   allowed_email_domains: string[] | null;
+  /** Umur kode aktivasi, dalam menit. */
+  verification_ttl_minutes: number;
+  /** Jeda antar permintaan kode, dalam detik. */
+  resend_cooldown_seconds: number;
 }
 
 export function fetchAuthOptions(): Promise<AuthOptions> {
@@ -154,7 +162,15 @@ export function verifyAccountCode(email: string, code: string): Promise<{ verifi
   return postJson("/api/auth/vendor/verify", { email, code });
 }
 
-export function resendVerification(email: string): Promise<{ message: string }> {
+/**
+ * Minta kode aktivasi baru.
+ *
+ * `retry_after` = jeda sebelum boleh minta lagi, dalam detik. Dikirim server
+ * pada jawaban berhasil MAUPUN pada penolakan 429, supaya hitung mundur di
+ * layar selalu memakai angka servernya — bukan tebakan klien yang bisa menyala
+ * lebih cepat daripada yang diizinkan.
+ */
+export function resendVerification(email: string): Promise<{ message: string; retry_after?: number }> {
   return postJson("/api/auth/vendor/resend", { email });
 }
 
@@ -162,9 +178,25 @@ export function requestPasswordReset(email: string): Promise<{ message: string }
   return postJson("/api/auth/vendor/forgot", { email });
 }
 
-export async function resetPassword(token: string, password: string): Promise<VendorProfile> {
-  const data = await postJson<SessionResponse>("/api/auth/vendor/reset", { token, password });
-  const profile = { email: data.email, name: data.name };
-  saveVendorSession(data.token, profile);
-  return profile;
+/** Akun mana yang akan diubah oleh sebuah tautan reset. */
+export async function resetTokenInfo(token: string): Promise<{ email: string; name: string }> {
+  const res = await fetch(apiUrl(`/api/auth/vendor/reset-info?token=${encodeURIComponent(token)}`));
+  const data = (await res.json().catch(() => ({}))) as { error?: string; email?: string; name?: string };
+  if (!res.ok) throw new AuthError(data.error || "Tautan reset tidak berlaku atau sudah kedaluwarsa.");
+  return { email: data.email ?? "", name: data.name ?? "" };
+}
+
+/**
+ * Memasang password baru. TIDAK memberi sesi — lihat catatan di
+ * VendorResetPassword pada server.
+ *
+ * Sempat menyimpan sesi di sini dengan alasan "pemilik tautan sudah terbukti
+ * bisa membuka inbox-nya". Itu membuat membuka email setara dengan masuk:
+ * tautan yang diteruskan, atau perangkat pinjaman yang masih membuka inbox,
+ * berakhir sebagai sesi penuh. Sekarang pengguna masuk sendiri dengan password
+ * yang baru saja ia buat — sekaligus membuktikan ia benar mengingatnya.
+ */
+export async function resetPassword(token: string, password: string): Promise<{ email: string }> {
+  const data = await postJson<{ email: string }>("/api/auth/vendor/reset", { token, password });
+  return { email: data.email };
 }

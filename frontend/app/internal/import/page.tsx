@@ -18,6 +18,7 @@
 // memeriksanya.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import FilePicker from "@/components/FilePicker";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -139,11 +140,17 @@ function Importer() {
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <input
-            ref={inputRef}
-            type="file"
+          <FilePicker
+            inputRef={inputRef}
             accept=".xlsx"
-            onChange={(e) => pilihBerkas(e.target.files?.[0] ?? null)}
+            onPick={pilihBerkas}
+            /* Halaman ini sudah punya kotak pesan sendiri di atas; menaruh
+               pesan kedua tepat di bawah kotak berkas hanya membuat dua tempat
+               yang harus dibaca untuk satu kejadian. */
+            onReject={(pesan) => {
+              pilihBerkas(null);
+              setError(pesan);
+            }}
             className="rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
           />
           <button

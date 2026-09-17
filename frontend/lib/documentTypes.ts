@@ -19,7 +19,7 @@ export const DOC_TYPES = [
   "Surat Keterangan Non PKP",
   "Surat Pengukuhan PKP (SPPKP)",
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
-  "SUKET PP 23 / PP 55 (Legalisir KPP)",
+  "SKET Legalisir KPP",
   "Bukti Setor PPh 0,5%",
   "SKB PPh 23 (Legalisir KPP)",
   "Surat Pernyataan Software License",

@@ -74,9 +74,13 @@ const INFO: Record<string, TaxObjectInfo> = {
     group: "Jasa",
     hint: "Agen yang mengurus pengiriman darat yang diteruskan lewat laut.",
   },
+  "Tarif SMU Supplier": {
+    group: "Jasa",
+    hint: "Biaya kiriman udara yang dibayarkan ke supplier — SMU, handling, warehouse, dan biaya bandara lainnya.",
+  },
   "Tarif SMU Airlines": {
     group: "Jasa",
-    hint: "Biaya maskapai untuk kiriman udara — SMU, handling, warehouse, dan biaya bandara lainnya.",
+    hint: "Admin fee maskapai atas biaya-biaya SMU di atas, bukan biaya pokoknya.",
   },
 
   // ---------- Penghasilan Lain ----------

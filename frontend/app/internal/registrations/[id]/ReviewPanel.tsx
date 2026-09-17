@@ -99,6 +99,11 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
 
   const editable = data.can_review;
 
+  // Kunci field yang sedang diajukan perubahannya. Dipakai menandai barisnya
+  // supaya approver tahu mana yang sedang ditunggu keputusannya, dan mana yang
+  // memang sudah selesai dan tidak perlu disentuh lagi.
+  const pendingEdit = new Set(data.pending_edit_keys ?? []);
+
   // Pada putaran perbaikan, data yang sudah disetujui sebelumnya tetap sah dan
   // keputusannya sudah terisi. Jadi field bagian saya yang BELUM berkeputusan
   // adalah tepat yang perlu dicek ulang — entah karena dulu ditolak, atau karena
@@ -317,6 +322,7 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
                     onNote={(note) => setNote(f.key, note)}
                     onToggleColumn={(col) => toggleColumn(f.key, col)}
                     onToggleAllColumns={() => toggleAllColumns(f.key)}
+                    pendingEdit={pendingEdit.has(f.key)}
                   />
                 ))}
               </ul>
@@ -592,11 +598,14 @@ function FieldRow({
   onNote,
   onToggleColumn,
   onToggleAllColumns,
+  pendingEdit,
 }: {
   field: FieldRef;
   token: string;
   mine: boolean;
   editable: boolean;
+  /** true bila data ini sedang diajukan perubahannya dan belum diputuskan. */
+  pendingEdit: boolean;
   /** true bila data ini perlu dicek ulang pada putaran perbaikan. */
   recheck: boolean;
   decision?: Decision;
@@ -692,16 +701,29 @@ function FieldRow({
             </>
           ) : (
             <div className="text-right">
+              {/* Data yang sedang diajukan perubahannya TIDAK tampil hijau.
+                  Status registrasinya memang masih "disetujui", jadi tanpa
+                  penanda ini seluruh panel tampak selesai — dan approver harus
+                  mencocokkan sendiri daftar usulan di atas dengan daftar field
+                  di bawah untuk tahu mana yang sedang ditunggu keputusannya. */}
               <span
                 className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                  rejected
-                    ? "bg-red-100 text-jne-red"
-                    : approved
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-zinc-100 text-zinc-500"
+                  pendingEdit
+                    ? "bg-amber-100 text-amber-900"
+                    : rejected
+                      ? "bg-red-100 text-jne-red"
+                      : approved
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-zinc-100 text-zinc-500"
                 }`}
               >
-                {rejected ? "Ditolak" : approved ? "Disetujui" : "Belum dicek"}
+                {pendingEdit
+                  ? "Menunggu keputusan perubahan"
+                  : rejected
+                    ? "Ditolak"
+                    : approved
+                      ? "Disetujui"
+                      : "Belum dicek"}
               </span>
               {/* Siapa yang memutuskan — hanya ada pada keputusan tim lain. */}
               {!mine && otherDecision?.reviewer && (

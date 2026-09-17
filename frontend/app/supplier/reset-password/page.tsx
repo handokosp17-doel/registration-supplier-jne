@@ -5,12 +5,12 @@
 // Ini satu-satunya alur yang masih memakai tautan, bukan kode ketik: tautannya
 // memang harus mengantar pengguna ke halaman pembuatan password.
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
-import AuthShell, { Labeled, SubmitButton, authInputCls } from "../AuthShell";
-import { resetPassword } from "@/lib/vendorAuth";
+import AuthShell, { Labeled, PasswordInput, SubmitButton } from "../AuthShell";
+import { resetPassword, resetTokenInfo } from "@/lib/vendorAuth";
 
 export default function SupplierResetPasswordPage() {
   return (
@@ -29,6 +29,29 @@ function ResetForm() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /**
+   * Email pemilik tautan, dibaca dari servernya.
+   *
+   * Tautan reset sering tergeletak lama di inbox, dan sebagian orang punya
+   * lebih dari satu akun. Tanpa menyebutkan akunnya, password baru diketik
+   * tanpa tahu akun mana yang akan berubah — dan itu baru ketahuan saat gagal
+   * masuk.
+   */
+  const [account, setAccount] = useState("");
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    resetTokenInfo(token)
+      .then((info) => alive && setAccount(info.email))
+      .catch(() => {
+        /* Tautan tak berlaku diberitahukan saat menyimpan, bukan di sini:
+           menolak duluan membuat halaman kosong tanpa jalan ke mana pun. */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
 
   if (!token) {
     return (
@@ -57,10 +80,10 @@ function ResetForm() {
     setBusy(true);
     setError("");
     try {
-      // Reset password sekaligus memberi sesi — pemilik tautan sudah terbukti
-      // bisa membuka inbox-nya, dan dia baru saja mengetik password barunya.
-      await resetPassword(token, password);
-      router.replace("/supplier");
+      // Tidak memberi sesi: pengguna masuk sendiri dengan password barunya.
+      // Alasannya ada di lib/vendorAuth.ts dan di handler servernya.
+      const { email } = await resetPassword(token, password);
+      router.replace(`/supplier/login?email=${encodeURIComponent(email)}&reset=1`);
       return;
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Gagal mengatur ulang password"));
@@ -79,31 +102,30 @@ function ResetForm() {
         </Link>
       }
     >
+      {account && (
+        <p className="mb-3 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-600">
+          {t("Password yang diubah adalah milik akun:")}{" "}
+          <span className="font-bold text-jne-navy">{account}</span>
+        </p>
+      )}
+
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Labeled label={t("Password Baru")} hint={t("Minimal 8 karakter, mengandung huruf dan angka.")}>
-          <input
-            type="password"
-            required
-            autoFocus
-            className={authInputCls}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
+        <Labeled label={t("Password Baru")} hint={t("Minimal 8 karakter, mengandung huruf dan angka, dan harus berbeda dari password lama Anda.")}>
+          <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
         </Labeled>
 
         <Labeled label={t("Ulangi Password Baru")}>
-          <input
-            type="password"
-            required
-            className={authInputCls}
+          <PasswordInput
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
+            onChange={setConfirm}
             autoComplete="new-password"
+            invalid={confirm.length > 0 && confirm !== password}
           />
         </Labeled>
 
-        <SubmitButton busy={busy}>{t("Simpan & Masuk")}</SubmitButton>
+        <SubmitButton busy={busy} disabled={password.length === 0 || confirm !== password}>
+          {t("Simpan Password Baru")}
+        </SubmitButton>
       </form>
     </AuthShell>
   );

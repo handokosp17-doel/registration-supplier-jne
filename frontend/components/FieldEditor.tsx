@@ -31,13 +31,21 @@ interface RulesResponse {
  *
  * Kegagalan tidak membuat halaman ikut gagal: kalau aturannya tidak terambil,
  * field jatuh ke kotak teks biasa dan server tetap menolak nilai yang salah.
+ *
+ * `country` = kode negara supplier yang sedang dibuka. Ia menamai tiga kolom
+ * pajak: yang diisi supplier luar negeri bukan NPWP melainkan TIN, dan pesan
+ * kesalahan di form perbaikan harus memakai kata yang sama dengan yang dibaca
+ * supplier saat mendaftar. Kosong berarti Indonesia — sama seperti bawaan
+ * formulirnya — dan halaman memang memanggil hook ini sebelum datanya tiba,
+ * jadi permintaannya diulang begitu negaranya diketahui.
  */
-export function useFieldRules() {
+export function useFieldRules(country?: string) {
   const [data, setData] = useState<RulesResponse | null>(null);
 
   useEffect(() => {
     let alive = true;
-    fetch(apiUrl("/api/reference/field-rules"))
+    const q = country ? `?country=${encodeURIComponent(country)}` : "";
+    fetch(apiUrl(`/api/reference/field-rules${q}`))
       .then((r) => r.json())
       .then((d: RulesResponse) => {
         if (alive) setData(d);
@@ -48,7 +56,7 @@ export function useFieldRules() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [country]);
 
   const ruleFor = useCallback(
     (fixKey: string): FieldRule | undefined => {

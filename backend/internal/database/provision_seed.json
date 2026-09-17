@@ -6,18 +6,8 @@
     "pph_category": "PPh 4 (2)",
     "required_doc": "SKET Legalisir KPP",
     "requires_validity": true,
-    "applies_to": "",
+    "applies_to": "Corporate",
     "sort_order": 1
-  },
-  {
-    "code": "umkm_setor_sendiri",
-    "label": "UMKM dengan omzet ≤ Rp4.800.000.000 / tahun (setor sendiri)",
-    "rate": 0,
-    "pph_category": "PPh 4 (2)",
-    "required_doc": "SKET Legalisir KPP, Bukti Setor PPh 0,5%",
-    "requires_validity": true,
-    "applies_to": "",
-    "sort_order": 2
   },
   {
     "code": "umkm_op",
@@ -27,7 +17,7 @@
     "required_doc": "SKET Legalisir KPP",
     "requires_validity": true,
     "applies_to": "Individual",
-    "sort_order": 3
+    "sort_order": 2
   },
   {
     "code": "skb_pph23",
@@ -36,17 +26,17 @@
     "pph_category": "PPh 23",
     "required_doc": "SKB Legalisir dari KPP",
     "requires_validity": true,
-    "applies_to": "",
-    "sort_order": 4
+    "applies_to": "Corporate",
+    "sort_order": 3
   },
   {
     "code": "royalti_license",
-    "label": "Surat Pernyataan PPh Khusus Royalti / License Subscription",
+    "label": "Supplier Software License",
     "rate": 0,
     "pph_category": "PPh 23",
     "required_doc": "Surat Pernyataan PPh Khusus Royalti / License Subscription",
     "requires_validity": false,
     "applies_to": "",
-    "sort_order": 5
+    "sort_order": 4
   }
 ]

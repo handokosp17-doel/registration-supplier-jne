@@ -252,7 +252,7 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
 	header := []any{
 		"Registration No", "Vendor Name", "Vendor Tax Category",
 		"Tax Object Category", "PPh Object Type", "Qualification / Condition",
-		"PPh Rate", "PPh Category", "Kode Pajak BOQ", "Special Provision",
+		"PPh Rate", "PPh Category", "Keterangan", "Kode Pajak BOQ", "Special Provision",
 		"PKS / Penawaran Document", "Nomor Surat", "Document Link",
 	}
 	w.startSheet(sheet, header)
@@ -270,7 +270,10 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
 			w.writeRow(sheet, row, []any{
 				v.RegistrationNo, v.VendorName, m.TaxCategory,
 				m.ObjectCategory, m.ObjectType, m.Qualification,
-				review.FormatRate(m.EffectiveRate(), m.RateNote), m.PphCategory, m.KodeBoq,
+				review.FormatRate(m.EffectiveRate(), m.RateNote), m.PphCategory,
+				// Keterangan bebas supplier; terisi untuk objek pajak "Lain-lain",
+				// yang tanpa kalimat ini tidak bisa dibedakan satu sama lain.
+				m.Note, m.KodeBoq,
 				m.ProvisionLabel,
 				docName, docNumber, docLink,
 			})

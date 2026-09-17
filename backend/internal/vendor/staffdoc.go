@@ -144,11 +144,17 @@ func StaffUploadDocument(c *gin.Context) {
 		return
 	}
 
+	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
+	if err := ValidateDocNumber(docType, docNumber); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+
 	var documentID int
 	if err := database.DB.QueryRow(`INSERT INTO vendor_documents
 		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to)
 		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		vendorID, docType, strings.TrimSpace(c.PostForm("doc_number")),
+		vendorID, docType, docNumber,
 		file.Filename, storedName, validFrom, validTo).Scan(&documentID); err != nil {
 		httpx.Internal(c, "vendor.StaffUploadDocument/insert", err)
 		return

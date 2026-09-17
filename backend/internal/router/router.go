@@ -76,6 +76,7 @@ func registerPublicRoutes(r *gin.Engine) {
 	r.POST("/api/auth/vendor/verify", auth.VendorVerifyCode)
 	r.POST("/api/auth/vendor/resend", auth.VendorResendVerification)
 	r.POST("/api/auth/vendor/forgot", auth.VendorForgotPassword)
+	r.GET("/api/auth/vendor/reset-info", auth.VendorResetTokenInfo)
 	r.POST("/api/auth/vendor/reset", auth.VendorResetPassword)
 
 	// Akun supplier — Google

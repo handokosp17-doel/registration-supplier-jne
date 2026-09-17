@@ -13,13 +13,9 @@
 
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-
-/** Ukuran berkas dalam satuan yang enak dibaca. */
-function humanSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+// Satu perumus ukuran untuk seluruh aplikasi: pratinjau dan pesan penolakan
+// harus menyebut angka yang sama untuk berkas yang sama.
+import { humanSize } from "@/lib/uploadLimit";
 
 const isImage = (file: File) => file.type.startsWith("image/");
 

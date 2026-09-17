@@ -159,11 +159,62 @@ func labelEditRequest(r *model.EditRequest) {
 	keys := make([]string, 0, len(r.Fields))
 	for i := range r.Fields {
 		r.Fields[i].Label = FieldLabel(v, r.Fields[i].FieldKey)
+		r.Fields[i].NewValue = describeProposedValue(r.Fields[i].FieldKey, r.Fields[i].NewValue)
 		keys = append(keys, reviewKeyOfRequest(r.Fields[i].FieldKey))
 	}
 	for _, b := range workflow.RequiredDocsFor(keys) {
 		r.RequiredDocs = append(r.RequiredDocs, b.RequiredDoc)
 	}
+}
+
+// describeProposedValue menerjemahkan usulan yang berupa id menjadi kalimat.
+//
+// Dua kolom objek pajak menyimpan id baris referensi, bukan kata-katanya —
+// itulah yang membuat satu pilihan bisa mengubah enam kolom sekaligus tanpa
+// kemungkinan saling bertentangan. Tetapi yang membaca permintaan ini adalah
+// Procurement, dan "Objek Pajak Supplier: 41 → 58" tidak memberi tahu siapa pun
+// apa yang sebenarnya diusulkan.
+//
+// Yang diterjemahkan hanya SALINAN yang dikirim ke layar dan email. Penerapan
+// permintaan membaca tabelnya langsung (lihat approveEditRequest), jadi id yang
+// tersimpan tetap utuh dan tetap id.
+func describeProposedValue(key, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return value
+	}
+	p := strings.Split(key, ".")
+	if len(p) != 3 || p[0] != "mapping" {
+		return value
+	}
+	id, err := strconv.Atoi(value)
+	if err != nil {
+		return value
+	}
+
+	switch p[2] {
+	case "pph_reference_id":
+		refs, err := PphReferences(false)
+		if err != nil {
+			return value
+		}
+		for _, r := range refs {
+			if r.ID == id {
+				return joinNonEmpty(" · ", r.ObjectCategory, r.ObjectType, r.Qualification)
+			}
+		}
+	case "special_provision_id":
+		provs, err := SpecialProvisions(false)
+		if err != nil {
+			return value
+		}
+		for _, sp := range provs {
+			if sp.ID == id {
+				return sp.Label
+			}
+		}
+	}
+	return value
 }
 
 // reviewKeyOfRequest menerjemahkan key permintaan menjadi key field review.
@@ -208,7 +259,7 @@ func OpenEditRequest(vendorID int) (*model.EditRequest, error) {
 //	payload            → JSON { "fields": [{key, new_value, reason}] }
 //	file.<document.9>  → berkas pengganti untuk dokumen tersebut
 //
-// Alasan dikirim per data, dan seluruh anggota satu paket mengirim alasan yang
+// Alasan dikirim per data, dan seluruh anggota satu cluster mengirim alasan yang
 // sama — pengelompokannya dikerjakan di sini, bukan dipercayakan ke pemanggil.
 func CreateEditRequest(c *gin.Context) {
 	id, ok := pathID(c)
@@ -253,7 +304,7 @@ func CreateEditRequest(c *gin.Context) {
 		return
 	}
 
-	// Kolom reason pada permintaan diisi rangkuman alasan tiap paket, supaya
+	// Kolom reason pada permintaan diisi rangkuman alasan tiap cluster, supaya
 	// daftar ringkas dan email tetap punya satu baris yang bisa dibaca sekilas.
 	reason := reasonSummary(proposals)
 
@@ -326,7 +377,7 @@ type proposal struct {
 	NewValue   string
 	FileName   string // nama asli berkas pengganti (dokumen)
 	StoredName string // nama berkas di direktori unggahan
-	Reason     string // alasan paket yang memuat data ini
+	Reason     string // alasan cluster yang memuat data ini
 	GroupKey   string // id blok, atau key datanya sendiri
 }
 
@@ -351,7 +402,7 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	askedReview := []string{}
 	seenReview := map[string]bool{}
 
-	// Alasan dikumpulkan per paket, bukan satu untuk seluruh permintaan.
+	// Alasan dikumpulkan per cluster, bukan satu untuk seluruh permintaan.
 	// in.Reason lama dipakai sebagai cadangan bagi pemanggil yang belum
 	// dibarui — tanpa itu, permintaan lama akan ditolak tanpa sebab jelas.
 	fallbackReason := strings.TrimSpace(in.Reason)
@@ -551,8 +602,8 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		return nil, errors.New("Tidak ada data yang bisa diubah dari pilihan Anda")
 	}
 
-	// Setiap paket yang benar-benar berubah harus punya alasannya sendiri.
-	// Diperiksa setelah penyaringan, supaya paket yang ternyata tidak jadi
+	// Setiap cluster yang benar-benar berubah harus punya alasannya sendiri.
+	// Diperiksa setelah penyaringan, supaya cluster yang ternyata tidak jadi
 	// berubah tidak menuntut alasan untuk sesuatu yang tidak diajukan.
 	for _, p := range out {
 		if strings.TrimSpace(p.Reason) == "" {
@@ -564,13 +615,22 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	return out, nil
 }
 
-// groupKeyOf menentukan paket sebuah data: id blok bila ia anggota blok, atau
-// key datanya sendiri bila berdiri sendiri.
+// groupKeyOf menentukan cluster sebuah data: id blok bila ia anggota blok,
+// atau key BARIS-nya bila berdiri sendiri.
+//
+// Key baris (mapping.3), bukan key kolom (mapping.3.kode_boq). Sebelumnya yang
+// dikembalikan key kolomnya, sehingga mengubah dua kolom pada SATU objek pajak
+// menghasilkan dua cluster: alasan yang sama tercetak dua kali di email, dan
+// panel Procurement menampilkannya sebagai dua peristiwa terpisah. Sisi
+// supplier sudah lama memakai key baris — di layar keduanya memang satu kotak
+// alasan — jadi yang salah adalah sisi ini, dan akibatnya baru terlihat di
+// email.
 func groupKeyOf(key string) string {
-	if b := workflow.BlockOf(reviewKeyOfRequest(key)); b != nil {
+	review := reviewKeyOfRequest(key)
+	if b := workflow.BlockOf(review); b != nil {
 		return b.ID
 	}
-	return key
+	return review
 }
 
 // sortStrings mengurutkan tanpa menarik package sort hanya untuk satu tempat.
@@ -625,12 +685,32 @@ func currentValueOf(v *model.Vendor, key string) string {
 			return ""
 		}
 		for _, m := range v.Mappings {
-			if m.ID == id {
+			if m.ID != id {
+				continue
+			}
+			switch p[2] {
+			case "pph_reference_id":
+				// Kalimatnya, bukan id-nya. Yang membaca baris ini adalah
+				// Procurement, dan "41 → 58" tidak menjelaskan apa pun.
+				return joinNonEmpty(" · ", m.ObjectCategory, m.ObjectType, m.Qualification)
+			case "special_provision_id":
+				return m.ProvisionLabel
+			case "kode_boq":
 				return m.KodeBoq
 			}
 		}
 	}
 	return ""
+}
+
+func joinNonEmpty(sep string, parts ...string) string {
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, sep)
 }
 
 // saveProposedFile menyimpan berkas pengganti sebuah dokumen.
@@ -708,10 +788,13 @@ func proposalSummary(ps []proposal) []model.EditRequestField {
 	out := make([]model.EditRequestField, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, model.EditRequestField{
-			FieldKey:    p.Key,
-			Label:       p.Label,
-			OldValue:    p.OldValue,
-			NewValue:    p.NewValue,
+			FieldKey: p.Key,
+			Label:    p.Label,
+			OldValue: p.OldValue,
+			// Kalimatnya, bukan id-nya. Ringkasan ini yang dipakai email dan
+			// respons — dua tempat yang dibaca orang, bukan mesin. Yang
+			// tersimpan di tabel tetap id, dan itulah yang diterapkan nanti.
+			NewValue:    describeProposedValue(p.Key, p.NewValue),
 			NewFileName: p.FileName,
 			Reason:      p.Reason,
 			GroupKey:    p.GroupKey,
@@ -721,7 +804,7 @@ func proposalSummary(ps []proposal) []model.EditRequestField {
 	return out
 }
 
-// reasonSummary merangkai alasan tiap paket menjadi satu kalimat.
+// reasonSummary merangkai alasan tiap cluster menjadi satu kalimat.
 //
 // Kolom reason pada tabel permintaan tetap diisi supaya email dan daftar
 // ringkas punya satu baris yang bisa dibaca sekilas; rinciannya per paket ada

@@ -30,6 +30,16 @@ export interface ReviewResponse {
   my_scope_label: string;
 
   status: RegistrationStatus;
+  /**
+   * Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
+   *
+   * Dipakai menandai barisnya sebagai "menunggu keputusan" alih-alih hijau
+   * disetujui — status registrasinya memang masih disetujui, dan tanpa
+   * penanda ini approver harus mencocokkan sendiri daftar usulan dengan
+   * daftar field.
+   */
+  pending_edit_keys?: string[];
+
   /** true bila role ini sudah mengunci bagiannya untuk registrasi ini. */
   signed_off: boolean;
   /** Jumlah role yang sudah mengunci. */

@@ -18,7 +18,7 @@
 // bukan status keputusan reviewer — menyimpan perbaikan tidak lagi membuat
 // kolomnya menghilang.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -31,12 +31,15 @@ import {
   RegistrationStatus,
   blockOwns,
   UNLOCK_LABEL,
+  PphReference,
+  SpecialProvision,
   UnlockReason,
   Vendor,
 } from "@/lib/types";
 import { clearVendorSession, getVendorToken, vendorFetch, vendorJson } from "@/lib/vendorAuth";
 import { vendorFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
+import FilePicker from "@/components/FilePicker";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { serverLabel, useI18n } from "@/lib/i18n";
@@ -44,6 +47,7 @@ import { optionalDocsFor } from "@/lib/optionalDocs";
 import LanguageToggle from "@/components/LanguageToggle";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
+import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import {
   ADDRESS_KEYS,
   columnsOf,
@@ -108,16 +112,33 @@ export default function VendorRegistrationDetailPage() {
    */
   const [draftRows, setDraftRows] = useState<{ key: string; kind: NewRowKind }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  /**
+   * Data yang supplier BENAR-BENAR klik, bukan yang ikut karena cluster-nya.
+   *
+   * Mencentang Nama sesuai NPWP ikut menarik empat kolom Identitas Pajak
+   * lainnya, dan alamat menarik enam. Sebelumnya kesebelasnya langsung
+   * tergambar sebagai kotak isian, dan layar yang muncul setelah satu klik
+   * adalah sebelas kotak kosong — supplier kehilangan jejak mana yang tadi ia
+   * maksud. Sekarang anggota cluster tetap ikut dan tetap terlihat isinya,
+   * tetapi menunggu dibuka satu per satu.
+   */
+  const [openedFields, setOpenedFields] = useState<string[]>([]);
   // Nilai usulan, dikunci pada key perbaikan (vendor.city, contact.7.phone, …).
   const [proposals, setProposals] = useState<Record<string, string>>({});
   // Berkas pengganti untuk field dokumen, dikunci pada key dokumennya.
   const [files, setFiles] = useState<Record<string, File>>({});
-  // Alasan per paket: kunci = id blok, atau key data bila berdiri sendiri.
+  // Alasan per cluster: kunci = id blok, atau key data bila berdiri sendiri.
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [requesting, setRequesting] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState(false);
 
-  const { ruleFor } = useFieldRules();
+  // Negaranya ikut: tiga kolom pajak berganti nama untuk supplier luar negeri
+  // (TIN, bukan NPWP), dan pesan kesalahan di form perbaikan harus menyebutnya
+  // sama seperti formulir registrasi.
+  const { ruleFor } = useFieldRules(data?.vendor?.country);
+  // Daftar objek pajak & Sertifikat Khusus dimuat sekali di sini, lalu dibagi
+  // ke setiap kartu objek pajak — satu registrasi bisa punya belasan.
+  const { refs: taxRefs, provisions: taxProvisions } = useTaxReference();
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -165,6 +186,18 @@ export default function VendorRegistrationDetailPage() {
     const m: Record<string, FieldReview> = {};
     (data?.reviews ?? []).forEach((r) => (m[r.field_key] = r));
     return m;
+  }, [data]);
+
+  /**
+   * Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
+   *
+   * Diturunkan dari permintaan terbuka yang sudah ikut di respons, bukan
+   * diminta terpisah: dua sumber untuk hal yang sama akan berbeda tepat ketika
+   * keputusan baru saja masuk.
+   */
+  const pendingEditKeys = useMemo(() => {
+    if (data?.open_request?.status !== "pending") return new Set<string>();
+    return new Set((data.open_request.fields ?? []).map((f) => f.field_key));
   }, [data]);
 
   const groups = useMemo(() => {
@@ -503,6 +536,14 @@ export default function VendorRegistrationDetailPage() {
       const on = s.includes(key);
       return on ? s.filter((k) => !family.includes(k)) : [...s, ...family.filter((f) => !s.includes(f))];
     });
+    // Yang terbuka sejak awal hanya data yang diklik. Slot dokumen ikut:
+    // mencentangnya memang berarti "saya mau melampirkan berkas sekarang",
+    // jadi kotak unggahnya tidak perlu diklik dua kali.
+    setOpenedFields((s) =>
+      picked.includes(key)
+        ? s.filter((k) => !family.includes(k))
+        : [...s, ...(s.includes(key) ? [] : [key])]
+    );
     if (block) {
       // Melepas centang membuang usulan yang sempat diketik untuk blok itu.
       setProposals((s) => {
@@ -512,6 +553,36 @@ export default function VendorRegistrationDetailPage() {
         return next;
       });
     }
+  };
+
+  /**
+   * Membuka satu anggota cluster untuk diisi.
+   *
+   * Keempat kolom wilayah dibuka bersama: ketiganya digambar satu pemilih
+   * bertingkat, jadi membuka "Kota/Kabupaten" sendirian tidak menghasilkan
+   * kontrol apa pun — pemiliknya ada di baris pemimpin.
+   */
+  const openField = (key: string) =>
+    setOpenedFields((s) => {
+      const tambah = ADDRESS_KEYS.includes(key) ? ADDRESS_KEYS : [key];
+      return [...s, ...tambah.filter((k) => !s.includes(k))];
+    });
+
+  /**
+   * Anggota TERAKHIR sebuah cluster menurut urutan tampil — di bawahnyalah
+   * kotak alasan dipasang.
+   *
+   * Dihitung dari urutan daftar, bukan dari urutan mencentang: kalau memakai
+   * urutan centang, kotak alasan akan melompat-lompat setiap kali supplier
+   * mencentang satu data lagi.
+   */
+  const isClusterTail = (fields: FieldRef[], f: FieldRef) => {
+    if (!picked.includes(f.key)) return false;
+    const gk = groupKeyOf(f.key, data.blocks ?? []);
+    const anggota = fields.filter(
+      (x) => picked.includes(x.key) && groupKeyOf(x.key, data.blocks ?? []) === gk
+    );
+    return anggota[anggota.length - 1]?.key === f.key;
   };
 
   const setProposal = (fixKey: string, value: string) =>
@@ -527,7 +598,7 @@ export default function VendorRegistrationDetailPage() {
 
   // Usulan yang benar-benar berbeda dari isi sekarang.
   const pendingChanges = changedProposals(v, proposals, files, data.blocks ?? [], reasons);
-  // Paket yang benar-benar berubah — hanya itu yang perlu dijelaskan.
+  // Cluster yang benar-benar berubah — hanya itu yang perlu dijelaskan.
   const activeGroups = Array.from(
     new Set(pendingChanges.map((p) => groupKeyOf(p.key, data.blocks ?? [])))
   );
@@ -547,7 +618,7 @@ export default function VendorRegistrationDetailPage() {
   const setReason = (group: string, value: string) =>
     setReasons((s) => ({ ...s, [group]: value }));
 
-  /** Anggota satu paket yang isinya benar-benar berubah. */
+  /** Anggota satu cluster yang isinya benar-benar berubah. */
   const changedInGroup = (group: string) =>
     pendingChanges.filter((p) => groupKeyOf(p.key, data.blocks ?? []) === group);
 
@@ -634,11 +705,12 @@ export default function VendorRegistrationDetailPage() {
             </h2>
             <ul className="divide-y divide-jne-border/50">
               {g.fields.map((f) => (
+                <Fragment key={f.key}>
                 <FieldRow
-                  key={f.key}
                   vendor={v}
                   field={f}
                   review={reviewByKey[f.key]}
+                  pendingEdit={pendingEditKeys.has(f.key)}
                   reason={reasonFor(f.key)}
                   block={blockOf(f.key)}
                   ready={isReady(f.key)}
@@ -656,18 +728,6 @@ export default function VendorRegistrationDetailPage() {
                   edits={edits}
                   proposals={proposals}
                   files={files}
-                  groupKey={groupKeyOf(f.key, data.blocks ?? [])}
-                  groupTitle={groupTitle(f.key, data.blocks ?? [], f.label)}
-                  isGroupLead={
-                    picked.filter((k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? []))[0] ===
-                    f.key
-                  }
-                  groupReason={reasons[groupKeyOf(f.key, data.blocks ?? [])] ?? ""}
-                  groupChanged={changedInGroup(groupKeyOf(f.key, data.blocks ?? [])).length}
-                  groupSize={
-                    picked.filter((k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? [])).length
-                  }
-                  onReason={setReason}
                   ruleFor={ruleFor}
                   onEdit={setEdit}
                   onProposal={setProposal}
@@ -677,7 +737,34 @@ export default function VendorRegistrationDetailPage() {
                   onTogglePick={togglePick}
                   onRemoveDraft={removeDraftRow}
                   onDocumentReplaced={load}
+                  opened={openedFields.includes(f.key)}
+                  onOpenField={openField}
+                  taxRefs={taxRefs}
+                  taxProvisions={taxProvisions}
                 />
+                {/* Alasan cluster berdiri sendiri SETELAH anggota terakhirnya,
+                    bukan menempel di kartu data pertama.
+                    Menempel membuatnya terbaca sebagai "alasan untuk data ini"
+                    padahal ia menjelaskan seluruh cluster — dan letaknya ikut
+                    berpindah setiap kali supplier mencentang data lain lebih
+                    dulu. */}
+                {selecting && isClusterTail(g.fields, f) && (
+                  <li className="bg-jne-bg/40 px-5 py-3.5">
+                    <ClusterReason
+                      title={groupTitle(f.key, data.blocks ?? [], f.label)}
+                      groupKey={groupKeyOf(f.key, data.blocks ?? [])}
+                      value={reasons[groupKeyOf(f.key, data.blocks ?? [])] ?? ""}
+                      changed={changedInGroup(groupKeyOf(f.key, data.blocks ?? [])).length}
+                      size={
+                        picked.filter(
+                          (k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? [])
+                        ).length
+                      }
+                      onChange={setReason}
+                    />
+                  </li>
+                )}
+                </Fragment>
               ))}
             </ul>
 
@@ -732,7 +819,7 @@ export default function VendorRegistrationDetailPage() {
                 }
                 done={pendingChanges.length > 0 && incompleteDrafts.length === 0}
                 active={picked.length > 0 && (pendingChanges.length === 0 || incompleteDrafts.length > 0)}
-                hint={t("Kolom isiannya muncul di baris yang dicentang.")}
+                hint={t("Kotak isian muncul di baris yang dicentang; anggota cluster lain tekan Ubah data ini.")}
               />
               <StepChip
                 n={3}
@@ -743,7 +830,7 @@ export default function VendorRegistrationDetailPage() {
                 })}
                 done={activeGroups.length > 0 && missingReasons.length === 0}
                 active={pendingChanges.length > 0 && missingReasons.length > 0}
-                hint={t("Satu alasan per paket, di baris pertama paketnya.")}
+                hint={t("Satu alasan per cluster, di bawah anggota terakhirnya.")}
               />
             </ol>
 
@@ -790,7 +877,7 @@ export default function VendorRegistrationDetailPage() {
                       : pendingChanges.length === 0
                         ? t("Belum ada isi yang berbeda dari data sekarang")
                         : missingReasons.length > 0
-                          ? t("Masih ada paket yang belum diberi alasan")
+                          ? t("Masih ada cluster yang belum diberi alasan")
                           : ""
                   }
                   className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
@@ -866,7 +953,7 @@ export default function VendorRegistrationDetailPage() {
         open={confirmRequest}
         title={t("Kirim permintaan perubahan?")}
         description={
-          tf("{n} perubahan dalam {groups} paket akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.", {
+          tf("{n} perubahan dalam {groups} cluster akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.", {
             n: pendingChanges.length,
             groups: activeGroups.length,
             team: data.request_owner,
@@ -950,6 +1037,76 @@ function StepChip({
   );
 }
 
+/**
+ * Alasan satu cluster: satu kotak untuk seluruh data yang saling bergantung.
+ *
+ * Berdiri sendiri di bawah anggota terakhirnya, bukan di dalam kartu salah satu
+ * data. Ia menjelaskan peristiwanya — "kantor pindah" — bukan menjelaskan satu
+ * kolom, dan letaknya tidak boleh ikut berpindah hanya karena supplier
+ * mencentang data lain lebih dulu.
+ */
+function ClusterReason({
+  title,
+  groupKey,
+  value,
+  changed,
+  size,
+  onChange,
+}: {
+  title: string;
+  groupKey: string;
+  value: string;
+  /** Berapa anggota cluster yang benar-benar berubah, dan berapa yang tercentang. */
+  changed: number;
+  size: number;
+  onChange: (group: string, value: string) => void;
+}) {
+  const { t, tf } = useI18n();
+  const terisi = value.trim().length > 0;
+
+  return (
+    <div
+      className={`rounded-lg border p-3 ${
+        terisi ? "border-emerald-200 bg-emerald-50/50" : "border-jne-red/30 bg-red-50/50"
+      }`}
+    >
+      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+        <span className="rounded-full bg-jne-navy px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+          {t("Cluster")}
+        </span>
+        <span className="text-[11px] font-bold text-jne-navy">{t(title)}</span>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+            terisi ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-jne-red"
+          }`}
+        >
+          {terisi ? t("Alasan terisi") : t("Alasan wajib")}
+        </span>
+      </div>
+
+      {size > 1 && (
+        <p className="mb-2 text-[11px] leading-relaxed text-zinc-600">
+          {tf("{changed} dari {size} data di cluster ini berubah.", { changed, size })}{" "}
+          {t("Yang isinya Anda biarkan sama tidak ikut diajukan.")}
+        </p>
+      )}
+
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-semibold text-jne-navy">
+          {t("Kenapa data ini perlu diubah?")} <span className="text-jne-red">*</span>
+        </span>
+        <input
+          className={fixInputCls}
+          value={value}
+          maxLength={500}
+          onChange={(e) => onChange(groupKey, e.target.value)}
+          placeholder={t("mis. Kantor pindah sejak 1 Oktober 2026")}
+        />
+      </label>
+    </div>
+  );
+}
+
 function FieldRow({
   vendor,
   field,
@@ -965,13 +1122,6 @@ function FieldRow({
   edits,
   proposals,
   files,
-  groupKey,
-  groupTitle: groupName,
-  isGroupLead,
-  groupReason,
-  groupChanged,
-  groupSize,
-  onReason,
   ruleFor,
   onEdit,
   onProposal,
@@ -981,6 +1131,11 @@ function FieldRow({
   onTogglePick,
   onRemoveDraft,
   onDocumentReplaced,
+  pendingEdit,
+  opened,
+  onOpenField,
+  taxRefs,
+  taxProvisions,
 }: {
   vendor: Vendor;
   field: FieldRef;
@@ -1000,16 +1155,7 @@ function FieldRow({
   /** Nilai usulan saat mode pengajuan; terpisah dari edits agar tidak tercampur. */
   proposals: Record<string, string>;
   files: Record<string, File>;
-  /** Paket tempat data ini bernaung: id blok, atau key-nya sendiri. */
-  groupKey: string;
-  groupTitle: string;
-  /** true = baris pertama paket ini; di sinilah kotak alasan dipasang. */
-  isGroupLead: boolean;
-  groupReason: string;
-  /** Berapa anggota paket yang benar-benar berubah, dan berapa yang terbuka. */
-  groupChanged: number;
-  groupSize: number;
-  onReason: (group: string, value: string) => void;
+  /** Cluster tempat data ini bernaung: id blok, atau key-nya sendiri. */
   ruleFor: (fixKey: string) => FieldRule | undefined;
   onEdit: (fixKey: string, value: string) => void;
   onProposal: (fixKey: string, value: string) => void;
@@ -1021,6 +1167,14 @@ function FieldRow({
   /** Membuang data baru yang sedang disusun; tidak berlaku untuk data lama. */
   onRemoveDraft: (key: string) => void;
   onDocumentReplaced: () => void;
+  /** true bila data ini sedang diajukan perubahannya dan belum diputuskan. */
+  pendingEdit: boolean;
+  /** true = supplier sudah meminta data ini dibuka untuk diisi. */
+  opened: boolean;
+  onOpenField: (key: string) => void;
+  /** Daftar referensi pajak; hanya dipakai kartu objek pajak. */
+  taxRefs: PphReference[];
+  taxProvisions: SpecialProvision[];
 }) {
   const { t, tf } = useI18n();
   const rejected = review?.status === "rejected";
@@ -1046,11 +1200,49 @@ function FieldRow({
   // perbaikan menulis ke `edits` (langsung tersimpan), pengajuan ke `proposals`
   // (baru diterapkan bila Procurement menyetujui).
   const proposing = selecting && picked;
+  /**
+   * Anggota cluster yang belum diminta dibuka.
+   *
+   * Ia tetap ikut tercentang dan tetap terlihat isinya — itulah gunanya
+   * cluster: yang saling bergantung diperiksa bersama. Yang ditahan hanya
+   * kotak isiannya, sampai supplier menyatakan memang ingin mengubahnya.
+   *
+   * Hanya berlaku saat MENGAJUKAN perubahan. Pada perbaikan setelah
+   * penolakan, yang terbuka sudah dipilih verifikator, dan menyembunyikannya
+   * berarti menyembunyikan justru yang wajib dikerjakan.
+   */
+  const collapsed = proposing && !opened && !isDraft;
   // Data baru selalu terbuka: ia ada justru untuk diisi.
-  const editing = Boolean(reason) || proposing || isDraft;
+  const editing = (Boolean(reason) || proposing || isDraft) && !collapsed;
   const store = proposing ? proposals : edits;
   const write = proposing ? onProposal : onEdit;
   const valueOf = (fk: string) => store[fk] ?? currentValue(vendor, fk);
+
+  // Baris objek pajak yang sedang digambar, untuk dua hal: subjek pajaknya
+  // (yang mengunci daftar pilihan) dan menerjemahkan id menjadi kalimat.
+  const mappingRow = field.key.startsWith("mapping.")
+    ? vendor.mappings?.find((m) => String(m.id) === field.key.split(".")[1])
+    : undefined;
+
+  /**
+   * Nilai yang layak dibaca untuk kolom yang menyimpan id.
+   *
+   * Kolom terkunci digambar sebagai teks, bukan kotak isian — dan menampilkan
+   * "41" pada baris bernama Objek Pajak Supplier tidak memberi tahu siapa pun
+   * apa isinya.
+   */
+  const shownValue = (col: string, fk: string) => {
+    const raw = valueOf(fk);
+    if (col === "pph_reference_id") {
+      const r = taxRefs.find((x) => String(x.id) === raw);
+      return r ? [r.object_category, r.object_type, r.qualification].filter(Boolean).join(" · ") : raw;
+    }
+    if (col === "special_provision_id") {
+      if (!raw) return t("Tanpa Sertifikat Khusus");
+      return taxProvisions.find((x) => String(x.id) === raw)?.label ?? raw;
+    }
+    return raw;
+  };
 
   /** true = ada isian baris ini yang benar-benar berbeda dari isi sekarang. */
   const changedHere =
@@ -1170,7 +1362,10 @@ function FieldRow({
             {/* Baris yang dicentang menyatakan sendiri sudah diisi atau belum.
                 Tanpa ini, satu-satunya cara mengetahuinya adalah menghitung
                 sendiri berapa baris yang sudah diketik. */}
-            {proposing && (
+            {/* Baris yang dicentang menyatakan sendiri sudah diisi atau belum.
+                Anggota cluster yang masih ringkas tidak ikut mengaku "menunggu
+                diisi" — ia memang tidak menunggu apa pun; ia boleh dibiarkan. */}
+            {proposing && (changedHere || !collapsed) && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   changedHere ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
@@ -1232,6 +1427,23 @@ function FieldRow({
               <strong>{tf("Bila {doc} ikut berubah, unggah yang terbaru di bawah.", { doc: t(block.required_doc) })}</strong>{" "}
               {t(block.doc_hint ?? "")}
             </p>
+          )}
+
+          {/* Anggota cluster yang belum dibuka: isinya tetap terbaca di atas,
+              dan satu tombol kecil inilah yang mengubahnya jadi kotak isian. */}
+          {collapsed && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenField(field.key)}
+                className="rounded-lg border border-jne-navy/25 bg-white px-3 py-1.5 text-[11px] font-bold text-jne-navy transition hover:border-jne-navy hover:bg-jne-bg"
+              >
+                {t("Ubah data ini")}
+              </button>
+              <span className="text-[11px] text-zinc-500">
+                {t("Ikut tercentang karena satu cluster. Biarkan saja bila isinya sudah benar.")}
+              </span>
+            </div>
           )}
 
           {/* ===== Kolom isian, langsung di baris ini ===== */}
@@ -1299,13 +1511,32 @@ function FieldRow({
                           )}
                         </span>
                         {open ? (
-                          <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
+                          // Dua kolom objek pajak menyimpan id, bukan kalimat,
+                          // jadi keduanya perlu daftar bertingkat — bukan kotak
+                          // teks yang menunggu supplier mengetik angka.
+                          rule?.source === "pph" ? (
+                            <TaxObjectEditor
+                              refs={taxRefs}
+                              value={valueOf(fk)}
+                              taxCategory={mappingRow?.tax_category ?? ""}
+                              onChange={(val) => write(fk, val)}
+                            />
+                          ) : rule?.source === "provision" ? (
+                            <ProvisionEditor
+                              provisions={taxProvisions}
+                              value={valueOf(fk)}
+                              recordType={vendor.record_type}
+                              onChange={(val) => write(fk, val)}
+                            />
+                          ) : (
+                            <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
+                          )
                         ) : (
                           <p
                             title={t("Kolom ini tidak termasuk yang perlu diperbaiki")}
                             className="rounded-lg border border-dashed border-jne-border bg-jne-bg/60 px-3 py-2.5 text-sm text-zinc-500"
                           >
-                            {valueOf(fk) || "—"}
+                            {shownValue(col, fk) || "—"}
                           </p>
                         )}
                         {open && err && <p className="mt-1 text-[11px] font-medium text-jne-red">{err}</p>}
@@ -1323,69 +1554,37 @@ function FieldRow({
                 />
               )}
 
-              {/* Alasan dan mitigasi paket, hanya di baris pertamanya. */}
-              {proposing && isGroupLead && (
-                <div
-                  className={`mt-3 rounded-lg border p-3 ${
-                    groupReason.trim() ? "border-emerald-200 bg-emerald-50/50" : "border-jne-red/30 bg-red-50/50"
-                  }`}
-                >
-                  {/* Judul paketnya disebut lebih dulu, baru isinya.
-                      "Paket" adalah istilah yang cuma ada di kepala sistem —
-                      supplier perlu tahu ia sedang menjelaskan APA, bukan
-                      sekadar diminta mengisi satu kotak lagi. */}
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    {/* <span className="rounded-full bg-jne-navy px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                      {t("Paket")}
-                    </span> */}
-                    <span className="text-[11px] font-bold text-jne-navy">{t(groupName)}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        groupReason.trim() ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-jne-red"
-                      }`}
-                    >
-                      {groupReason.trim() ? t("Alasan terisi") : t("Alasan wajib")}
-                    </span>
-                  </div>
-
-                  {groupSize > 1 && (
-                    <p className="mb-2 text-[11px] leading-relaxed text-zinc-600">
-                      {tf("{changed} dari {size} data di paket ini berubah.", { changed: groupChanged, size: groupSize })}{" "}
-                      {t("Yang isinya Anda biarkan sama tidak ikut diajukan.")}
-                    </p>
-                  )}
-                  <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-jne-navy">
-                      {t("Kenapa data ini perlu diubah?")} <span className="text-jne-red">*</span>
-                    </span>
-                    <input
-                      className={fixInputCls}
-                      value={groupReason}
-                      maxLength={500}
-                      onChange={(e) => onReason(groupKey, e.target.value)}
-                      placeholder={t("mis. Kantor pindah sejak 1 Oktober 2026")}
-                    />
-                  </label>
-                </div>
-              )}
-
             </div>
           )}
         </div>
 
+        {/* Data yang sedang diajukan perubahannya TIDAK tampil "Disetujui".
+            Yang disetujui adalah nilai LAMA; yang baru masih menunggu
+            keputusan Procurement. Menandainya hijau membuat supplier mengira
+            usulannya sudah diterima. */}
         {!editing && !selectable && (
           <span
             className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
               field.system
                 ? "bg-zinc-100 text-zinc-500"
-                : rejected
-                  ? "bg-red-100 text-jne-red"
-                  : approved
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-zinc-100 text-zinc-500"
+                : pendingEdit
+                  ? "bg-amber-100 text-amber-900"
+                  : rejected
+                    ? "bg-red-100 text-jne-red"
+                    : approved
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-zinc-100 text-zinc-500"
             }`}
           >
-            {field.system ? t("Otomatis") : rejected ? t("Perlu diperbaiki") : approved ? t("Disetujui") : t("Belum dicek")}
+            {field.system
+              ? t("Otomatis")
+              : pendingEdit
+                ? t("Menunggu keputusan perubahan")
+                : rejected
+                  ? t("Perlu diperbaiki")
+                  : approved
+                    ? t("Disetujui")
+                    : t("Belum dicek")}
           </span>
         )}
       </div>
@@ -1416,10 +1615,9 @@ function ProposedFileInput({
         <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
           Berkas pengganti untuk {label}
         </span>
-        <input
-          type="file"
+        <FilePicker
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-          onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+          onPick={onPick}
           className="w-full text-xs text-zinc-600 file:mr-2 file:rounded-md file:border-0 file:bg-jne-navy/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-jne-navy"
         />
       </label>
@@ -1513,10 +1711,9 @@ function DocumentReplacer({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("File pengganti")}</span>
-          <input
-            type="file"
+          <FilePicker
             accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onPick={setFile}
             className="w-full text-xs text-zinc-600 file:mr-2 file:rounded-md file:border-0 file:bg-jne-navy/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-jne-navy"
           />
         </label>

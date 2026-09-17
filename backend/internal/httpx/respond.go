@@ -52,6 +52,20 @@ func ConflictWith(c *gin.Context, msg string, extra gin.H) {
 // TooManyRequests = 429.
 func TooManyRequests(c *gin.Context, msg string) { fail(c, http.StatusTooManyRequests, msg) }
 
+// TooManyRequestsWith = 429 beserta keterangan tambahan.
+//
+// Dipakai untuk menyertakan sisa waktu tunggu: tanpa angkanya, satu-satunya
+// cara klien tahu kapan boleh mencoba lagi adalah menebak, dan tombol yang
+// menghitung mundur dengan tebakan sendiri akan menyala lebih cepat daripada
+// servernya mengizinkan.
+func TooManyRequestsWith(c *gin.Context, msg string, extra gin.H) {
+	body := gin.H{"error": msg}
+	for k, v := range extra {
+		body[k] = v
+	}
+	c.JSON(http.StatusTooManyRequests, body)
+}
+
 // ServiceUnavailable = 503, layanan pendukung sedang tidak bisa dihubungi.
 //
 // Dibedakan dari 400: tidak ada yang salah dengan permintaan pengguna, dan

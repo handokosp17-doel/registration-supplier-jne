@@ -5,14 +5,24 @@
 // Aktivasi tidak menerbitkan sesi: setelah akun aktif, pengguna diarahkan ke
 // halaman masuk. Jadi tidak ada jalan masuk yang melewati form login.
 
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import AuthShell, { Labeled, SubmitButton, authInputCls } from "../AuthShell";
-import { AuthError, resendVerification, verifyAccountCode } from "@/lib/vendorAuth";
+import { AuthError, AuthOptions, fetchAuthOptions, resendVerification, verifyAccountCode } from "@/lib/vendorAuth";
 import { useI18n } from "@/lib/i18n";
 
 const CODE_LENGTH = 6;
+
+/**
+ * Jeda bawaan sebelum kode boleh diminta lagi, dalam detik.
+ *
+ * Hanya tebakan awal untuk saat halaman baru dibuka sesudah kode terkirim —
+ * setiap jawaban server membawa angkanya sendiri dan menimpa yang ini. Klien
+ * tidak boleh menjadi sumber kebenaran soal ini: tombol yang menyala lebih
+ * cepat daripada servernya hanya menghasilkan penolakan.
+ */
+const RESEND_COOLDOWN_SECONDS = 120;
 
 export default function SupplierActivatePage() {
   return (
@@ -33,6 +43,47 @@ function ActivateForm() {
   const [error, setError] = useState("");
   const [errorAction, setErrorAction] = useState<React.ReactNode>(null);
   const [notice, setNotice] = useState(initialNotice(params.get("sent"), params.get("pending")));
+  /**
+   * Sisa jeda kirim ulang, dalam detik. 0 = tombolnya boleh ditekan.
+   *
+   * Dimulai terisi bila halaman ini dibuka tepat setelah kode dikirim
+   * (?sent=1) — saat itu jedanya memang sudah berjalan di server, dan tombol
+   * yang terlihat aktif hanya akan ditolak.
+   */
+  const [cooldown, setCooldown] = useState(params.get("sent") === "1" ? RESEND_COOLDOWN_SECONDS : 0);
+  /**
+   * Umur kode & jeda kirim ulang, dibaca dari server.
+   *
+   * Keduanya bisa diubah lewat environment, dan kalimat di layar harus
+   * mengikutinya — angka yang diketik tetap di sini akan berbohong pada hari
+   * pertama setelan itu diganti.
+   */
+  const [options, setOptions] = useState<AuthOptions | null>(null);
+
+  useEffect(() => {
+    fetchAuthOptions()
+      .then((o) => {
+        setOptions(o);
+        // Halaman yang dibuka tepat setelah kode terkirim memulai hitungan
+        // dengan tebakan; begitu angka servernya tiba, hitungannya disetel
+        // ulang ke angka itu.
+        if (params.get("sent") === "1" && o.resend_cooldown_seconds > 0) {
+          setCooldown(o.resend_cooldown_seconds);
+        }
+      })
+      .catch(() => setOptions(null));
+    // params sengaja tidak jadi dependensi: yang dibaca hanya keadaan saat
+    // halaman dibuka, dan menambahkannya membuat efek ini berjalan ulang setiap
+    // kali querystring berubah — termasuk menyalakan lagi jeda yang sudah habis.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Satu penghitung untuk seluruh halaman, berhenti sendiri saat mencapai nol.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,9 +122,14 @@ function ActivateForm() {
     try {
       const result = await resendVerification(email);
       setNotice(result.message);
+      setCooldown(result.retry_after ?? RESEND_COOLDOWN_SECONDS);
       setCode("");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Gagal mengirim ulang kode"));
+      // Server menolak karena jedanya belum habis: pakai angkanya, bukan angka
+      // kita sendiri. Hitungan klien bisa meleset karena tab yang tertidur,
+      // jam yang berbeda, atau halaman yang dimuat ulang.
+      if (err instanceof AuthError && err.retryAfter) setCooldown(err.retryAfter);
     } finally {
       setBusy(false);
     }
@@ -116,7 +172,7 @@ function ActivateForm() {
 
         <Labeled
           label={tf("Kode Aktivasi ({n} angka)", { n: CODE_LENGTH })}
-          hint={t("Kode berlaku 24 jam. Salah 5 kali membuat kode hangus dan Anda perlu meminta yang baru.")}
+          hint={tf("Kode berlaku {n} menit. Salah 5 kali membuat kode hangus, dan Anda bisa meminta kode baru berkali-kali — cukup tunggu jedanya.", { n: options?.verification_ttl_minutes ?? 2 })}
         >
           <CodeInput value={code} onChange={setCode} />
         </Labeled>
@@ -126,12 +182,18 @@ function ActivateForm() {
         </SubmitButton>
       </form>
 
+      {/* Kirim ulang boleh berkali-kali; yang dibatasi hanya jedanya. Sisa
+          waktunya disebutkan, bukan disembunyikan di balik tombol mati tanpa
+          keterangan — orang yang tidak tahu harus menunggu berapa lama akan
+          terus menekannya. */}
       <button
         onClick={resend}
-        disabled={busy || !email}
+        disabled={busy || !email || cooldown > 0}
         className="mt-3 w-full text-center text-xs font-semibold text-zinc-500 hover:text-jne-navy disabled:opacity-50"
       >
-        {t("Tidak menerima kode? Kirim ulang")}
+        {cooldown > 0
+          ? tf("Kirim ulang kode dalam {n} detik", { n: cooldown })
+          : t("Tidak menerima kode? Kirim ulang")}
       </button>
     </AuthShell>
   );

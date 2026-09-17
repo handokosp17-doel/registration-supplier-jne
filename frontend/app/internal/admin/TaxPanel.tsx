@@ -172,7 +172,7 @@ export default function TaxPanel({ onExpired }: { onExpired: () => void }) {
             <div>
               <h2 className="text-sm font-bold text-jne-navy">Sertifikat Khusus</h2>
               <p className="mt-1 max-w-3xl text-xs leading-relaxed text-zinc-500">
-                Keadaan yang menggantikan tarif objek pajak — SKB, SUKET PP 23, UMKM. Supplier memilihnya pada tiap objek
+                Keadaan yang menggantikan tarif objek pajak — SKB, SKET, UMKM. Supplier memilihnya pada tiap objek
                 pajak.
               </p>
             </div>

@@ -22,8 +22,37 @@
 // NEXT_PUBLIC_ wajib: nilainya dibaca di browser. Ini alamat publik, bukan
 // rahasia — ia memang akan terlihat di panel jaringan peramban.
 
-/** Alamat backend, tanpa garis miring di ujung. Kosong = satu asal. */
-const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
+/**
+ * Alamat backend, sudah dinormalkan. Kosong = satu asal.
+ *
+ * Dua hal dipotong dari nilai yang diisi orang:
+ *
+ *   garis miring di ujung — sepele, dan sudah lama ditangani
+ *   "/api" di ujung       — tidak sepele
+ *
+ * Yang kedua adalah kekeliruan yang wajar dilakukan: alamat endpoint-nya
+ * memang berawalan /api, jadi menuliskannya ikut ke dalam variabel ini terasa
+ * benar. Akibatnya setiap panggilan menjadi /api/api/... dan SELURUH endpoint
+ * menjawab 404 — termasuk login, jadi gejalanya "aplikasi tidak bisa dipakai
+ * sama sekali" tanpa satu pun petunjuk yang menyebut variabel ini.
+ *
+ * Dipotong, bukan ditolak: menolak berarti aplikasinya mati sampai ada yang
+ * membetulkan setelan di Vercel, padahal maksud pengisinya sudah jelas.
+ * Peringatan di konsol yang mengingatkan nilainya tetap perlu dibetulkan.
+ */
+const BASE = normalizeBase(process.env.NEXT_PUBLIC_API_URL ?? "");
+
+function normalizeBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  const tanpaApi = trimmed.replace(/\/api$/i, "");
+  if (tanpaApi !== trimmed && typeof console !== "undefined") {
+    console.warn(
+      `NEXT_PUBLIC_API_URL berakhiran "/api" (${trimmed}). ` +
+        `Bagian itu diabaikan — isi cukup sampai nama host: ${tanpaApi}`
+    );
+  }
+  return tanpaApi;
+}
 
 /**
  * URL penuh sebuah endpoint API.

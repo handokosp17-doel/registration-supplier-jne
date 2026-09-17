@@ -68,6 +68,9 @@ type TaxMapping struct {
 	RequiredDoc    string   `json:"required_doc"`
 	KodeBoq        string   `json:"kode_boq"`
 	IsDefault      bool     `json:"is_default"`
+	// Note = keterangan bebas supplier, wajib bila objek pajaknya "Lain-lain".
+	// Kosong untuk objek pajak yang namanya sudah menjelaskan dirinya sendiri.
+	Note string `json:"note"`
 
 	// Sertifikat Khusus yang dipilih supplier untuk objek pajak ini, bila ada.
 	// Tarifnya menggantikan Rate di atas — itulah gunanya Sertifikat Khusus.

@@ -279,9 +279,13 @@ func simpanVendor(tx dbTx, row Row, staf string) error {
 		if err != nil {
 			continue
 		}
+		// Keterangan ikut bila berkasnya memuat kolomnya. Berkas lama tidak
+		// punya kolom itu, dan peta kolom menjawab "" untuk judul yang tidak
+		// ada — jadi tidak perlu dua jalur.
 		if _, err := tx.Exec(`
-			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default)
-			VALUES ($1,$2,$3,FALSE)`, id, refID, t["Kode Pajak BOQ"]); err != nil {
+			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default, note)
+			VALUES ($1,$2,$3,FALSE,$4)`,
+			id, refID, t["Kode Pajak BOQ"], strings.TrimSpace(t["Keterangan"])); err != nil {
 			return err
 		}
 	}

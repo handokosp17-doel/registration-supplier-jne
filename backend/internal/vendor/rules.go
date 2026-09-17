@@ -48,6 +48,12 @@ const (
 	SourceBank     = "bank"
 	SourceCountry  = "country"
 	SourceCurrency = "currency"
+	// Dua yang terakhir datang dari tabel, bukan dari berkas di frontend:
+	// /api/reference/pph dan /api/reference/special-provisions. Nilainya id,
+	// dan yang dipilih orang adalah rangkaian bertingkat Jenis Transaksi →
+	// Objek Pajak → Kualifikasi — satu kotak teks tidak akan pernah cukup.
+	SourcePph       = "pph"
+	SourceProvision = "provision"
 )
 
 // DefaultCountry = kode ISO 3166-1 alpha-2 Indonesia.
@@ -124,7 +130,7 @@ var rules = map[string]*FieldRule{
 		pattern: reDigits, patErr: "Kode Pos harus 5 angka",
 	},
 	"vendor.email": {
-		Label: "Email Supplier", Input: InputEmail, Required: true, MaxLen: 120,
+		Label: "Email", Input: InputEmail, Required: true, MaxLen: 120,
 		pattern: reEmail, patErr: "Format email tidak valid",
 	},
 	"vendor.fax": {
@@ -196,7 +202,7 @@ var rules = map[string]*FieldRule{
 		// Indonesia, tetapi aturan yang dipakai server harus memuat keduanya —
 		// kalau tidak, supplier luar negeri tidak akan pernah bisa memperbaiki
 		// nomor rekeningnya sendiri.
-		Label: "Nomor Rekening", Input: InputText, Required: true, MaxLen: 34, MinLen: 6,
+		Label: "Nomor Rekening Bank", Input: InputText, Required: true, MaxLen: 34, MinLen: 6,
 		pattern: reAccountNo, patErr: "Nomor rekening hanya boleh berisi huruf dan angka",
 	},
 	"bank.bank_currency": {
@@ -211,12 +217,12 @@ var rules = map[string]*FieldRule{
 
 	// ---------- Contact person ----------
 	"contact.first_name": {
-		Label: "Nama Depan Kontak", Input: InputText, Required: true, MaxLen: 60,
+		Label: "Nama Depan", Input: InputText, Required: true, MaxLen: 60,
 	},
 	"contact.last_name": {
 		// Tidak wajib: sebagian orang Indonesia memang hanya punya satu nama,
 		// dan memaksakan nama belakang membuat mereka mengarang isian.
-		Label: "Nama Belakang Kontak", Input: InputText, MaxLen: 60,
+		Label: "Nama Belakang", Input: InputText, MaxLen: 60,
 	},
 	"contact.contact_type": {
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,
@@ -234,8 +240,29 @@ var rules = map[string]*FieldRule{
 	},
 
 	// ---------- Objek pajak ----------
+	//
+	// Nilai yang tersimpan adalah id baris referensinya, bukan kalimatnya.
+	// Jenis Transaksi Pajak, Objek Pajak Supplier, Kualifikasi, Tarif PPh,
+	// Kategori PPh, dan Dokumen Wajib semuanya dibaca lewat JOIN ke baris itu —
+	// jadi satu pilihan mengubah keenamnya sekaligus, dan tidak ada jalan bagi
+	// keenamnya untuk saling bertentangan.
+	//
+	// Subjek Pajak Supplier tidak punya barisnya sendiri di sini: ia dikunci
+	// satu untuk seluruh registrasi, dan penjaganya ada di fixMappingReference.
+	"mapping.pph_reference_id": {
+		Label: "Objek Pajak Supplier", Input: InputSelect, Required: true, Source: SourcePph,
+		Hint: "Pilih ulang Jenis Transaksi, Objek Pajak, dan Kualifikasi — tarif serta kategori PPh-nya ikut terhitung sendiri.",
+	},
+	"mapping.special_provision_id": {
+		Label: "Sertifikat Khusus", Input: InputSelect, Source: SourceProvision,
+		Hint: "Kosongkan bila objek pajak ini tidak memakai sertifikat apa pun.",
+	},
+	"mapping.note": {
+		Label: "Keterangan Objek Pajak", Input: InputText, MaxLen: 200,
+		Hint: "Wajib bila objek pajaknya \"Lain-lain\" — tuliskan biaya apa yang dimaksud.",
+	},
 	"mapping.kode_boq": {
-		Label: "Kode BOQ", Input: InputText, MaxLen: 40,
+		Label: "Kode Pajak dalam BOQ", Input: InputText, MaxLen: 40,
 		Hint: "Kosongkan bila objek pajak ini tidak terikat BOQ tertentu.",
 	},
 }
@@ -345,19 +372,111 @@ func ValidateFieldValue(fixKey, value string) error {
 	return nil
 }
 
-// GET /api/reference/field-rules
+// GET /api/reference/field-rules?country=<ISO>
 //
 // Dipakai form perbaikan supplier untuk merender kontrol yang sama dengan form
 // registrasi, dan panel pengajuan perubahan untuk menampilkan nama blok.
+//
+// country menamai tiga kolom pajak sesuai asal supplier. Tabel rules sendiri
+// tetap satu dan tidak bergantung pada siapa yang bertanya — yang berubah
+// hanya salinan yang dikirim, karena kolom yang sama memang punya dua nama:
+// NPWP untuk supplier Indonesia, TIN untuk yang di luar. Tanpa ini, supplier
+// luar negeri membaca "NPWP 16 Digit wajib diisi" pada kolom yang saat
+// mendaftar ia kenal sebagai TIN.
+//
+// Kosong berarti Indonesia, sama seperti bawaan formulirnya.
 func GetFieldRules(c *gin.Context) {
+	country := strings.TrimSpace(c.Query("country"))
+	taxLabel := map[string]string{
+		"vendor.npwp_name":    model.NpwpNameLabel(country),
+		"vendor.npwp_16":      model.NpwpNumberLabel(country),
+		"vendor.npwp_address": model.NpwpAddressLabel(country),
+	}
+
 	out := make(map[string]FieldRule, len(rules))
 	for key, r := range rules {
 		rule := *r
 		rule.Key = key
+		if label, ok := taxLabel[key]; ok {
+			rule.Label = label
+		}
 		out[key] = rule
 	}
 	httpx.OK(c, gin.H{
 		"rules":  out,
 		"blocks": workflow.Blocks,
 	})
+}
+
+// ================= Nomor dokumen =================
+
+// docNumberDigits = panjang baku nomor sebuah jenis dokumen.
+//
+// Hanya dua yang punya bentuk baku. NIK selalu 16 angka dan NIB selalu 13;
+// nomor akta, nomor surat, dan NTPN tidak punya bentuk yang bisa dituntut.
+//
+// Ditegakkan di server, bukan hanya di formulir: berkas juga masuk lewat
+// perbaikan data, permintaan ubah, dan unggahan tim internal — tiga jalur yang
+// tidak melewati validasi formulir sama sekali.
+var docNumberDigits = map[string]int{
+	"KTP": 16,
+	"NIB": 13,
+}
+
+var reDocDigits = regexp.MustCompile(`^[0-9]+$`)
+
+// ValidateDocNumber memeriksa nomor sebuah dokumen terhadap bentuk bakunya.
+//
+// Nomor kosong dilewatkan: "wajib diisi atau tidak" ditentukan jenis dokumennya
+// dan sudah diputuskan di tempat lain. Yang diperiksa di sini hanya bentuknya,
+// dan bentuk dari sesuatu yang tidak ada bukan urusan fungsi ini.
+func ValidateDocNumber(docType, number string) error {
+	n, ok := docNumberDigits[strings.TrimSpace(docType)]
+	if !ok {
+		return nil
+	}
+	number = strings.TrimSpace(number)
+	if number == "" {
+		return nil
+	}
+	if len([]rune(number)) != n || !reDocDigits.MatchString(number) {
+		return fmt.Errorf("Nomor %s harus %d angka, tanpa spasi atau tanda baca", docType, n)
+	}
+	return nil
+}
+
+// Objek pajak yang namanya sendiri tidak menjelaskan apa pun.
+//
+// Tabel referensi memuat beberapa baris penampung — "Lain-lain", "Jasa
+// Lainnya". Di tabel master itu jawaban yang jujur, tetapi di sebuah registrasi
+// ia tidak memberi tahu verifikator apa pun. Yang menutup lubangnya adalah
+// kolom keterangan bebas.
+//
+// Yang diperiksa adalah KATA TERAKHIR namanya, bukan ada-tidaknya kata "lain"
+// di dalamnya. Tabel ini penuh nama panjang berbahasa hukum yang memuat kata
+// itu di tengah kalimat — "Imbalan Peserta Kegiatan selain Pegawai Tetap",
+// "Payroll & Imbalan Lain bagi Pegawai Tetap", "Sewa dan Penghasilan Lain
+// Sehubungan dengan Penggunaan Harta" — dan ketiganya justru objek yang sangat
+// spesifik. Mencocokkan sekadar "mengandung lain" akan menuntut keterangan pada
+// dua puluh lebih baris yang tidak memerlukannya, dan tuntutan yang jelas
+// keliru adalah tuntutan yang diisi asal-asalan.
+var noteSuffixes = []string{"lain-lain", "lainnya"}
+
+func isCatchAll(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, akhiran := range noteSuffixes {
+		if name == akhiran || strings.HasSuffix(name, " "+akhiran) {
+			return true
+		}
+	}
+	return false
+}
+
+// RequiresNote menjawab apakah sebuah objek pajak wajib punya keterangan.
+//
+// Ketiga tingkatnya diperiksa — Jenis Transaksi Pajak, Objek Pajak Supplier,
+// dan Kualifikasi — karena penampung bisa muncul di tingkat mana pun, dan yang
+// membuat sebuah baris tidak bisa dibaca adalah penampung di tingkat mana pun.
+func RequiresNote(objectCategory, objectType, qualification string) bool {
+	return isCatchAll(objectCategory) || isCatchAll(objectType) || isCatchAll(qualification)
 }

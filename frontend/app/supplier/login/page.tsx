@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
-import AuthShell, { GoogleButton, Labeled, SubmitButton, authInputCls } from "../AuthShell";
+import AuthShell, { GoogleButton, Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, loginWithPassword } from "@/lib/vendorAuth";
 
 export default function SupplierLoginPage() {
@@ -34,7 +34,9 @@ function LoginForm() {
       ? t("Akun Anda sudah aktif. Silakan masuk dengan email dan password Anda.")
       : params.get("registered") === "1"
         ? t("Pendaftaran berhasil. Silakan masuk dengan email dan password Anda.")
-        : undefined;
+        : params.get("reset") === "1"
+          ? t("Password Anda sudah diganti. Silakan masuk memakai password yang baru.")
+          : undefined;
 
   useEffect(() => {
     fetchAuthOptions().then(setOptions).catch(() => setOptions(null));
@@ -90,14 +92,7 @@ function LoginForm() {
         </Labeled>
 
         <Labeled label={t("Password")}>
-          <input
-            type="password"
-            required
-            className={authInputCls}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-          />
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
         </Labeled>
 
         <SubmitButton busy={busy}>{t("Masuk")}</SubmitButton>

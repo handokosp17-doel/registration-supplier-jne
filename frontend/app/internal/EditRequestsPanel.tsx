@@ -31,7 +31,7 @@ interface ListResponse {
   decider: string;
 }
 
-/** Mengelompokkan usulan per paket, mempertahankan urutan kedatangannya. */
+/** Mengelompokkan usulan per cluster, mempertahankan urutan kedatangannya. */
 function groupFields(req: EditRequest) {
   const order: string[] = [];
   const byKey: Record<string, { key: string; reason: string; fields: EditRequest["fields"] }> = {};
@@ -143,7 +143,7 @@ export default function EditRequestsPanel({
                 Perubahan yang diusulkan ({req.fields.length})
               </p>
 
-              {/* Dikelompokkan per paket, masing-masing dengan alasannya sendiri.
+              {/* Dikelompokkan per cluster, masing-masing dengan alasannya sendiri.
                   Satu permintaan bisa memuat dua peristiwa yang tidak
                   berhubungan — pindah kantor sekaligus ganti bank — dan satu
                   alasan gabungan membuat keduanya tidak bisa dinilai terpisah. */}
@@ -221,7 +221,7 @@ export default function EditRequestsPanel({
                     disabled={busyId === req.id}
                     className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
                   >
-                    {busyId === req.id ? "Menyimpan…" : "Setujui & Terapkan"}
+                    {busyId === req.id ? "Menyimpan…" : "Setujui Perubahan"}
                   </button>
                 </div>
               </div>
@@ -253,7 +253,7 @@ export default function EditRequestsPanel({
             ? "Perubahan berlaku begitu Anda menyetujui. Tim pemilik data akan menerima email untuk meninjaunya."
             : undefined
         }
-        confirmLabel={confirm?.action === "approve" ? "Setujui & Terapkan" : "Tolak Permintaan"}
+        confirmLabel={confirm?.action === "approve" ? "Setujui Perubahan" : "Tolak Perubahan"}
         cancelLabel="Batal"
         busy={busyId !== null}
         onConfirm={() => confirm && decide(confirm.req, confirm.action)}

@@ -74,7 +74,6 @@ export const en: Record<string, string> = {
   "Dashboard Staf JNE": "JNE Staff Dashboard",
   "Verifikasi registrasi supplier. Khusus akun internal JNE.":
     "Supplier registration verification. JNE internal accounts only.",
-  "Masuk ke portal supplier →": "Go to the supplier portal →",
   "Login gagal": "Sign-in failed",
   "Login gagal. Pastikan backend berjalan.": "Sign-in failed. Check that the backend is running.",
   "Sesi Anda sudah berakhir. Silakan masuk lagi.": "Your session has ended. Please sign in again.",
@@ -213,7 +212,6 @@ export const en: Record<string, string> = {
   "Kirim": "Submit",
   "Memproses…": "Processing…",
   "Masuk…": "Signing in…",
-  "Supplier?": "A supplier?",
   "Registrasi": "Registration",
   "Lanjutkan": "Continue",
   "Terima Kasih!": "Thank you!",
@@ -251,8 +249,9 @@ export const en: Record<string, string> = {
   "Aktifkan Akun": "Activate Account",
   "Aktivasi gagal. Silakan coba lagi.": "Activation failed. Please try again.",
   "Kode Aktivasi": "Activation Code",
-  "Kode berlaku 24 jam. Salah 5 kali membuat kode hangus dan Anda perlu meminta yang baru.":
-    "The code is valid for 24 hours. Five wrong attempts void it and you'll need to request a new one.",
+  "Kode berlaku {n} menit. Salah 5 kali membuat kode hangus, dan Anda bisa meminta kode baru berkali-kali — cukup tunggu jedanya.":
+    "The code is valid for {n} minutes. Five wrong tries burn it, and you may request a new one as often as you like — just wait out the cooldown.",
+  "Kirim ulang kode dalam {n} detik": "Resend the code in {n}s",
   "Tidak menerima kode? Kirim ulang": "Didn't get the code? Send it again",
   "Kirim kode baru": "Send a new code",
   "Gagal mengirim ulang kode": "Failed to resend the code",
@@ -279,11 +278,14 @@ export const en: Record<string, string> = {
     "Enter a new password for your Supplier Portal account.",
   "Password Baru": "New Password",
   "Ulangi Password Baru": "Repeat New Password",
-  "Minimal 8 karakter, mengandung huruf dan angka.":
-    "At least 8 characters, containing both letters and numbers.",
+  "Minimal 8 karakter, mengandung huruf dan angka, dan harus berbeda dari password lama Anda.":
+    "At least 8 characters, containing both letters and numbers, and different from your old password.",
+  "Password yang diubah adalah milik akun:": "You're changing the password for the account:",
+  "Password Anda sudah diganti. Silakan masuk memakai password yang baru.":
+    "Your password has been changed. Please sign in with the new one.",
   "Konfirmasi password tidak sama.": "The passwords don't match.",
   "Gagal mengatur ulang password": "Failed to reset the password",
-  "Simpan & Masuk": "Save & Sign In",
+  "Simpan Password Baru": "Save New Password",
   "Tautan Tidak Lengkap": "Incomplete Link",
   "Tautan reset password tidak berisi kode yang diperlukan.":
     "The reset link doesn't contain the required code.",
@@ -421,7 +423,7 @@ export const en: Record<string, string> = {
     "This registration hasn't been submitted. Complete the data, then submit it for verification.",
   "Alasan yang Anda tulis:": "The reason you wrote:",
   "Belum ada isi yang berbeda dari data sekarang": "Nothing differs from your current data yet",
-  "Masih ada paket yang belum diberi alasan": "Some packages still have no reason",
+  "Masih ada cluster yang belum diberi alasan": "Some clusters still have no reason",
   "Ajukan {n} Perubahan": "Submit {n} Changes",
   "{n} data belum diperiksa": "{n} items not yet checked",
   "{n} perubahan belum disimpan": "{n} changes not yet saved",
@@ -442,8 +444,8 @@ export const en: Record<string, string> = {
   "Simpan & Kirim": "Save & Submit",
   "Periksa Lagi": "Review Again",
   "Kirim permintaan perubahan?": "Submit the change request?",
-  "{n} perubahan dalam {groups} paket akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.":
-    "{n} changes across {groups} packages will be submitted to the {team} team, each with its new value and reason.",
+  "{n} perubahan dalam {groups} cluster akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.":
+    "{n} changes across {groups} clusters will be submitted to the {team} team, each with its new value and reason.",
   "Data Anda yang sekarang tetap berlaku sampai Procurement menyetujui. Setelah disetujui, perubahannya langsung diterapkan dan diverifikasi tim pemilik data.":
     "Your current data stays in effect until Procurement approves. Once approved, the changes apply immediately and are verified by the owning team.",
   "Kirim Permintaan": "Submit Request",
@@ -462,6 +464,7 @@ export const en: Record<string, string> = {
   "Isinya sudah benar — tandai sudah diperiksa tanpa mengubah apa pun":
     "The value is already correct — mark it reviewed without changing anything",
   "Otomatis": "Automatic",
+  "Menunggu keputusan perubahan": "Awaiting change decision",
   "Belum dicek": "Not checked",
   "Akan diajukan:": "To be submitted:",
   "Berkas lama tetap berlaku sampai permintaan Anda disetujui.":
@@ -637,7 +640,7 @@ export const en: Record<string, string> = {
   "Surat Keterangan Non PKP": "Non-PKP Statement Letter",
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)":
     "Business Entity / Competency Certificate (SBU)",
-  "SUKET PP 23 / PP 55 (Legalisir KPP)": "SUKET PP 23 / PP 55 (KPP-certified)",
+  "SKET Legalisir KPP": "SKET (KPP-certified)",
   "Bukti Setor PPh 0,5%": "0.5% Withholding Tax Payment Receipt",
   "SKB PPh 23 (Legalisir KPP)": "Article 23 Withholding Exemption (KPP-certified)",
   "Surat Pernyataan Software License": "Software Licence Declaration",
@@ -722,8 +725,6 @@ export const en: Record<string, string> = {
   // ---------- Nama kontak dipecah ----------
   "Nama Depan": "First Name",
   "Nama Belakang": "Last Name",
-  "Nama Depan Kontak": "Contact First Name",
-  "Nama Belakang Kontak": "Contact Last Name",
   "Budi": "John",
   "Santoso": "Smith",
   "Kosongkan bila hanya punya satu nama": "Leave blank if they have only one name",
@@ -889,10 +890,10 @@ export const en: Record<string, string> = {
   "{done}/{total} data": "{done}/{total} packages",
   "Centang kotak di kiri data yang ingin diubah.":
     "Tick the box to the left of the data you want to change.",
-  "Kolom isiannya muncul di baris yang dicentang.":
-    "The input field appears on the row you ticked.",
-  "Satu alasan per paket, di baris pertama paketnya.":
-    "One reason per package, on the package's first row.",
+  "Kotak isian muncul di baris yang dicentang; anggota cluster lain tekan Ubah data ini.":
+    "The input box appears on the row you ticked; for other cluster members, press Change this item.",
+  "Satu alasan per cluster, di bawah anggota terakhirnya.":
+    "One reason per cluster, below its last member.",
   "Centang dulu data yang ingin diubah": "Tick the data you want to change first",
   "Mode ajukan perubahan. Data yang bisa diubah punya kotak centang di sebelah kirinya; ikuti tiga langkah di bilah bawah.":
     "Change-request mode. Changeable data has a checkbox on its left; follow the three steps in the bar below.",
@@ -902,14 +903,17 @@ export const en: Record<string, string> = {
     "This change touches {docs}. If the document has also changed, upload the latest one on its row — if not, leave it as is.",
   "Bila {doc} ikut berubah, unggah yang terbaru di bawah.":
     "If the {doc} has also changed, upload the latest one below.",
-  "Paket": "Package",
+  "Cluster": "Cluster",
   "Alasan terisi": "Reason filled",
   "Alasan wajib": "Reason required",
   "Isi baru terisi": "New value entered",
   "Menunggu diisi": "Awaiting input",
   "Kenapa data ini perlu diubah?": "Why does this need to change?",
-  "{changed} dari {size} data di paket ini berubah.":
-    "{changed} of {size} items in this package changed.",
+  "Ubah data ini": "Change this item",
+  "Ikut tercentang karena satu cluster. Biarkan saja bila isinya sudah benar.":
+    "Ticked along because it belongs to the same cluster. Leave it as is if it's already correct.",
+  "{changed} dari {size} data di cluster ini berubah.":
+    "{changed} of {size} items in this cluster changed.",
   "Yang isinya Anda biarkan sama tidak ikut diajukan.":
     "Anything you leave unchanged is not submitted.",
   "Bisa ditambahkan": "Can be added",
@@ -931,4 +935,28 @@ export const en: Record<string, string> = {
   "Barang": "Goods",
   "Jasa": "Services",
   "Penghasilan Lain": "Other Income",
+  // ---------- Objek pajak dipilih ulang saat perbaikan ----------
+  "Pilih Jenis Transaksi Pajak": "Select a Transaction Type",
+  "Pilih Objek Pajak Supplier": "Select a Supplier Tax Object",
+  "Pilih Kualifikasi / Kondisi": "Select a Qualification / Condition",
+  "Tanpa kualifikasi khusus": "No specific qualification",
+  "Pilih Sertifikat Khusus": "Select a Special Provision",
+  "Tanpa Sertifikat Khusus": "No Special Provision",
+  // ---------- Keterangan objek pajak & panjang nomor dokumen ----------
+  "Keterangan Objek Pajak": "Tax Object Description",
+  "Tuliskan biaya apa yang dimaksud — \"Lain-lain\" saja tidak bisa diverifikasi.":
+    "Describe which charge this is — \"Other\" on its own cannot be verified.",
+  "mis. Biaya cargo handling di gudang transit": "e.g. Cargo handling fee at the transit warehouse",
+  "{label} harus {n} angka, tanpa spasi atau tanda baca.":
+    "{label} must be {n} digits, with no spaces or punctuation.",
+  // ---------- Konfirmasi password & lihat/sembunyikan ----------
+  "Konfirmasi Password": "Confirm Password",
+  "Ketik ulang password yang sama untuk memastikan tidak ada salah ketik.":
+    "Type the same password again to make sure there's no typo.",
+  "Konfirmasi password tidak sama dengan password di atas.":
+    "The confirmation doesn't match the password above.",
+  "Lihat password": "Show password",
+  "Sembunyikan password": "Hide password",
+  "Ukuran berkas {size} melebihi batas. Maksimal {max}.":
+    "This file is {size}, over the limit. Maximum {max}.",
 };

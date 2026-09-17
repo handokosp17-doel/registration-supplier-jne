@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
-import AuthShell, { GoogleButton, Labeled, SubmitButton, authInputCls } from "../AuthShell";
+import AuthShell, { GoogleButton, Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, registerWithPassword } from "@/lib/vendorAuth";
 import { apiUrl } from "@/lib/apiBase";
 
@@ -21,6 +21,7 @@ export default function SupplierRegisterPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errorAction, setErrorAction] = useState<React.ReactNode>(null);
@@ -31,6 +32,17 @@ export default function SupplierRegisterPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Diperiksa saat tombol ditekan, bukan sambil mengetik.
+    //
+    // Peringatan yang menyala pada huruf pertama konfirmasi menuduh sebelum
+    // ada yang salah: mengetik ulang password yang panjang memang melewati
+    // puluhan keadaan "belum sama", dan semuanya benar.
+    if (password !== confirm) {
+      setError(t("Konfirmasi password tidak sama dengan password di atas."));
+      setErrorAction(null);
+      return;
+    }
+
     setBusy(true);
     setError("");
     setErrorAction(null);
@@ -51,6 +63,7 @@ export default function SupplierRegisterPage() {
 
   const minLength = options?.min_password_length ?? 8;
   const domains = options?.allowed_email_domains ?? [];
+
 
   return (
     <AuthShell
@@ -95,19 +108,19 @@ export default function SupplierRegisterPage() {
         </Labeled>
 
         <Labeled label={t("Password")} hint={tf("Minimal {n} karakter, mengandung huruf dan angka.", { n: minLength })}>
-          <input
-            type="password"
-            required
-            className={authInputCls}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
+          <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
           {/* Tiga ruas kekuatan password: panjang cukup, ada huruf, ada angka.
               Bukan skor rahasia — tiap ruas mewakili satu syarat yang sudah
               tertulis di keterangan atas, jadi yang belum menyala langsung
               memberi tahu apa yang masih kurang. */}
           <Strength password={password} minLength={minLength} />
+        </Labeled>
+
+        <Labeled
+          label={t("Konfirmasi Password")}
+          hint={t("Ketik ulang password yang sama untuk memastikan tidak ada salah ketik.")}
+        >
+          <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
         </Labeled>
 
         <SubmitButton busy={busy}>{t("Daftar")}</SubmitButton>

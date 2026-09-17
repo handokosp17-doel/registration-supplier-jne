@@ -418,7 +418,14 @@ export const DISPLAY_STATUS_CLASS: Record<DisplayStatus, string> = {
 /** Jenis kontrol yang diminta server untuk sebuah field. */
 export type FieldInput = "text" | "textarea" | "email" | "digits" | "select";
 
-/** Daftar pilihan yang dikelola frontend karena panjang & sering berubah. */
+/**
+ * Daftar pilihan yang dikelola frontend karena panjang & sering berubah.
+ *
+ * Dua yang terakhir datang dari tabel lewat /api/reference/pph dan
+ * /api/reference/special-provisions. Nilainya id, dan yang dipilih orang adalah
+ * rangkaian bertingkat Jenis Transaksi → Objek Pajak → Kualifikasi — jadi
+ * keduanya dirender TaxObjectEditor, bukan satu kotak pilihan biasa.
+ */
 export type OptionSource =
   | "province"
   | "city"
@@ -426,7 +433,9 @@ export type OptionSource =
   | "village"
   | "bank"
   | "country"
-  | "currency";
+  | "currency"
+  | "pph"
+  | "provision";
 
 /**
  * Aturan pengisian satu field, dikirim server lewat /api/reference/field-rules.
@@ -479,7 +488,7 @@ export interface EditRequestField {
   new_value: string;
   /** Nama berkas pengganti, untuk field dokumen. */
   new_file_name?: string;
-  /** Alasan paket yang memuat data ini; anggota satu paket berbagi alasan. */
+  /** Alasan cluster yang memuat data ini; anggota satu cluster berbagi alasan. */
   reason: string;
   /** id blok, atau key datanya sendiri bila berdiri sendiri. */
   group_key: string;
@@ -502,11 +511,19 @@ export interface EditRequest {
   required_docs?: string[];
 }
 
+/**
+ * Label status permintaan ubah data.
+ *
+ * Semuanya menyebut kata "Perubahan". Layar yang menampilkannya juga memuat
+ * status REGISTRASI — yang punya "Disetujui" dan "Ditolak" sendiri — dan label
+ * tanpa kata itu membuat keduanya tertukar: "Ditolak" pada baris permintaan
+ * terbaca seperti registrasinya yang ditolak.
+ */
 export const EDIT_REQUEST_LABEL: Record<EditRequestStatus, string> = {
-  pending: "Menunggu Persetujuan",
-  approved: "Disetujui & diterapkan",
-  rejected: "Ditolak",
-  applied: "Sudah diterapkan",
+  pending: "Menunggu Persetujuan Perubahan",
+  approved: "Perubahan Disetujui",
+  rejected: "Perubahan Ditolak",
+  applied: "Perubahan Diterapkan",
 };
 
 export const EDIT_REQUEST_CLASS: Record<EditRequestStatus, string> = {

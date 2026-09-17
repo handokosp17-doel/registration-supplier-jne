@@ -66,16 +66,16 @@ func build(v *model.Vendor, withEmpty bool) []model.FieldRef {
 
 	b.section(groupSupplier, workflow.ScopeIdentity)
 	b.add("vendor_name", "Nama Supplier", v.VendorName)
-	b.add("record_type", "Record Type", v.RecordType)
+	b.add("record_type", "Tipe Supplier", v.RecordType)
 	b.add("address_type", "Jenis Alamat", v.AddressType)
-	b.add("address", "Alamat", v.Address)
+	b.add("address", "Alamat Lengkap", v.Address)
 	b.add("country", "Negara", v.Country)
 	b.add("province", "Provinsi", v.Province)
 	b.add("city", "Kota/Kabupaten", v.City)
 	b.add("district", "Kecamatan", v.District)
 	b.add("village", "Kelurahan/Desa", v.Village)
 	b.add("postal_code", "Kode Pos", v.PostalCode)
-	b.add("email", "Email Supplier", v.Email)
+	b.add("email", "Email", v.Email)
 	b.addOptional("fax", "Fax", v.Fax)
 
 	b.section(groupContact, workflow.ScopeIdentity)
@@ -84,13 +84,19 @@ func build(v *model.Vendor, withEmpty bool) []model.FieldRef {
 	}
 
 	b.section(groupTax, workflow.ScopeTax)
-	b.add("npwp_name", "Nama NPWP", v.NpwpName)
+	b.add("npwp_name", npwpNameLabel(v), v.NpwpName)
 	b.add("npwp_16", npwpNumberLabel(v), v.Npwp16)
 	b.add("npwp_nitku", "NITKU", v.NpwpNitku)
-	b.add("npwp_address", "Alamat NPWP", v.NpwpAddress)
+	b.add("npwp_address", npwpAddressLabel(v), v.NpwpAddress)
 	b.add("pkp_status", "Status PKP", v.PkpStatus)
-	b.addSystem("vendor_tax_category", "Vendor Tax Category", v.VendorTaxCategory,
-		"Dirangkum otomatis dari objek pajak yang dipilih supplier.")
+	// Vendor Tax Category sengaja TIDAK didaftarkan.
+	//
+	// Ia kolom turunan: dirangkum ulang dari objek pajak yang dipilih supplier
+	// setiap kali objeknya berubah. Menampilkannya di daftar field berarti
+	// menaruh sesuatu yang tidak bisa diputuskan verifikator dan tidak bisa
+	// diubah supplier di antara hal-hal yang keduanya bisa — dan setiap baris
+	// yang tidak menuntut tindakan membuat baris yang menuntutnya lebih sulit
+	// dilihat. Nilainya tetap ada di kolom vendors dan tetap ikut ke export.
 
 	b.section(groupMapping, workflow.ScopeTax)
 	for i, m := range v.Mappings {
@@ -139,8 +145,8 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("Nama Depan", ct.FirstName)
 	details.add("Nama Belakang", ct.LastName)
 	details.add("Tipe Kontak", ct.ContactType)
-	details.add("No. HP 1", ct.Phone)
-	details.add("No. HP 2", ct.Phone2)
+	details.add("Nomor Handphone 1", ct.Phone)
+	details.add("Nomor Handphone 2", ct.Phone2)
 
 	return model.FieldRef{
 		Key:   fmt.Sprintf("contact.%d", ct.ID),
@@ -160,17 +166,18 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 // diperiksa Treasury adalah rekeningnya sebagai satu kesatuan — nama pemilik
 // yang cocok dengan nomor yang cocok dengan banknya. Memecahnya berarti
 // meminta enam keputusan untuk satu pertanyaan, dikali jumlah rekening.
-// npwpNumberLabel menamai kolom nomor pajak sesuai asal supplier.
+// Nama kolom NPWP/TIN datang dari model, bukan dirumuskan ulang di sini.
 //
 // Kolomnya satu, artinya dua: NPWP untuk supplier Indonesia, TIN untuk yang di
 // luar. Verifikator perlu tahu yang mana yang sedang dilihatnya — "NPWP 16
-// Digit" berisi nomor Singapura hanya akan terbaca sebagai data salah.
-func npwpNumberLabel(v *model.Vendor) string {
-	if v.Country != "" && v.Country != "ID" {
-		return "Tax Identification Number (TIN)"
-	}
-	return "NPWP 16 Digit"
-}
+// Digit" berisi nomor Singapura hanya akan terbaca sebagai data salah. Form
+// perbaikan supplier memerlukan jawaban yang sama persis, dan ia hidup di
+// package vendor yang tidak bisa mengimpor package ini.
+func npwpNameLabel(v *model.Vendor) string { return model.NpwpNameLabel(v.Country) }
+
+func npwpAddressLabel(v *model.Vendor) string { return model.NpwpAddressLabel(v.Country) }
+
+func npwpNumberLabel(v *model.Vendor) string { return model.NpwpNumberLabel(v.Country) }
 
 func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	label := fmt.Sprintf("Rekening #%d", index+1)
@@ -181,7 +188,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	details := detailList{}
 	details.add("Bank Grup", acc.BankGroup)
 	details.add("Nama Pemilik Rekening", acc.AccountName)
-	details.add("Nomor Rekening", acc.AccountNo)
+	details.add("Nomor Rekening Bank", acc.AccountNo)
 	details.add("Mata Uang", acc.Currency)
 	details.add("Negara Bank", acc.Country)
 	details.add("Nama Bank", acc.BankName)
@@ -201,13 +208,14 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 	}
 
 	details := detailList{}
-	details.add("Tax Category", m.TaxCategory)
+	details.add("Subjek Pajak Supplier", m.TaxCategory)
 	details.add("Jenis Transaksi Pajak", m.ObjectCategory)
 	details.add("Objek Pajak Supplier", m.ObjectType)
 	details.add("Kualifikasi / Kondisi", m.Qualification)
-	details.add("Tarif", FormatRate(m.EffectiveRate(), m.RateNote))
+	details.add("Tarif PPh", FormatRate(m.EffectiveRate(), m.RateNote))
 	details.add("Kategori PPh", m.PphCategory)
-	details.add("Kode BOQ", m.KodeBoq)
+	details.add("Keterangan Objek Pajak", m.Note)
+	details.add("Kode Pajak dalam BOQ", m.KodeBoq)
 	details.add("Sertifikat Khusus", m.ProvisionLabel)
 	details.add("Dokumen Wajib", requiredDocOf(m))
 
@@ -236,8 +244,8 @@ func requiredDocOf(m model.TaxMapping) string {
 func documentField(d model.VendorDocument) model.FieldRef {
 	details := detailList{}
 	details.add("Nama Berkas", d.FileName)
-	details.add("Nomor Dokumen", d.DocNumber)
-	details.add("Kode BOQ", d.KodeBoq)
+	details.add("Nomor Surat", d.DocNumber)
+	details.add("Kode Pajak dalam BOQ", d.KodeBoq)
 	details.add("Rekening", d.BankLabel)
 	details.add("Berlaku Dari", derefDate(d.ValidFrom))
 	details.add("Berlaku Sampai", derefDate(d.ValidTo))
@@ -323,7 +331,7 @@ func documentWarning(d model.VendorDocument) (level, text string) {
 var taxDocumentTypes = map[string]bool{
 	"NPWP":                                true,
 	"Surat Keterangan Non PKP":            true,
-	"SUKET PP 23 / PP 55 (Legalisir KPP)": true,
+	"SKET Legalisir KPP": true,
 	"SKB PPh 23 (Legalisir KPP)":          true,
 	"Bukti Setor PPh 0,5%":                true,
 	"Surat Pernyataan Software License":   true,

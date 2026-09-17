@@ -20,7 +20,9 @@ import (
 // lalu masuk sendiri dengan email dan passwordnya. Kode juga aman kalau emailnya
 // diteruskan — tanpa password, kode itu tidak bisa dipakai masuk.
 func VerifyEmail(to, name, code string) {
-	hours := int(config.Get().VendorAccount.VerificationTTL.Hours())
+	// Menit, bukan jam: masa berlakunya kini 15 menit, dan pembulatan ke jam
+	// membuat email menulis "berlaku 0 jam".
+	minutes := int(config.Get().VendorAccount.VerificationTTL.Minutes())
 
 	body := fmt.Sprintf(`Halo %s,
 
@@ -31,14 +33,15 @@ Kode aktivasi Anda:
         %s
 
 Masukkan kode ini di halaman aktivasi untuk mengaktifkan akun. Kode berlaku
-%d jam dan hanya bisa dipakai sekali.
+%d menit dan hanya bisa dipakai sekali. Kalau sudah lewat, minta kode baru dari
+halaman aktivasi — boleh berkali-kali, cukup tunggu jedanya.
 
 Setelah akun aktif, silakan masuk memakai email dan password yang Anda daftarkan:
 %s
 
 Kalau Anda merasa tidak pernah mendaftar, abaikan saja email ini — jangan
 berikan kode ini kepada siapa pun.%s`,
-		greeting(name), code, hours, portalURL(), signature)
+		greeting(name), code, minutes, portalURL(), signature)
 
 	SendAsyncKind(to, KindVerify, fmt.Sprintf("[JNE] Kode aktivasi: %s", code), body)
 }
@@ -127,7 +130,7 @@ Data yang sudah disetujui tidak perlu diubah.%s`,
 
 // ================= Permintaan ubah data setelah disetujui =================
 
-// changeList menyusun daftar "sebelum → sesudah", dikelompokkan per paket.
+// changeList menyusun daftar "sebelum → sesudah", dikelompokkan per cluster.
 //
 // Satu permintaan bisa memuat dua peristiwa yang tidak berhubungan — pindah
 // kantor sekaligus ganti bank. Mengelompokkannya membuat alasan masing-masing
@@ -187,7 +190,7 @@ Ada supplier yang mengajukan perubahan data pada registrasi yang sudah disetujui
 Nomor Registrasi : %s
 Nama Supplier    : %s
 
-Perubahan yang diusulkan (%d data), beserta alasan tiap paketnya:
+Perubahan yang diusulkan (%d data), beserta alasan tiap cluster-nya:
 
 %s
 Status: MENUNGGU PERSETUJUAN %s.
@@ -200,7 +203,7 @@ Buka dashboard untuk melihat rinciannya:
 %s%s`,
 		v.RegistrationNo, v.VendorName, len(fields), changeList(fields),
 		strings.ToUpper(decider), decider,
-		config.Get().Server.FrontendURL, signature)
+		staffURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Ubah Data %s — menunggu %s",
 		v.RegistrationNo, decider), body)
@@ -227,7 +230,7 @@ sebelumnya dan tidak tersentuh perubahan ini tetap berlaku.
 Buka dashboard untuk memverifikasi:
 %s%s`,
 		roleLabel, decidedBy, v.RegistrationNo, v.VendorName, len(fields),
-		changeList(fields), config.Get().Server.FrontendURL, signature)
+		changeList(fields), staffURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] Silakan tinjau perubahan data %s", v.RegistrationNo), body)
 }
@@ -383,7 +386,7 @@ Masa berlaku ditetapkan oleh tim Procurement setelah registrasi disetujui, dan
 bisa diperpanjang dari halaman registrasi masing-masing supplier:
 %s%s`,
 		workflowProcurementLabel, len(items), daftar.String(),
-		config.Get().Server.FrontendURL, signature)
+		staffURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] %d data supplier mendekati/melewati masa berlaku", len(items)), body)
 }
@@ -443,7 +446,7 @@ Buka dashboard untuk memverifikasi:
 		antrean,
 		names.String(),
 		d.ScopeLabel,
-		config.Get().Server.FrontendURL,
+		staffURL(),
 		signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] %d registrasi supplier baru — %s",

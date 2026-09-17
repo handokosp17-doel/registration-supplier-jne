@@ -7,6 +7,8 @@ package vendor
 //	Staf    : membaca daftar registrasi
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -145,15 +147,24 @@ func Create(c *gin.Context) {
 	// dokumen per objek pajak (Surat PKS / Penawaran Harga per Kode BOQ).
 	mappingIDs := make([]int, 0, len(in.Mappings))
 	for _, m := range in.Mappings {
+		// "Lain-lain" adalah jawaban yang jujur di tabel master dan tidak
+		// berarti apa-apa di sebuah registrasi. Keterangannya dituntut di sini,
+		// bukan hanya di formulir: registrasi juga masuk lewat input tim
+		// internal, yang memakai formulir yang sama tetapi bukan validasinya.
+		if err := requireNoteForOther(tx, m.PphReferenceID, m.Note); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
 		var mappingID int
 		var provisionID any
 		if m.SpecialProvisionID > 0 {
 			provisionID = m.SpecialProvisionID
 		}
 		if err := tx.QueryRow(`INSERT INTO vendor_tax_mappings
-			(vendor_id, pph_reference_id, kode_boq, is_default, special_provision_id)
-			VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-			vendorID, m.PphReferenceID, m.KodeBoq, m.IsDefault, provisionID).Scan(&mappingID); err != nil {
+			(vendor_id, pph_reference_id, kode_boq, is_default, special_provision_id, note)
+			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+			vendorID, m.PphReferenceID, m.KodeBoq, m.IsDefault, provisionID,
+			strings.TrimSpace(m.Note)).Scan(&mappingID); err != nil {
 			httpx.BadRequest(c, "Objek pajak tidak valid: "+err.Error())
 			return
 		}
@@ -366,4 +377,27 @@ func pathID(c *gin.Context) (int, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// requireNoteForOther menolak objek pajak "Lain-lain" yang tidak dijelaskan.
+//
+// Jenis objeknya dibaca dari tabel referensi, bukan dipercayakan ke kiriman:
+// yang dikirim klien hanyalah id barisnya, dan id itu memang satu-satunya yang
+// menentukan objek pajaknya.
+func requireNoteForOther(tx *sql.Tx, referenceID int, note string) error {
+	var objectCategory, objectType, qualification string
+	err := tx.QueryRow(
+		`SELECT object_category, object_type, qualification FROM pph_reference WHERE id = $1`,
+		referenceID).Scan(&objectCategory, &objectType, &qualification)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("Objek pajak yang dipilih tidak ada di daftar")
+	}
+	if err != nil {
+		return errors.New("Gagal membaca daftar objek pajak")
+	}
+	if RequiresNote(objectCategory, objectType, qualification) && strings.TrimSpace(note) == "" {
+		return errors.New("Objek pajak yang bersifat lain-lain wajib diberi keterangan — " +
+			"tuliskan biaya apa yang sebenarnya dimaksud")
+	}
+	return nil
 }

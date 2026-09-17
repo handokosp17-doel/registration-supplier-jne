@@ -1134,7 +1134,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "SMU",
     "qualification": "",
     "rate": null,
@@ -1145,7 +1145,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Handling",
     "qualification": "",
     "rate": null,
@@ -1156,7 +1156,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Warehouse",
     "qualification": "",
     "rate": null,
@@ -1167,7 +1167,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Regulated Agent",
     "qualification": "",
     "rate": null,
@@ -1178,7 +1178,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Pengiriman Darat via Laut",
     "qualification": "",
     "rate": null,
@@ -1189,7 +1189,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "KADE",
     "qualification": "",
     "rate": null,
@@ -1200,7 +1200,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Airport Surcharge",
     "qualification": "",
     "rate": null,
@@ -1211,7 +1211,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "PJKP2U",
     "qualification": "",
     "rate": null,
@@ -1222,7 +1222,7 @@
   },
   {
     "tax_category": "Supplier Khusus",
-    "object_category": "Tarif SMU Airlines",
+    "object_category": "Tarif SMU Supplier",
     "object_type": "Lain-lain",
     "qualification": "",
     "rate": null,

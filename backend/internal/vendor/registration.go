@@ -256,6 +256,20 @@ func SubmitMine(c *gin.Context) {
 		return
 	}
 
+	// Objek pajak penampung wajib punya keterangan, dan itu diperiksa DI SINI —
+	// di gerbang kirim, bukan hanya saat registrasi dibuat.
+	//
+	// Datanya bisa berubah lewat tiga pintu: pembuatan, perbaikan setelah
+	// penolakan, dan permintaan ubah data yang disetujui. Memasang penjaganya
+	// di tiap pintu berarti tiga tempat yang harus selalu sepakat; memasangnya
+	// di gerbang berarti satu tempat yang tidak bisa dilewati siapa pun.
+	if kosong := mappingsMissingNote(v); len(kosong) > 0 {
+		httpx.BadRequest(c, fmt.Sprintf(
+			"Objek pajak yang bersifat lain-lain wajib diberi keterangan: %s. "+
+				"Tuliskan biaya apa yang sebenarnya dimaksud.", strings.Join(kosong, ", ")))
+		return
+	}
+
 	// Setiap field yang terbuka wajib sudah ditinjau. Inilah yang mencegah kota
 	// berubah sementara kecamatan dan kode posnya tertinggal — anggota satu blok
 	// dibuka bersama, jadi harus diperiksa bersama juga.
@@ -544,6 +558,26 @@ func DeleteMine(c *gin.Context) {
 
 // NotifyEmail memilih alamat tujuan notifikasi: email akun pemilik registrasi,
 // lalu email di form, lalu email contact person.
+// mappingsMissingNote mendaftar objek pajak penampung yang keterangannya masih
+// kosong. Kosong berarti tidak ada yang kurang.
+func mappingsMissingNote(v *model.Vendor) []string {
+	out := []string{}
+	for i, m := range v.Mappings {
+		if !RequiresNote(m.ObjectCategory, m.ObjectType, m.Qualification) {
+			continue
+		}
+		if strings.TrimSpace(m.Note) != "" {
+			continue
+		}
+		label := fmt.Sprintf("Objek Pajak #%d", i+1)
+		if m.KodeBoq != "" {
+			label += " (BOQ " + m.KodeBoq + ")"
+		}
+		out = append(out, label)
+	}
+	return out
+}
+
 func NotifyEmail(v *model.Vendor) string {
 	for _, candidate := range []string{v.OwnerEmail, v.Email} {
 		if strings.TrimSpace(candidate) != "" {

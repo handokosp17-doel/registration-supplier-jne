@@ -11,6 +11,7 @@ import { CURRENCIES } from "@/lib/currencies";
 import { taxObjectHint } from "@/lib/taxObjects";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import FilePreview from "@/components/FilePreview";
+import FilePicker from "@/components/FilePicker";
 import { BANKS, makeNamaBank } from "@/lib/banks";
 import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
@@ -34,6 +35,14 @@ interface MappingRow {
   objectType: string;
   qualification: string;
   kodeBoq: string;
+  /**
+   * Keterangan bebas; wajib bila objek pajaknya bernama "Lain-lain".
+   *
+   * "Lain-lain" adalah jawaban yang jujur di tabel master dan tidak berarti
+   * apa-apa di sebuah registrasi — tanpa kalimat ini, verifikator melihat dua
+   * baris "Lain-lain" yang tidak bisa dibedakan.
+   */
+  note: string;
   /** id Sertifikat Khusus; 0 = tarif normal. Berlaku untuk semua kategori. */
   provisionId: number;
   // Dokumen per-BOQ (tanpa tanggal berlaku): bila kodeBoq diisi, wajib upload
@@ -56,6 +65,7 @@ const emptyRow = (taxCategory: string): MappingRow => ({
   objectType: "",
   qualification: "",
   kodeBoq: "",
+  note: "",
   provisionId: 0,
   docType: "Surat PKS",
   docFile: null,
@@ -152,7 +162,7 @@ const emptyBankAccount = (): BankAccount => ({
 // - Surat Pengukuhan PKP (SPPKP): Status PKP = PKP. Wajib untuk semua, karena
 //   surat itulah yang menjadikan seseorang PKP.
 // - Surat PKS / Surat Penawaran Harga: per objek pajak yang Kode BOQ-nya diisi (di kartu terpisah)
-// - SUKET PP 23 / PP 55 (+tanggal berlaku & berakhir), SBU, Bukti Setor, SKB, dll: dari mapping pajak terpilih
+// - SKET Legalisir KPP (+tanggal berlaku & berakhir), SBU, Bukti Setor, SKB, dll: dari mapping pajak terpilih
 
 // Klasifikasi kebutuhan tanggal per jenis dokumen:
 // 1) Statis, tidak kedaluwarsa — cukup satu "Tanggal Terbit" (disimpan di field validFrom).
@@ -166,16 +176,39 @@ const DOCS_ISSUED_DATE_ONLY = new Set([
 // Form DGT dan SKD/COR berlaku maksimal 12 bulan (PER-25/PJ/2018); begitu
 // lewat, tarifnya kembali ke 20% penuh. Tanggal berakhirnya karena itu penting.
 const DOCS_NEED_EXPIRY = new Set([
-  "SUKET PP 23 / PP 55 (Legalisir KPP)",
+  "SKET Legalisir KPP",
   "Form DGT",
   "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
 ]);
+
+/**
+ * Objek pajak yang wajib diberi keterangan.
+ *
+ * Cerminan RequiresNote di server — keduanya menjawab pertanyaan yang sama, dan
+ * yang menolak sungguhan tetap server.
+ *
+ * Yang diperiksa KATA TERAKHIR namanya, bukan ada-tidaknya kata "lain" di
+ * dalamnya. Tabel referensi penuh nama panjang berbahasa hukum yang memuat kata
+ * itu di tengah kalimat — "Imbalan Peserta Kegiatan selain Pegawai Tetap",
+ * "Sewa dan Penghasilan Lain Sehubungan dengan Penggunaan Harta" — dan justru
+ * itulah objek-objek yang paling spesifik.
+ *
+ * Ketiga tingkat diperiksa karena penampung bisa muncul di tingkat mana pun.
+ */
+function isCatchAll(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return ["lain-lain", "lainnya"].some((akhiran) => n === akhiran || n.endsWith(" " + akhiran));
+}
+
+function needsNote(objectCategory: string, objectType: string, qualification: string): boolean {
+  return isCatchAll(objectCategory) || isCatchAll(objectType) || isCatchAll(qualification);
+}
 
 // Terjemahkan required_doc dari Masterfile ke jenis dokumen upload
 function docTypesFromRequiredDoc(rd: string): string[] {
   const out: string[] = [];
   if (rd.includes("Sertifikat")) out.push("Sertifikat Badan Usaha / Kompetensi Kerja (SBU)");
-  if (rd.includes("SKET")) out.push("SUKET PP 23 / PP 55 (Legalisir KPP)");
+  if (rd.includes("SKET")) out.push("SKET Legalisir KPP");
   if (rd.includes("Bukti Setor")) out.push("Bukti Setor PPh 0,5%");
   if (rd.includes("SKB")) out.push("SKB PPh 23 (Legalisir KPP)");
   if (rd.includes("Surat Pernyataan")) out.push("Surat Pernyataan Software License");
@@ -197,15 +230,21 @@ const emptyDoc: DocEntry = { checked: false, file: null, validFrom: "", validTo:
 // identitas/nomor resmi yang melekat pada tiap dokumen (NPWP, NIK, NIB, Nomor Akta, dst.).
 // Surat Pernyataan Software License sering dibuat vendor kecil tanpa nomor surat resmi,
 // jadi field-nya dibuat opsional; semua jenis dokumen lain wajib diisi.
-const DOC_NUMBER_INFO: Record<string, { label: string; placeholder: string; required: boolean }> = {
+// `digits` = panjang persis nomornya, bila nomor itu memang punya panjang baku.
+// NIK selalu 16 angka dan NIB selalu 13; nomor surat dan nomor akta tidak punya
+// bentuk baku sama sekali, jadi keduanya dibiarkan bebas.
+const DOC_NUMBER_INFO: Record<
+  string,
+  { label: string; placeholder: string; required: boolean; digits?: number }
+> = {
   "NPWP": { label: "Nomor NPWP", placeholder: "15 atau 16 digit", required: true },
-  "KTP": { label: "NIK sesuai KTP yang diunggah", placeholder: "16 digit", required: true },
-  "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", required: true },
+  "KTP": { label: "NIK sesuai KTP yang diunggah", placeholder: "16 digit", required: true, digits: 16 },
+  "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", required: true, digits: 13 },
   "Akta Pendirian": { label: "Nomor Akta / SK Kemenkumham", placeholder: "mis. No. Akta ... / AHU-XXXXX...", required: true },
   "Surat Keterangan Non PKP": { label: "Nomor Surat", placeholder: "Nomor surat keterangan Non PKP", required: true },
   "Surat Pengukuhan PKP (SPPKP)": { label: "Nomor Surat", placeholder: "Nomor surat pengukuhan PKP", required: true },
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)": { label: "Nomor Sertifikat / Nomor Registrasi", placeholder: "Nomor sertifikat SBU", required: true },
-  "SUKET PP 23 / PP 55 (Legalisir KPP)": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP...", required: true },
+  "SKET Legalisir KPP": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP...", required: true },
   "Bukti Setor PPh 0,5%": { label: "NTPN / NTPB", placeholder: "16 digit alfanumerik", required: true },
   "SKB PPh 23 (Legalisir KPP)": { label: "Nomor SKB", placeholder: "SKB-xxx/...", required: true },
   "Surat Pernyataan Software License": { label: "Nomor Surat (bila ada)", placeholder: "Opsional bila vendor tidak memberi nomor surat", required: false },
@@ -312,6 +351,7 @@ const stripRow = (r: MappingRow): DraftRow => ({
   objectType: r.objectType,
   qualification: r.qualification,
   kodeBoq: r.kodeBoq,
+  note: r.note,
   provisionId: r.provisionId,
   docType: r.docType,
   docNumber: r.docNumber,
@@ -776,7 +816,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     if (form.pkp_status === "PKP") requiredDocs.add("Surat Pengukuhan PKP (SPPKP)");
   }
 
-  // Dari mapping pajak terpilih (SUKET PP 23 / PP 55, SBU, Bukti Setor, SKB, dll.)
+  // Dari mapping pajak terpilih (SKET Legalisir KPP, SBU, Bukti Setor, SKB, dll.)
   const validityRequiredDocs = new Set<string>();
   rows.forEach((row) => {
     const ref = resolveRef(row);
@@ -867,11 +907,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             membuat label sepanjang tiga baris. */}
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t("Berkas")} required={wajib}>
-            <input
-              type="file"
+            <FilePicker
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-              onChange={(e) => setDoc(docType, { file: e.target.files?.[0] ?? null })}
+              onPick={(f) => setDoc(docType, { file: f })}
             />
             <FilePreview file={entry.file} />
             {!wajib && !adaBerkas && (
@@ -967,11 +1006,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
         <div className="mt-3">
           <Field label={t("Berkas")} required>
-            <input
-              type="file"
+            <FilePicker
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-              onChange={(e) => setBank(i, { passbook: e.target.files?.[0] ?? null })}
+              onPick={(f) => setBank(i, { passbook: f })}
             />
             <FilePreview file={b.passbook} />
           </Field>
@@ -1026,11 +1064,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             />
           </Field>
           <Field label={t("Berkas")} required>
-            <input
-              type="file"
+            <FilePicker
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-              onChange={(e) => setRow(index, { docFile: e.target.files?.[0] ?? null })}
+              onPick={(f) => setRow(index, { docFile: f })}
             />
             <FilePreview file={row.docFile} />
           </Field>
@@ -1059,11 +1096,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
           {row.hasDoc2 && (
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label={tf("Berkas ({doc})", { doc: t(row.doc2Type) })} required>
-                <input
-                  type="file"
+                <FilePicker
                   accept={FILE_ACCEPT}
                   className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-                  onChange={(e) => setRow(index, { doc2File: e.target.files?.[0] ?? null })}
+                  onPick={(f) => setRow(index, { doc2File: f })}
                 />
                 <FilePreview file={row.doc2File} />
               </Field>
@@ -1148,8 +1184,18 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     for (const docType of visibleDocs) {
       const numInfo = docNumberInfo(docType);
       if (!getDoc(docType).file) continue;
-      if (numInfo.required && !resolvedDocNumber(docType).trim()) {
+      const nomor = resolvedDocNumber(docType).trim();
+      if (numInfo.required && !nomor) {
         return tf('{label} untuk dokumen "{doc}" wajib diisi.', { label: t(numInfo.label), doc: t(docType) });
+      }
+      // NIK dan NIB punya panjang baku. Nomor yang kurang satu angka lolos ke
+      // tim internal sebagai data yang terlihat wajar tetapi tidak bisa
+      // dicocokkan ke mana pun — dan baru ketahuan jauh belakangan.
+      if (nomor && numInfo.digits && !new RegExp(`^[0-9]{${numInfo.digits}}$`).test(nomor)) {
+        return tf('{label} harus {n} angka, tanpa spasi atau tanda baca.', {
+          label: t(numInfo.label),
+          n: numInfo.digits,
+        });
       }
     }
 
@@ -1227,6 +1273,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         // Kode BOQ wajib untuk seluruh supplier tanpa kecuali.
         if (!rows[i].kodeBoq.trim()) {
           return tf("{label} untuk Objek Pajak #{n} wajib diisi.", { label: t("Kode Pajak dalam BOQ"), n: i + 1 });
+        }
+        if (needsNote(rows[i].objectCategory, rows[i].objectType, rows[i].qualification) && !rows[i].note.trim()) {
+          return tf("{label} untuk Objek Pajak #{n} wajib diisi.", {
+            label: t("Keterangan Objek Pajak"),
+            n: i + 1,
+          });
         }
       }
     }
@@ -1385,6 +1437,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       mappings.push({
         pph_reference_id: ref.id,
         kode_boq: rows[i].kodeBoq,
+        note: rows[i].note,
         // 0 = tidak ada Sertifikat Khusus; server menyimpannya sebagai NULL.
         special_provision_id: rows[i].provisionId,
         // Objek pajak pertama otomatis jadi default (tanpa perlu dipilih manual).
@@ -2470,6 +2523,24 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                       <li>{t("SKET — Surat Keterangan dari KPP untuk supplier UMKM, menurunkan tarif menjadi PPh final 0,5%.")}</li>
                                       <li>{t("Bukti setor PPh 0,5% atau surat pernyataan royalti, sesuai keadaan supplier.")}</li>
                                     </ul>
+                                  </Field>
+                                </div>
+                              )}
+                              {/* Hanya muncul untuk objek pajak yang namanya
+                                  tidak menjelaskan apa pun. */}
+                              {needsNote(row.objectCategory, row.objectType, row.qualification) && (
+                                <div className="sm:col-span-2">
+                                  <Field label={t("Keterangan Objek Pajak")} required>
+                                    <input
+                                      className={inputCls}
+                                      value={row.note}
+                                      maxLength={200}
+                                      onChange={(e) => setRow(i, { note: e.target.value })}
+                                      placeholder={t("mis. Biaya cargo handling di gudang transit")}
+                                    />
+                                    <p className="mt-1 text-xs text-zinc-500">
+                                      {t("Tuliskan biaya apa yang dimaksud — \"Lain-lain\" saja tidak bisa diverifikasi.")}
+                                    </p>
                                   </Field>
                                 </div>
                               )}

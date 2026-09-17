@@ -113,13 +113,6 @@ function LoginForm() {
             </button>
           </form>
         </div>
-
-        <p className="mt-4 text-center text-xs text-zinc-400">
-          {t("Supplier?")}{" "}
-          <Link href="/supplier/login" className="font-semibold text-jne-navy hover:underline">
-            {t("Masuk ke portal supplier →")}
-          </Link>
-        </p>
       </div>
     </div>
   );

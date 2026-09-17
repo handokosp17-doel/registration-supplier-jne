@@ -127,7 +127,15 @@ export function currentValue(v: Vendor, fixKey: string): string {
     return acc ? String((acc as unknown as Record<string, unknown>)[p[2]] ?? "") : "";
   }
   if (p.length === 3 && p[0] === "mapping") {
-    return v.mappings?.find((x) => String(x.id) === p[1])?.kode_boq ?? "";
+    // Dibaca sama seperti kontak & rekening, bukan hanya kode_boq.
+    //
+    // Dua dari tiga kolomnya menyimpan id (objek pajak & Sertifikat Khusus),
+    // dan id kosong datang sebagai null — dijadikan "" supaya "belum memakai
+    // sertifikat" tidak pernah terbaca sebagai kata "null" di kotak isian.
+    const m = v.mappings?.find((x) => String(x.id) === p[1]);
+    if (!m) return "";
+    const raw = (m as unknown as Record<string, unknown>)[p[2]];
+    return raw === null || raw === undefined ? "" : String(raw);
   }
   return "";
 }
@@ -178,7 +186,7 @@ export function changedProposals(
 }
 
 /**
- * Paket sebuah data: id blok bila ia anggota blok, atau key datanya sendiri.
+ * Cluster sebuah data: id blok bila ia anggota blok, atau key datanya sendiri.
  *
  * Dipakai untuk mengelompokkan alasan — satu peristiwa (pindah kantor) cukup
  * dijelaskan sekali, meski menyentuh enam kolom alamat.
@@ -190,13 +198,13 @@ export function groupKeyOf(key: string, blocks: FieldBlock[]): string {
   // Fungsi ini dipanggil dari dua ruang kunci sekaligus: baris data memakai key
   // review (contact.7), sedangkan usulan perubahan memakai key perbaikan
   // (contact.7.first_name). Selama fallback-nya mengembalikan key aslinya,
-  // keduanya menghasilkan grup yang berbeda — kotak alasan tersimpan di bawah
+  // keduanya menghasilkan cluster yang berbeda — kotak alasan tersimpan di bawah
   // "contact.7" sementara yang dicari "contact.7.first_name", dan tombol kirim
   // menolak selamanya dengan "alasan belum diisi" padahal alasannya terisi.
   return blocks.find((b) => blockOwns(b, review))?.id ?? review;
 }
 
-/** Nama paket untuk ditampilkan di label alasan. */
+/** Nama cluster untuk ditampilkan di label alasan. */
 export function groupTitle(key: string, blocks: FieldBlock[], fallback: string): string {
   const review = reviewKeyOfFix(key) || key;
   return blocks.find((b) => blockOwns(b, review))?.label ?? fallback;

@@ -233,9 +233,14 @@ func handleVerifyError(c *gin.Context, ip, email string, account vendorAccount, 
 
 	case errors.Is(err, ErrCodeInvalid):
 		RecordFailure(ip, "verify:"+email)
-		remaining := remainingVerifyAttempts(account.ID)
-		httpx.BadRequest(c, fmt.Sprintf(
-			"Kode aktivasi salah. Sisa %d kesempatan sebelum kode dihanguskan.", remaining))
+		// Sisa kesempatan hanya disebut bila memang terbaca. -1 berarti tidak
+		// diketahui, dan menuliskannya sebagai angka akan mengarang.
+		if remaining := remainingVerifyAttempts(account.ID); remaining >= 0 {
+			httpx.BadRequest(c, fmt.Sprintf(
+				"Kode aktivasi salah. Sisa %d kesempatan sebelum kode dihanguskan.", remaining))
+			return
+		}
+		httpx.BadRequest(c, "Kode aktivasi salah. Silakan periksa kembali kode di email Anda.")
 
 	default:
 		httpx.Internal(c, "auth.VendorVerifyCode", err)
@@ -264,16 +269,39 @@ func VendorResendVerification(c *gin.Context) {
 		return
 	}
 
+	// Jeda antar pengiriman, ditegakkan di sini dan bukan hanya oleh tombol
+	// yang dimatikan di layar.
+	//
+	// Endpoint ini tidak memerlukan sesi — cukup tahu sebuah alamat terdaftar —
+	// jadi tombol yang mati tidak menghentikan siapa pun yang memanggilnya
+	// langsung. Yang dibatasi hanya jedanya, bukan jumlahnya: kode hanya
+	// berumur dua menit dan hangus setelah lima kali salah, jadi meminta yang
+	// baru memang hal yang wajar dan sering.
+	cfg := config.Get().VendorAccount
+	sisa, err := resendCooldownLeft(account.ID, cfg.ResendCooldown)
+	if err != nil {
+		httpx.Internal(c, "auth.VendorResendVerification/cooldown", err)
+		return
+	}
+	if sisa > 0 {
+		detik := int(sisa.Seconds()) + 1
+		httpx.TooManyRequestsWith(c, fmt.Sprintf(
+			"Kode baru bisa diminta lagi dalam %d detik.", detik),
+			gin.H{"retry_after": detik, "email": account.Email})
+		return
+	}
+
 	code := randomCode()
-	if err := setVerificationCode(account.ID, code, config.Get().VendorAccount.VerificationTTL); err != nil {
+	if err := setVerificationCode(account.ID, code, cfg.VerificationTTL); err != nil {
 		httpx.Internal(c, "auth.VendorResendVerification", err)
 		return
 	}
 	mailer.VerifyEmail(account.Email, account.Name, code)
 
 	httpx.OK(c, gin.H{
-		"email":   account.Email,
-		"message": "Kode aktivasi baru sudah dikirim ke " + account.Email + ". Silakan cek inbox Anda.",
+		"email":       account.Email,
+		"retry_after": int(cfg.ResendCooldown.Seconds()),
+		"message":     "Kode aktivasi baru sudah dikirim ke " + account.Email + ". Silakan cek inbox Anda.",
 	})
 }
 
@@ -357,7 +385,7 @@ func VendorForgotPassword(c *gin.Context) {
 		return
 	}
 
-	const reply = "Kalau email tersebut terdaftar, tautan untuk mengatur ulang password sudah kami kirim."
+	const reply = "Tautan reset password sudah dikirim ke email Anda."
 
 	account, err := findVendorByEmail(in.Email)
 	if err != nil {
@@ -379,7 +407,34 @@ type resetInput struct {
 	Password string `json:"password" binding:"required"`
 }
 
-// POST /api/auth/vendor/reset — pasang password baru, langsung masuk.
+// GET /api/auth/vendor/reset-info?token=… — akun mana yang sedang direset.
+//
+// Halaman reset perlu menyebut emailnya. Tanpa itu, orang yang punya dua akun —
+// atau yang tautannya sudah lama tergeletak di inbox — mengetik password baru
+// tanpa tahu akun mana yang akan berubah, dan baru menyadarinya saat gagal
+// masuk.
+//
+// Tidak membocorkan apa pun yang belum dimiliki pemanggilnya: token acak ini
+// hanya ada di satu email, dan siapa pun yang memegangnya sudah bisa mengganti
+// password akun itu — jauh lebih besar daripada mengetahui alamatnya.
+func VendorResetTokenInfo(c *gin.Context) {
+	account, err := findByResetToken(strings.TrimSpace(c.Query("token")))
+	if err != nil {
+		httpx.BadRequest(c, "Tautan reset tidak berlaku atau sudah kedaluwarsa. Silakan minta tautan baru.")
+		return
+	}
+	httpx.OK(c, gin.H{"email": account.Email, "name": account.Name})
+}
+
+// POST /api/auth/vendor/reset — pasang password baru.
+//
+// TIDAK menerbitkan sesi. Reset password adalah tindakan yang berhasil
+// dilakukan siapa pun yang bisa membuka inbox itu — termasuk perangkat yang
+// bukan milik pemiliknya, dan tautan yang diteruskan. Menyerahkan sesi di situ
+// membuat "berhasil membuka email" setara dengan "berhasil masuk", padahal
+// password barunya sendiri belum pernah dibuktikan diketik ulang oleh siapa
+// pun. Pengguna masuk sendiri sesudahnya, dengan password yang baru saja ia
+// buat.
 func VendorResetPassword(c *gin.Context) {
 	var in resetInput
 	if err := c.ShouldBindJSON(&in); err != nil {
@@ -391,29 +446,26 @@ func VendorResetPassword(c *gin.Context) {
 		return
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-	if err != nil {
-		httpx.Internal(c, "auth.VendorResetPassword/hash", err)
+	account, err := consumeResetToken(strings.TrimSpace(in.Token), in.Password)
+	switch {
+	case errors.Is(err, ErrSamePassword):
+		httpx.BadRequest(c, "Password baru tidak boleh sama dengan password lama Anda. "+
+			"Pilih password yang berbeda.")
 		return
-	}
-
-	account, err := consumeResetToken(strings.TrimSpace(in.Token), string(hash))
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			httpx.BadRequest(c, "Tautan reset tidak berlaku atau sudah kedaluwarsa. Silakan minta tautan baru.")
-			return
-		}
+	case errors.Is(err, ErrNotFound):
+		httpx.BadRequest(c, "Tautan reset tidak berlaku atau sudah kedaluwarsa. Silakan minta tautan baru.")
+		return
+	case err != nil:
 		httpx.Internal(c, "auth.VendorResetPassword", err)
 		return
 	}
 
-	touchLastLogin(account.ID)
 	log.Printf("password supplier direset: %s (id=%d)", account.Email, account.ID)
 
 	httpx.OK(c, gin.H{
-		"token": IssueVendorToken(account.Email, account.ID),
-		"email": account.Email,
-		"name":  account.Name,
+		"email":   account.Email,
+		"name":    account.Name,
+		"message": "Password Anda sudah diganti. Silakan masuk memakai password yang baru.",
 	})
 }
 
@@ -438,6 +490,12 @@ func VendorAuthOptions(c *gin.Context) {
 		"verification_required": cfg.VendorAccount.RequireVerification,
 		"min_password_length":   cfg.VendorAccount.MinPasswordLength,
 		"allowed_email_domains": cfg.VendorAccount.AllowedEmailDomains,
+		// Umur kode dan jeda kirim ulang ikut dikirim supaya layar aktivasi
+		// menyebut angka yang benar-benar berlaku. Menuliskannya sebagai teks
+		// tetap di frontend membuat kalimatnya berbohong pada hari pertama
+		// angkanya diubah di sini.
+		"verification_ttl_minutes": int(cfg.VendorAccount.VerificationTTL.Minutes()),
+		"resend_cooldown_seconds":  int(cfg.VendorAccount.ResendCooldown.Seconds()),
 	})
 }
 

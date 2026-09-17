@@ -105,7 +105,33 @@ func Get(c *gin.Context) {
 		// belum final, reviewer masih boleh memperbaiki keputusannya.
 		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0,
 		"my_field_keys": keysInScope(fields, rc.Scopes),
+
+		// Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
+		//
+		// Tanpa ini seluruh panel tampak hijau saat ada permintaan ubah — status
+		// registrasinya memang masih "disetujui" — sehingga approver harus
+		// mencocokkan sendiri daftar usulan di atas dengan daftar field di
+		// bawah untuk tahu mana yang sedang ditunggu keputusannya.
+		"pending_edit_keys": pendingEditKeys(v.ID),
 	})
+}
+
+// pendingEditKeys membaca kunci field pada permintaan ubah yang belum
+// diputuskan. Daftar kosong bila tidak ada permintaan yang menggantung.
+//
+// Kegagalan dijawab dengan daftar kosong, bukan dengan menggagalkan seluruh
+// respons: yang hilang cuma penanda, dan halaman tanpa penanda masih jauh
+// lebih berguna daripada halaman yang tidak terbuka.
+func pendingEditKeys(vendorID int) []string {
+	req, err := vendor.OpenEditRequest(vendorID)
+	if err != nil || req == nil {
+		return []string{}
+	}
+	keys := make([]string, 0, len(req.Fields))
+	for _, f := range req.Fields {
+		keys = append(keys, f.FieldKey)
+	}
+	return keys
 }
 
 // reviewerContext merangkum hak sebuah akun staf atas proses verifikasi.

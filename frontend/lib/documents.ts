@@ -7,24 +7,12 @@
 
 import { apiUrl } from "./apiBase";
 
-export type FileKind = "image" | "pdf" | "other";
-
-/** Ekstensi yang bisa ditampilkan langsung sebagai gambar. */
-const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "webp"]);
-
-/** kindOf menentukan cara menampilkan sebuah berkas dari ekstensinya. */
-export function kindOf(fileName: string): FileKind {
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  if (IMAGE_EXTENSIONS.has(ext)) return "image";
-  if (ext === "pdf") return "pdf";
-  return "other";
-}
-
-/** Label singkat jenis berkas, untuk dokumen yang tidak bisa dipratinjau. */
-export function extensionLabel(fileName: string): string {
-  const ext = fileName.split(".").pop()?.toUpperCase() ?? "";
-  return ext || "Berkas";
-}
+// Penentu jenis berkas tinggal di berkas tersendiri supaya bisa diimpor
+// pemeriksa aturan yang berjalan di Node polos — lihat catatan di sana. Yang di
+// sini memerlukan apiBase, dan itulah yang membuat berkas ini tidak bisa
+// diimpor tanpa perkakas Next.js.
+export { kindOf, extensionLabel } from "./fileKind";
+export type { FileKind } from "./fileKind";
 
 /** URL dokumen untuk staf JNE. */
 export function staffFileUrl(storedName: string, token: string): string {

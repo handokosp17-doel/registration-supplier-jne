@@ -28,6 +28,8 @@ type TaxMappingInput struct {
 	IsDefault      bool   `json:"is_default"`
 	// 0 = tidak ada Sertifikat Khusus, tarifnya normal.
 	SpecialProvisionID int `json:"special_provision_id"`
+	// Keterangan bebas; wajib bila objek pajaknya bernama "Lain-lain".
+	Note string `json:"note"`
 }
 
 type VendorInput struct {

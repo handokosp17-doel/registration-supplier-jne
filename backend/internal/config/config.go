@@ -24,6 +24,16 @@ type Server struct {
 	Port          string // port HTTP backend, mis. "8080"
 	UploadDir     string // folder penyimpanan dokumen
 	FrontendURL   string // base URL frontend, dipakai untuk redirect & link email
+	// StaffPath = segmen pertama URL dashboard staf, tanpa garis miring.
+	//
+	// Frontend menyamarkan area internal di belakang alamat yang tidak bisa
+	// ditebak (NEXT_PUBLIC_STAFF_PATH), dan email ke tim internal harus menaut
+	// ke sana — bukan ke akar situs, yang justru membuka halaman supplier.
+	//
+	// Backend tidak bisa membaca variable NEXT_PUBLIC_ milik frontend, jadi
+	// nilainya diulang di sini. Keduanya harus diisi sama; kalau berbeda,
+	// tautan email mendarat di halaman 404, bukan di tempat yang berbahaya.
+	StaffPath string
 	// AllowedOrigin = daftar origin yang boleh memanggil API, dipisah koma.
 	//
 	// Berupa daftar, bukan satu nilai, karena Vercel memberi URL berbeda untuk
@@ -116,7 +126,8 @@ type Google struct {
 type VendorAccount struct {
 	AllowedEmailDomains []string      // kosong = semua domain boleh
 	RequireVerification bool          // wajib klik link verifikasi sebelum bisa login
-	VerificationTTL     time.Duration // masa berlaku link verifikasi
+	VerificationTTL     time.Duration // masa berlaku kode aktivasi
+	ResendCooldown      time.Duration // jeda minimum antar pengiriman kode
 	PasswordResetTTL    time.Duration // masa berlaku link reset password
 	MinPasswordLength   int
 }
@@ -167,6 +178,7 @@ func Load() Config {
 			Port:          envOr("PORT", "8080"),
 			UploadDir:     envOr("UPLOAD_DIR", "./uploads"),
 			FrontendURL:   strings.TrimRight(envOr("FRONTEND_URL", "http://localhost:3000"), "/"),
+			StaffPath:     strings.Trim(envOr("STAFF_PATH", "staff-console"), "/"),
 			AllowedOrigin: envOr("ALLOWED_ORIGIN", "*"),
 		},
 		Database: Database{
@@ -219,7 +231,23 @@ func Load() Config {
 		VendorAccount: VendorAccount{
 			AllowedEmailDomains: envList("ALLOWED_EMAIL_DOMAINS", nil, 0),
 			RequireVerification: envBool("REQUIRE_EMAIL_VERIFICATION", true),
-			VerificationTTL:     envDuration("EMAIL_VERIFICATION_TTL_HOURS", 24*time.Hour),
+			// Kode aktivasi berumur menit, bukan jam.
+			//
+			// Yang dikirim adalah enam angka, dan enam angka yang berlaku sehari
+			// penuh memberi waktu sangat lapang bagi siapa pun yang menebaknya —
+			// juga bagi kode yang tertinggal di inbox bersama lalu dipakai orang
+			// lain. Pembatas percobaan menutup sebagian lubang itu; umur pendek
+			// menutup sisanya.
+			//
+			// Dua menit terasa pendek, dan memang disengaja: minta kode baru
+			// tidak dibatasi jumlahnya, hanya jedanya. Yang hilang karena kode
+			// cepat hangus bisa diganti dalam satu klik.
+			VerificationTTL: envMinutes("EMAIL_VERIFICATION_TTL_MINUTES", 2*time.Minute),
+			// Jeda antar pengiriman kode. Menahan satu alamat email dari
+			// dibanjiri oleh siapa pun yang tahu alamat itu terdaftar —
+			// endpoint kirim-ulang tidak memerlukan sesi, jadi tanpa jeda ini
+			// siapa saja bisa memanggilnya berulang-ulang.
+			ResendCooldown: envMinutes("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2*time.Minute),
 			PasswordResetTTL:    envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
 			MinPasswordLength:   envInt("MIN_PASSWORD_LENGTH", 8),
 		},
@@ -260,6 +288,26 @@ func Load() Config {
 // mis. mode gin dan penanda cookie Secure.
 func (c Config) IsProduction() bool { return c.Server.Env == EnvProduction }
 
+// SupplierURL dan StaffURL adalah dua pintu masuk aplikasi.
+//
+// Keduanya ada di sini, bukan di mailer, karena redirect login memerlukan
+// alamat yang sama persis dengan yang ditulis di email. Satu tempat berarti
+// keduanya tidak bisa berselisih.
+func (c Config) SupplierURL() string { return c.Server.FrontendURL + "/supplier" }
+
+// StaffURL menunjuk halaman masuk staf, bukan akar konsol: penerima email
+// hampir selalu belum punya sesi, dan konsol tanpa sesi hanya melempar ke
+// halaman masuk juga — dengan satu lompatan yang tidak perlu.
+func (c Config) StaffURL() string { return c.Server.FrontendURL + "/" + c.Server.StaffPath + "/login" }
+
+// FrontendURLIsLocal menjawab apakah alamat frontend masih menunjuk komputer
+// sendiri. Dipakai warn() supaya salah konfigurasi ini terlihat di log, bukan
+// baru ketahuan saat ada supplier menerima tautan yang tidak bisa dibuka.
+func (c Config) FrontendURLIsLocal() bool {
+	u := strings.ToLower(c.Server.FrontendURL)
+	return strings.Contains(u, "localhost") || strings.Contains(u, "127.0.0.1") || strings.Contains(u, "0.0.0.0")
+}
+
 func (c Config) GoogleEnabled() bool {
 	return c.Google.ClientID != "" && c.Google.ClientSecret != ""
 }
@@ -299,8 +347,26 @@ func (c Config) warn() {
 		log.Println("config: PERINGATAN — BREVO_API_KEY terisi tetapi alamat pengirim kosong, " +
 			"isi BREVO_SENDER (atau SMTP_FROM) dengan alamat yang sudah diverifikasi di Brevo")
 	}
+	// Tautan email adalah satu-satunya jalan supplier kembali ke portal, dan
+	// alamatnya hanya datang dari FRONTEND_URL. Kalau nilainya masih localhost,
+	// email tetap terkirim dan tetap terlihat benar dari sisi server — yang
+	// rusak hanya tautannya, di komputer orang lain. Itu jenis kegagalan yang
+	// paling lama tidak ketahuan, jadi disebut di setiap start, bukan hanya di
+	// produksi: APP_ENV sendiri sering lupa diisi pada platform seperti Railway.
+	if c.FrontendURLIsLocal() && (c.IsProduction() || c.EmailEnabled()) {
+		log.Printf("config: PERINGATAN — FRONTEND_URL masih %q, jadi tautan di email "+
+			"menunjuk komputer server dan tidak bisa dibuka penerimanya. "+
+			"Isi dengan alamat frontend yang sesungguhnya.", c.Server.FrontendURL)
+	}
 	if !c.IsProduction() {
 		return
+	}
+	// Konsol staf disamarkan di frontend. Bawaannya sengaja tidak dipakai di
+	// produksi — penyamaran yang nilainya ada di repositori tidak menyamarkan
+	// apa pun, dan email tim akan menaut ke halaman yang tidak ada.
+	if c.Server.StaffPath == "staff-console" {
+		log.Println("config: PERINGATAN — STAFF_PATH masih bawaan 'staff-console', " +
+			"samakan dengan NEXT_PUBLIC_STAFF_PATH di frontend supaya tautan email tim benar")
 	}
 	if os.Getenv("AUTH_SECRET") == "" {
 		log.Println("config: PERINGATAN — AUTH_SECRET wajib diisi di produksi")
@@ -317,6 +383,13 @@ func (c Config) warn() {
 	// dan peringatan yang selalu salah adalah peringatan yang berhenti dibaca.
 	if !c.EmailEnabled() {
 		log.Println("config: PERINGATAN — belum ada jalur kirim email, vendor tidak akan menerima kode verifikasi")
+	}
+	// Variabel lama tidak lagi dibaca. Membiarkannya diabaikan diam-diam berarti
+	// masa berlaku yang sengaja dipanjangkan seseorang berubah tanpa ada yang
+	// tahu — dan baru ketahuan sebagai keluhan "kode saya selalu kedaluwarsa".
+	if os.Getenv("EMAIL_VERIFICATION_TTL_HOURS") != "" {
+		log.Println("config: PERINGATAN — EMAIL_VERIFICATION_TTL_HOURS sudah tidak dipakai, " +
+			"kode aktivasi kini bersatuan menit. Pindahkan nilainya ke EMAIL_VERIFICATION_TTL_MINUTES")
 	}
 }
 
@@ -367,6 +440,24 @@ func envDuration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return time.Duration(hours * float64(time.Hour))
+}
+
+// envMinutes membaca durasi bersatuan MENIT.
+//
+// Berdampingan dengan envDuration yang bersatuan jam: keduanya ada karena
+// keduanya memang dipakai, dan satuan sebuah variabel disebut di namanya
+// (…_TTL_MINUTES vs …_TTL_HOURS) supaya tidak ada yang perlu menebak.
+func envMinutes(key string, def time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	minutes, err := strconv.ParseFloat(v, 64)
+	if err != nil || minutes <= 0 {
+		log.Printf("config: %s bukan jumlah menit yang valid (%q), memakai default %v", key, v, def)
+		return def
+	}
+	return time.Duration(minutes * float64(time.Minute))
 }
 
 // envList membaca daftar yang dipisah koma. max 0 = tanpa batas.
