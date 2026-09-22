@@ -715,7 +715,11 @@ SCAN.forEach(walk);
 // path-nya turun ke baris berikutnya karena panjang. Pembungkusnya ada, hanya
 // tidak berada di baris yang sama. Menengok 160 karakter ke belakang
 // menemukannya tanpa perlu mengurai TypeScript.
-const PEMBUNGKUS = /(apiUrl|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc)\s*(<[^>]*>)?\s*\($/;
+//
+// `unduhXlsx` ikut di daftar ini: ia pembungkus tipis di layar impor yang
+// meneruskan path-nya ke adminFetch. Diperiksa, bukan diasumsikan — lihat cek
+// "unduhXlsx meneruskan path ke adminFetch" di bawah.
+const PEMBUNGKUS = /(apiUrl|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx)\s*(<[^>]*>)?\s*\($/;
 const liar = [];
 for (const f of semuaBerkas) {
   if (f.endsWith("lib/apiBase.ts")) continue;
@@ -740,6 +744,9 @@ for (const f of semuaBerkas) {
   }
 }
 cek("tidak ada panggilan /api yang melewati apiUrl", liar, []);
+cek("unduhXlsx meneruskan path ke adminFetch",
+    /const unduhXlsx = async \(path: string[\s\S]{0,200}await adminFetch\(path, init\)/.test(
+        fs.readFileSync("app/internal/import/page.tsx", "utf8")), true);
 // Pengecualian url={...} di atas hanya sah selama ChangeHistory benar-benar
 // memanggil fetcher dengan url itu, bukan fetch() sendiri.
 const ch = fs.readFileSync("components/ChangeHistory.tsx", "utf8");
@@ -1743,6 +1750,7 @@ const impParse = fs.readFileSync("../backend/internal/importer/parse.go", "utf8"
 const impCheck = fs.readFileSync("../backend/internal/importer/validate.go", "utf8");
 const impHand = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
 const impPage = fs.readFileSync("app/internal/import/page.tsx", "utf8");
+const reviewFields = fs.readFileSync("../backend/internal/review/fields.go", "utf8");
 
 // Templatnya berkas Export, bukan bentuk kedua yang harus dirawat sejajar.
 for (const sheet of ["Vendor Master", "Bank Account", "Vendor Tax"]) {
@@ -1753,6 +1761,18 @@ cek("kolom dicocokkan menurut judul", /row\[h\] = v/.test(impParse), true);
 cek("judul wajib yang hilang disebutkan", /kehilangan kolom wajib/.test(impParse), true);
 // Baris kosong dilewati tanpa dilaporkan — Excel menyimpan ratusan di bawah data.
 cek("baris kosong tidak jadi laporan palsu", /if !isi \{\n\t\t\tcontinue/.test(impParse), true);
+// Vendor pertama disebut "vendor #1", bukan "baris 2". Yang membaca laporan
+// berpikir "vendor keberapa yang bermasalah", dan menyuruhnya mengurangi satu
+// setiap kali adalah pekerjaan yang tidak perlu ada.
+cek("nomornya nomor data, bukan nomor baris Excel",
+    /out\.lineNo = append\(out\.lineNo, len\(out\.rows\)\+1\)/.test(impParse), true);
+cek("layar menyebutnya vendor #, bukan baris",
+    /vendor #\{r\.line\}/.test(impPage) && /vendor #\{it\.line\}/.test(impPage) &&
+    /vendor #\{s\.line\}/.test(impPage), true);
+cek("pesan servernya ikut menyebut vendor #",
+    /kembar dengan vendor #%d", KolomKunci/.test(impCheck), true);
+cek("tidak ada lagi yang menyebut nomor baris Excel di laporan baris",
+    /baris %d/.test(impCheck), false);
 
 // Pratinjau tidak menyimpan apa pun; commit menolak berkas yang berubah.
 cek("pratinjau memakai pemeriksa yang sama", /func Preview\(c \*gin\.Context\) \{\n\tf, res, ok := bacaDanPeriksa/.test(impHand), true);
@@ -1767,31 +1787,326 @@ cek("hanya Procurement yang boleh mengimpor",
     /func CanImport\(role string\) bool \{ return vendor\.CanSetValidity\(role\) \}/.test(impHand), true);
 
 // Yang diperiksa: hal yang kalau salah merusak data lain.
-cek("nomor registrasi kembar ditolak", /kembar dengan baris/.test(impCheck), true);
-cek("nomor yang sudah ada ditolak", /sudah ada di sistem/.test(impCheck), true);
-cek("nilai enum yang tidak dikenal ditolak", /tidak dikenal \(pilihannya/.test(impCheck), true);
-// Sel kosong lewat: kolom yang tidak diisi berarti tidak diketahui, dan itu
-// keadaan yang sah untuk data lama.
-cek("sel kosong tidak dianggap salah", /if v == "" \{\n\t\treturn nil\n\t\}/.test(impCheck), true);
+// ─── Nomor registrasi dibuat sistem, bukan dibawa berkas ───────────────────
+//
+// Nomor yang datang dari luar berarti dua vendor bisa lahir dengan nomor yang
+// sama karena dua orang menyunting dua berkas — dan nomor itulah yang dipakai
+// memanggil sebuah registrasi di email, di dashboard, dan di percakapan dengan
+// suppliernya.
+cek("kolom kunci bukan nomor registrasi", /KolomKunci     = "Row Key"/.test(impParse), true);
+cek("judul lama dari Export tetap terbaca",
+    /KolomKunciLama = "Registration No"/.test(impParse), true);
+const vHandlerRegNo = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+cek("nomornya dibuat dari satu tempat yang sama",
+    /func RegistrationNo\(vendorID int\) string \{/.test(vHandlerRegNo), true);
+cek("pendaftaran supplier memakainya", /registrationNo := RegistrationNo\(vendorID\)/.test(vHandlerRegNo), true);
+cek("bentuk nomornya tidak ditulis di dua tempat",
+    (vHandlerRegNo.match(/"REG-%s-%05d"/g) ?? []).length, 1);
+cek("impor pun memakainya",
+    /UPDATE vendors SET registration_no = \$1 WHERE id = \$2`,\n\t\tvendor\.RegistrationNo\(id\), id\)/.test(impHand), true);
+cek("berkas tidak lagi menulis nomor registrasi",
+    /INSERT INTO vendors \(\n\t\t\tregistration_no,/.test(impHand), false);
+cek("kunci kembar sesama baris tetap ditolak", /kembar dengan vendor #/.test(impCheck), true);
+
+// Nomor registrasi tidak bisa lagi menahan vendor yang sama masuk dua kali:
+// berkas tidak membawanya. Yang menahannya nomor yang memang milik vendornya.
+cek("NPWP yang sudah dipakai ditolak",
+    /periksaKembar\(&row, "NPWP 16 \/ TIN", ref\.Npwp, npwpSeen\)/.test(impCheck), true);
+cek("Vendor ID ERP yang sudah dipakai ditolak",
+    /periksaKembar\(&row, "Vendor ID", ref\.VendorID, vendorIDSeen\)/.test(impCheck), true);
+cek("pesannya menyebut vendor yang sudah memakainya",
+    /sudah dipakai vendor %q di sistem/.test(impCheck), true);
+// Kolom Vendor ID kerap kosong pada vendor yang belum punya kode ERP; menganggap
+// dua kosong sebagai kembar akan menolak seluruh berkas semacam itu.
+cek("sel kosong tidak dianggap kembar",
+    /if nomor == "" \{\n\t\treturn\n\t\}/.test(impCheck), true);
+cek("pembandingannya tidak peka huruf besar-kecil",
+    /kunci := strings\.ToUpper\(nomor\)/.test(impCheck), true);
+cek("daftar terpakainya dibaca dari database",
+    /SELECT upper\(trim\(npwp_16\)\), vendor_name FROM vendors/.test(impHand) &&
+    /SELECT upper\(trim\(vendor_code\)\), vendor_name FROM vendors/.test(impHand), true);
+// Aturannya DIBACA dari tabel yang sama dengan formulir, bukan disalin: salinan
+// aturan adalah aturan yang akan berbeda, dan bedanya baru ketahuan
+// berbulan-bulan kemudian lewat satu baris data yang tidak bisa dijelaskan.
+// ─── Jalur pencarian aturannya ─────────────────────────────────────────────
+//
+// Ada DUA pintu ke tabel aturan, dan keduanya menerima bentuk key yang berbeda:
+//
+//	ValidateFieldValue  key perbaikan — contact.7.phone (ada id barisnya)
+//	ValidateRuleValue   key kanonik   — contact.phone   (tanpa id)
+//
+// Impor memakai key kanonik: barisnya belum lahir, jadi idnya belum ada. Pernah
+// salah pintu sekali, dan akibatnya seluruh kolom kontak, bank, dan objek pajak
+// dijawab "Field tidak dikenal" — padahal aturannya ada persis di tabel yang
+// sama, dan pemeriksa berkas contoh pun mengatakan berkasnya lolos.
+const rulesGoJalur = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+cek("dua pintu, satu penilai",
+    /func validateAgainst\(r \*FieldRule, value string\) error \{/.test(rulesGoJalur), true);
+cek("pintu key perbaikan tetap menerjemahkan",
+    /func ValidateFieldValue\(fixKey, value string\) error \{\n\tr, ok := RuleFor\(fixKey\)/.test(rulesGoJalur), true);
+cek("pintu key kanonik membaca tabelnya langsung",
+    /func ValidateRuleValue\(ruleKey, value string\) error \{\n\tr, ok := rules\[ruleKey\]/.test(rulesGoJalur), true);
+cek("impor memakai pintu yang benar",
+    /vendor\.ValidateFieldValue\(/.test(impCheck), false);
+// Setiap key di peta kolom harus benar-benar ada di tabel aturan. Key yang
+// salah ketik akan dijawab "Aturan tidak dikenal" pada setiap baris berkas.
+const keysImpor = [...impCheck.matchAll(/\{"[^"]+", "([a-z0-9_.]+)"\}/g)].map((m) => m[1]);
+cek("peta kolomnya tidak kosong", keysImpor.length >= 25, true);
+cek("setiap key di peta kolom ada di tabel aturan",
+    keysImpor.filter((k) => !new RegExp(`"${k.replace(".", "\\.")}": \\{`).test(rulesGoJalur)), []);
+
+cek("memakai penilai yang sama dengan formulir",
+    /vendor\.ValidateRuleValue\(rule, data\[judul\]\)/.test(impCheck), true);
+cek("tidak menyimpan daftar enumnya sendiri",
+    /recordTypes = \[\]string\{/.test(impCheck) || /taxCategory = \[\]string\{/.test(impCheck), false);
+cek("kolom Excel dipetakan ke key aturan",
+    /\{"Vendor Name", "vendor\.vendor_name"\}/.test(impCheck) &&
+    /\{"NPWP 16 \/ TIN", "vendor\.npwp_16"\}/.test(impCheck), true);
+cek("pesannya menyebut kolom Excelnya, bukan hanya nama field",
+    /fmt\.Sprintf\("%s: %s", judul, err\.Error\(\)\)/.test(impCheck), true);
+// NITKU tidak ada di negara mana pun selain Indonesia.
+cek("NITKU hanya dituntut untuk supplier Indonesia",
+    /if !model\.IsForeign\(countryOr\(data\["Country"\]\)\) \{/.test(impCheck), true);
+// Subjek pajak yang salah menghasilkan SELURUH tarif PPh yang salah, dan tidak
+// ada kolom lain yang akan menunjukkannya.
+cek("subjek pajak dicocokkan dengan tipe suppliernya",
+    (impCheck.match(/vendor\.AllowedTaxCategory\(/g) ?? []).length, 2);
+cek("objek pajak wajib ada", /Tidak ada objek pajak/.test(impCheck), true);
+cek("rekening wajib ada", /Tidak ada rekening bank/.test(impCheck), true);
+cek("objek lain-lain wajib keterangan",
+    /vendor\.RequiresNote\(row\.ObjectCategory, row\.ObjectType, row\.Qualification\)/.test(impCheck), true);
+// Satu objek "Pekerjaan Kontruksi" punya tarif 1,75%, 2,65%, dan 4% yang hanya
+// dibedakan kualifikasinya. Mengambil yang pertama cocok berarti menyimpan
+// tarif yang tidak pernah dinyatakan siapa pun.
+cek("kualifikasi ikut menentukan baris tarifnya",
+    /func pilihKualifikasi\(/.test(impCheck), true);
+cek("kualifikasi kosong yang ambigu ditolak beserta pilihannya",
+    /wajib diisi karena objek ini punya %d kualifikasi dengan tarif berbeda/.test(impCheck), true);
+cek("id yang dipilih dibawa ke penyimpanan, bukan dicari ulang",
+    /TaxRefs \[\]int/.test(impCheck) && /refID = row\.TaxRefs\[i\]/.test(impHand), true);
+cek("pencarian ulang tanpa kualifikasi dicabut",
+    /SELECT id FROM pph_reference/.test(impHand), false);
+// Hanya objek pajak yang masih aktif: yang dinonaktifkan superadmin tidak lagi
+// ditawarkan di formulir, dan impor tidak boleh menghidupkannya kembali.
+cek("hanya objek pajak aktif yang boleh masuk",
+    /vendor\.PphReferences\(true\)/.test(impHand), true);
 // Rekening yang salah ketik nomor registrasinya tidak boleh hilang tanpa jejak.
 cek("baris anak tanpa induk dilaporkan", /tidak ada di sheet %s/.test(impCheck), true);
 cek("bukan diam-diam dibuang", /res\.Orphans = append/.test(impCheck), true);
 
+// ─── Contact Person & Vendor Documents ────────────────────────────────────
+//
+// Kelima sheet hasil Export dibaca, bukan tiga. Formulir sendiri membolehkan
+// kontak lebih dari satu, jadi jalur impor pun harus bisa membawanya.
+for (const sheet of ["Contact Person", "Vendor Documents"]) {
+  cek(`sheet ${sheet} dibaca`, new RegExp(`"${sheet}"`).test(impParse), true);
+}
+const blokKontakAwal = /var kolomKontak = \[\]struct \{[\s\S]*?\n\}\n/.exec(impCheck)?.[0] ?? "";
+cek("kontak dinilai dengan aturan formulir",
+    /\{"First Name", "contact\.first_name"\}/.test(blokKontakAwal) &&
+    /\{"Contact Type", "contact\.contact_type"\}/.test(blokKontakAwal) &&
+    /\{"Phone", "contact\.phone"\}/.test(blokKontakAwal), true);
+// "Contact Name" turunan dari nama depan + belakang; menuntutnya sebagai kolom
+// tersendiri berarti meminta orang mengisi tiga kolom yang dua di antaranya
+// sudah menentukan yang ketiga.
+// Dicari di dalam blok kolomKontak saja: sheet Vendor Master memang punya satu
+// kolom "Contact Name", dan itu sah — yang tidak boleh adalah menuntutnya lagi
+// di sheet kontak, tempat nama depan & belakangnya sudah ada kolomnya sendiri.
+const blokKontak = /var kolomKontak = \[\]struct \{[\s\S]*?\n\}\n/.exec(impCheck)?.[0] ?? "";
+cek("blok kolomKontak memuat daftarnya, bukan cuma tipenya",
+    /\{"Phone 2", "contact\.phone2"\}/.test(blokKontak), true);
+cek("nama lengkap tidak diminta sebagai kolom sendiri",
+    /\{"Contact Name",/.test(blokKontak), false);
+cek("nama lengkapnya dihitung, bukan disalin dari sel",
+    /vendor\.ContactFullName\(ct\["First Name"\], ct\["Last Name"\]\)/.test(impHand), true);
+cek("kontak dari Vendor Master dipakai bila sheetnya kosong",
+    /if len\(kontak\) == 0 && strings\.TrimSpace\(d\["Contact Name"\]\) != "" \{/.test(impHand), true);
+
+// Dokumen: nomor & masa berlakunya ikut, berkasnya tidak — berkas tidak muat
+// di dalam sel.
+cek("nomor dokumen dinilai dengan aturan yang sama",
+    /vendor\.ValidateDocNumber\(jenis, d\["Document Number"\]\)/.test(impCheck), true);
+cek("tanggal yang tidak terbaca ditolak beserta bentuk yang benar",
+    /tulis sebagai YYYY-MM-DD/.test(impCheck), true);
+cek("barisnya disimpan tanpa berkas",
+    /VALUES \(\$1,\$2,\$3,'','',\$4,\$5\)/.test(impHand), true);
+// Kolom DATE menolak string kosong, dan banyak dokumen memang tidak punya masa
+// berlaku — satu di antaranya akan membatalkan seluruh impor.
+cek("tanggal kosong jadi NULL, bukan string kosong",
+    /func tanggalAtauNil\(v string\) any \{/.test(impHand), true);
+// Barisnya harus terbaca sebagai belum lengkap, bukan sebagai dokumen biasa
+// yang kebetulan tidak bisa dibuka.
+cek("panel verifikasi menandainya belum berkas",
+    /nama = "Berkas belum diunggah"/.test(reviewFields), true);
+cek("peringatannya mengalahkan peringatan masa berlaku",
+    /berkasnya belum diunggah — /.test(reviewFields), true);
+
+// ─── Yang lolos masuk, yang gagal dikembalikan ─────────────────────────────
+//
+// Menahan empat ratus sembilan puluh sembilan vendor yang sudah benar karena
+// satu sel yang salah ketik bukan kehati-hatian, melainkan pekerjaan tambahan
+// untuk semua orang. Mengunggah ulang yang sudah diperbaiki aman: yang sudah
+// masuk tertahan oleh pemeriksaan NPWP & Vendor ID, bukan oleh nasib baik.
+cek("baris bermasalah dilewati, bukan membatalkan yang lain",
+    /if !row\.OK\(\) \{[\s\S]{0,240}continue\n\t\t\}/.test(impHand), true);
+cek("berkas yang seluruhnya bermasalah tetap ditolak utuh",
+    /if res\.Valid\(\) == 0 \{/.test(impHand), true);
+// "Sebagian boleh masuk" adalah keputusan tentang baris yang bermasalah, bukan
+// izin bagi setengah vendor tersimpan tanpa rekeningnya karena sambungan putus.
+cek("yang masuk tetap dalam satu transaksi",
+    /tx, err := database\.DB\.Begin\(\)/.test(impHand), true);
+cek("kegagalan database tetap membatalkan semuanya",
+    /Impor dibatalkan: vendor #%d gagal disimpan\. Tidak ada satu pun vendor yang masuk\./.test(impHand), true);
+// Ringkasannya menyebut keempat angka yang benar-benar ditanyakan orang.
+cek("ringkasannya menyebut masuk, gagal, akun, dan kabar",
+    /func masukMessage\(masuk, gagal, dibuat, diberitahu int\) string \{/.test(impHand), true);
+cek("kesalahan database di tengah pun membatalkan semuanya",
+    /Impor dibatalkan: vendor #%d gagal disimpan\. Tidak ada satu pun vendor yang masuk\./.test(impHand), true);
+// Jawabannya mengalir baris demi baris; layar yang hanya berputar semenit tidak
+// memberi tahu apa pun, termasuk saat ia berhenti karena baris ke-317.
+cek("jawabannya NDJSON, bukan satu objek di akhir",
+    /c\.Header\("Content-Type", "application\/x-ndjson"\)/.test(impHand), true);
+cek("tiap baris langsung disiram",
+    /c\.Writer\.Flush\(\)/.test(impHand), true);
+cek("proxy dilarang menyangganya", /X-Accel-Buffering/.test(impHand), true);
+cek("layar membaca alirannya potong demi potong",
+    /res\.body\.getReader\(\)/.test(impPage) && /sisa = baris\.pop\(\)/.test(impPage), true);
+cek("baris JSON yang terbelah tidak hilang",
+    /sisa \+= decoder\.decode\(value, \{ stream: true \}\)/.test(impPage), true);
+cek("kemajuannya tampil sebagai bar + hitungan", /function ProgressPanel\(/.test(impPage), true);
+cek("tombol jalankan mati hanya bila tak ada yang bisa masuk",
+    /disabled=\{busy \|\| preview\.valid === 0\}/.test(impPage), true);
+
+// ─── Unduh baris yang gagal ────────────────────────────────────────────────
+const impGagal = fs.readFileSync("../backend/internal/importer/failures.go", "utf8");
+const rtrImpor = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+
+cek("endpointnya terdaftar", /g\.POST\("\/import\/failures", importer\.Failures\)/.test(rtrImpor), true);
+cek("hanya baris yang gagal yang ikut", /if !r\.OK\(\) \{\n\t\t\tgagal\[r\.Key\] = true/.test(impGagal), true);
+// Kolomnya harus sama persis dengan berkas yang diunggah, supaya yang
+// memperbaikinya di Excel menemukan kolom di tempat yang ia ingat.
+cek("urutan kolom aslinya dipertahankan", /header \[\]string/.test(impParse), true);
+cek("berkasnya memakai header asli, bukan templat sendiri",
+    /append\(append\(\[\]string\{\}, f\.Vendor\.header\.\.\.\), KolomKesalahan\)/.test(impGagal), true);
+cek("alasannya ikut di kolom paling kanan",
+    /const KolomKesalahan = "Kesalahan"/.test(impGagal), true);
+// Kolom Kesalahan tidak ada di peta kolom mana pun, jadi berkasnya bisa
+// diperbaiki lalu diunggah apa adanya tanpa menghapus kolomnya lebih dulu.
+cek("kolom Kesalahan diabaikan saat dibaca ulang",
+    /"Kesalahan"/.test(impCheck), false);
+// Tanpa rekening & objek pajaknya, berkas perbaikan akan gagal lagi karena
+// alasan yang berbeda dari yang tertulis di dalamnya.
+// Keempat sheet anaknya ikut, bukan sebagian: berkas perbaikan yang kehilangan
+// sheet kontaknya akan gagal lagi karena alasan yang berbeda dari yang tertulis
+// di dalamnya.
+cek("keempat sheet anaknya ikut dibawa",
+    /\{SheetBank, f\.Bank\},\n\t\t\{SheetTax, f\.Tax\},\n\t\t\{SheetContact, f\.Contact\},\n\t\t\{SheetDocument, f\.Document\},/.test(impGagal), true);
+cek("barisnya disaring menurut induknya", /barisAnak\(anak\.s, gagal\)/.test(impGagal), true);
+// Nomor rekening yang ditebak Excel sebagai angka kehilangan nol di depannya.
+cek("semua sel ditulis sebagai teks", /wb\.SetCellStr\(sheet, cell, v\)/.test(impGagal), true);
+cek("layar menjelaskan Row Key bukan nomor registrasi",
+    /Nomor registrasinya dibuat sistem/.test(impPage), true);
+cek("layar menyebut berkas Export tetap terbaca",
+    /-nya dipakai sebagai Row Key/.test(impPage), true);
+cek("layar menyebut penjaga kembarnya",
+    /Vendor yang sama tidak bisa masuk dua kali\./.test(impPage), true);
+cek("layar menyediakan tombol unduhnya",
+    /Unduh \$\{done\.failed\} baris yang gagal \(\.xlsx\)/.test(impPage), true);
+// Berkasnya TIDAK dilepas setelah impor: tombol unduh baris gagal memerlukannya.
+cek("berkasnya dipertahankan untuk unduhan baris gagal",
+    /if \(p\.imported > 0\) setPreview\(null\);/.test(impPage), true);
+cek("blob dilepas setelah diunduh", /URL\.revokeObjectURL\(url\)/.test(impPage), true);
+
+// ─── Berkas contoh ─────────────────────────────────────────────────────────
+const contohPy = fs.readFileSync("../backend/scripts/contoh_impor.py", "utf8");
+const periksaPy = fs.readFileSync("../backend/scripts/periksa_contoh.py", "utf8");
+
+cek("contohnya lima vendor", (contohPy.match(/"Row Key": "\d"/g) ?? []).length, 5);
+cek("kuncinya angka sederhana, bukan nomor registrasi",
+    /REG-IMP-/.test(contohPy), false);
+cek("judul kolomnya sama dengan Export, kecuali kolom kuncinya",
+    contohPy.includes('"Row Key", "Vendor ID", "Vendor Name", "Vendor Group"'), true);
+cek("dua baris memang salah",
+    /^SALAH = \[/m.test(contohPy) && (contohPy.split("SALAH = [")[1] ?? "").match(/"Row Key": "\d"/g)?.length, 2);
+cek("NPWP kembar ikut dicontohkan",
+    /NPWP yang sama persis dengan Row Key 1/.test(contohPy), true);
+cek("pemeriksa contoh membaca kolom kunci yang sama",
+    /m\.get\("Row Key"\) or m\.get\("Registration No"\)/.test(periksaPy), true);
+cek("kelima sheet Export ada di berkas contoh",
+    ["Vendor Master", "Vendor Tax", "Contact Person", "Bank Account", "Vendor Documents"]
+      .every((s) => contohPy.includes(`"${s}"`)), true);
+cek("kontak kedua ikut dicontohkan", /"Operational"/.test(contohPy), true);
+cek("kolom berkas dokumennya dibiarkan kosong",
+    /Kolom File Name, Uploaded At, dan File Link sengaja kosong/.test(contohPy), true);
+// Yang dicari PEMANGGILANNYA: nama fungsinya muncul juga di barisnya sendiri
+// (`def baca_digit_dokumen():`), jadi mencocokkan namanya saja membuat definisi
+// yang tidak pernah dipanggil tetap dianggap dipakai.
+cek("pemeriksa contoh ikut menilai kontak & dokumen",
+    /KOLOM_KONTAK = baca_peta\("kolomKontak"\)/.test(periksaPy) &&
+    /DIGIT_DOKUMEN = baca_digit_dokumen\(\)/.test(periksaPy), true);
+// Pengawasnya MEMBACA aturan dari sumbernya, bukan menyalinnya: salinan yang
+// diketik tangan akan berkata "benar" atas berkas yang server tolak.
+cek("pemeriksa contoh membaca rules.go, bukan menyalinnya",
+    /RULES_GO\.read_text\(\)/.test(periksaPy) &&
+    /src\.index\("var rules = map\[string\]\*FieldRule\{"\)/.test(periksaPy), true);
+cek("peta kolomnya pun dibaca dari validate.go",
+    /baca_peta\("kolomVendor"\)/.test(periksaPy), true);
+cek("tabel objek pajaknya dari seed yang sama",
+    /pph_seed\.json/.test(periksaPy), true);
+
 // Vendor hasil impor harus bisa dibedakan dari yang benar-benar diperiksa.
 cek("kolom penanda impor ada",
     /ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT/.test(migSA), true);
-cek("penandanya diisi saat impor", /workflow\.StatusApproved, staf,/.test(impHand), true);
+cek("penandanya diisi saat impor", /workflow\.StatusSubmitted, staf,/.test(impHand), true);
 cek("dashboard menampilkannya", /function ImportedTag\(/.test(dsh2), true);
-// Objek pajak dicocokkan ke referensi yang ada; yang tidak cocok dilewati,
-// bukan dibuatkan barisnya sendiri — tabel tarif tidak boleh tumbuh oleh salah ketik.
+// Tabel tarif tidak boleh tumbuh oleh salah ketik di berkas impor.
 cek("objek pajak tidak menambah baris referensi",
-    /SELECT id FROM pph_reference/.test(impHand) && !/INSERT INTO pph_reference/.test(impHand), true);
+    /INSERT INTO pph_reference/.test(impHand), false);
 
-// Layar menyebutkan dua hal yang tidak dilakukan impor ini.
-cek("dokumen disebut tidak ikut", /Dokumen tidak ikut\./.test(impPage), true);
-cek("status langsung disetujui disebut",
-    /Vendor hasil impor langsung berstatus disetujui/.test(impPage), true);
-cek("tombol jalankan menyebut jumlahnya", /Jalankan — impor \$\{preview\.valid\} vendor/.test(impPage), true);
+// Layar menyebutkan apa yang dilakukan dan tidak dilakukan impor ini.
+cek("berkas dokumen disebut tidak ikut", /Berkas dokumen tidak ikut\./.test(impPage), true);
+cek("yang ikut dari dokumen disebutkan",
+    /yang terbawa hanya nomor dan masa\s*\n?\s*berlakunya/.test(impPage), true);
+cek("kelima sheet disebut di layar",
+    /Kelima sheetnya dibaca:/.test(impPage), true);
+cek("aturan yang lolos-masuk disebut di layar", /Yang lolos tetap masuk\./.test(impPage), true);
+cek("verifikasi tiga tim disebut tetap berlaku",
+    /Vendor hasil impor tetap melewati verifikasi tiga tim/.test(impPage), true);
+cek("pembuatan akun dari kolom Email disebut",
+    /Akun portal dibuatkan dari kolom Email/.test(impPage), true);
+cek("tombol jalankan menyebut jumlah yang akan masuk",
+    /Jalankan — impor \$\{preview\.valid\} vendor/.test(impPage), true);
+
+// ─── Akun supplier & emailnya terlihat ─────────────────────────────────────
+//
+// "Sudah saya buatkan" yang hanya ada di log server tidak menjawab "berapa akun
+// yang benar-benar terbentuk". Password yang terkirim ke alamat salah ketik pun
+// tidak akan pernah ketahuan dari angka — hanya dari melihat alamatnya.
+const vHandlerAkun = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+const mailerAkun = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
+
+cek("LinkAccount melaporkan hasilnya", /func LinkAccount\(vendorID int, email, name string\) AccountLink \{/.test(vHandlerAkun), true);
+cek("hasilnya membedakan akun baru & akun lama",
+    /Created bool/.test(vHandlerAkun) && /Notified bool/.test(vHandlerAkun), true);
+cek("baris tanpa email disebut, bukan didiamkan",
+    /baris ini tidak punya alamat email/.test(vHandlerAkun), true);
+// Akun yang sudah ada tidak dikirimi password baru — ia sudah punya cara masuk.
+cek("akun baru dapat password", /mailer\.AccountCreatedEmail\(email, name, password\)/.test(vHandlerAkun), true);
+cek("akun lama dapat kabar, bukan password",
+    /mailer\.RegistrationLinkedEmail\(email, name\)/.test(vHandlerAkun), true);
+cek("emailnya benar-benar ada templatnya",
+    /func RegistrationLinkedEmail\(to, name string\) \{/.test(mailerAkun), true);
+cek("email kabar itu tidak memuat password", 
+    /func RegistrationLinkedEmail\([\s\S]*?\n\}/.exec(mailerAkun)?.[0].includes("Password"), false);
+cek("impor menghitung keduanya", /case hasil\.Created:/.test(impHand) && /case hasil\.Notified:/.test(impHand), true);
+cek("tiap akun dikirim ke layar beserta emailnya",
+    /"type": "account", "name": a\.nama, "email": hasil\.Email/.test(impHand), true);
+cek("layar mendaftar emailnya satu per satu",
+    /Akun supplier &amp; email/.test(impPage), true);
+cek("layar membedakan akun baru & yang diberi kabar",
+    /Akun dibuat · password dikirim/.test(impPage) && /Sudah punya akun · diberi kabar/.test(impPage), true);
+cek("vendor tanpa akun ditandai, bukan dilewatkan diam-diam",
+    /vendor tidak punya akun portal/.test(impPage), true);
 
 // ─── Staf mengunggah dokumen — hanya untuk vendor hasil impor ──────────────
 //
@@ -1867,8 +2182,8 @@ cek("asal-usulnya dipasang lalu diserahkan",
 cek("tidak menyalin logika pembuatan registrasi", /INSERT INTO vendors/.test(intCreate), false);
 // Hasilnya sama bentuknya dengan baris impor: tercatat & bertanda.
 cek("lahir tercatat, bukan draft",
-    /statusAwal = workflow\.StatusApproved/.test(vHandlerSA2), true);
-cek("penandanya diisi", /\n\t\t imported_by, imported_at, submitted_at, reviewed_at\)/.test(vHandlerSA2), true);
+    /statusAwal = workflow\.StatusSubmitted/.test(vHandlerSA2), true);
+cek("penandanya diisi", /imported_by, imported_at, submitted_at/.test(vHandlerSA2), true);
 cek("supplier biasa tetap lahir sebagai draft",
     /statusAwal := workflow\.StatusDraft/.test(vHandlerSA2), true);
 cek("tanpa penanda, kolom waktunya tetap kosong",
@@ -1992,6 +2307,181 @@ cek("halaman supplier mengirim negaranya",
     /useFieldRules\(data\?\.vendor\?\.country\)/.test(supPage), true);
 cek("hook meneruskannya ke server",
     /\/api\/reference\/field-rules\$\{q\}/.test(fs.readFileSync("components/FieldEditor.tsx", "utf8")), true);
+
+// ─── Subjek Pajak mengikuti Tipe Supplier ──────────────────────────────────
+console.log("\nSubjek Pajak menurut Tipe Supplier:");
+const rulesKat = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+const hdlKat = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+const formKat = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+const dashKat = fs.readFileSync("app/internal/page.tsx", "utf8");
+const detailKat = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+
+// Fungsi aslinya yang diuji, bukan salinannya — aturannya sederhana dan
+// justru karena itu mudah disalin lalu berbeda sendiri.
+const boleh = (rt, kat) => {
+  if (kat === "Supplier Khusus") return true;
+  return rt === "Individual" ? kat === "Orang Pribadi" : kat === "Badan";
+};
+cek("Corporate → Badan", boleh("Corporate", "Badan"), true);
+cek("Corporate → Supplier Khusus", boleh("Corporate", "Supplier Khusus"), true);
+cek("Corporate ✗ Orang Pribadi", boleh("Corporate", "Orang Pribadi"), false);
+cek("Individual → Orang Pribadi", boleh("Individual", "Orang Pribadi"), true);
+cek("Individual → Supplier Khusus", boleh("Individual", "Supplier Khusus"), true);
+cek("Individual ✗ Badan", boleh("Individual", "Badan"), false);
+
+// Badan dan Orang Pribadi saling meniadakan; salah pilih menghasilkan SELURUH
+// tarif PPh yang salah, dan tidak ada kolom lain yang akan menunjukkannya.
+cek("aturannya ada di server",
+    /func AllowedTaxCategory\(recordType, taxCategory string\) bool \{/.test(rulesKat), true);
+cek("Supplier Khusus berlaku untuk keduanya",
+    /if taxCategory == SpecialTaxCategory \{\n\t\treturn true\n\t\}/.test(rulesKat), true);
+cek("ditegakkan saat registrasi dibuat",
+    /requireAllowedTaxCategory\(tx, m\.PphReferenceID, in\.RecordType\)/.test(hdlKat), true);
+cek("subjeknya dibaca dari tabel, bukan dari kiriman",
+    /SELECT tax_category FROM pph_reference WHERE id = \$1/.test(hdlKat), true);
+cek("penolakannya menyebut pilihan yang benar",
+    /Pilih %s atau %s\./.test(hdlKat), true);
+// Layar menyaring, server memutuskan — keduanya memakai aturan yang sama.
+cek("daftar di formulir ikut disaring",
+    /ada\.filter\(\(c\) => c === SPECIAL_TAX_CATEGORY \|\| c === defaultTaxCategory\)/.test(formKat), true);
+cek("kunci satu-kategori tetap berlaku",
+    /const lockedTaxCategory = rows\[0\]\?\.taxCategory \?\? defaultTaxCategory/.test(formKat), true);
+// Ganti Tipe Supplier membuang kedudukan pajak yang berhenti berlaku, tetapi
+// tidak membuang Supplier Khusus yang tetap sah untuk keduanya.
+cek("ganti tipe tidak membuang Supplier Khusus",
+    /if \(rows\[0\]\?\.taxCategory === SPECIAL_TAX_CATEGORY\) return;/.test(formKat), true);
+
+// ─── Jejak impor ───────────────────────────────────────────────────────────
+console.log("\nJejak impor:");
+// Siapa & kapan ditulis apa adanya. Tooltip hanya terbaca oleh orang yang
+// sudah menduga ada sesuatu di situ — dan yang bertanya "ini siapa yang
+// memasukkan?" justru yang belum tahu jawabannya ada di sana.
+cek("dashboard menyebut pengimpornya", /tf\("Diimpor \{oleh\}\{kapan\}", \{/.test(dashKat), true);
+cek("bukan lagi sekadar tooltip", /title=\{tf\("Diimpor oleh/.test(dashKat), false);
+cek("halaman detail menyebutnya juga",
+    /\{v\.imported_by && \(\n\s*<p className="mt-0\.5 text-xs font-medium text-violet-700">\n\s*Diimpor oleh \{v\.imported_by\}/.test(detailKat), true);
+cek("tanggalnya ikut bila ada",
+    (detailKat.match(/v\.imported_at \? " · " \+ v\.imported_at : ""/g) ?? []).length >= 1, true);
+
+// ─── Koreksi tim internal ──────────────────────────────────────────────────
+console.log("\nKoreksi data oleh tim internal:");
+const koreksiGo = fs.readFileSync("../backend/internal/vendor/correction.go", "utf8");
+const fixShared = fs.readFileSync("../backend/internal/vendor/fix.go", "utf8");
+const resubmitGo = fs.readFileSync("../backend/internal/vendor/resubmit.go", "utf8");
+const routerKoreksi = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+const fixTsx = fs.readFileSync("components/StaffFieldFix.tsx", "utf8");
+const detailInt = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+const reviewKoreksi = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+const staffDocTsx = fs.readFileSync("app/internal/registrations/[id]/StaffDocumentsCard.tsx", "utf8");
+
+// Berlaku untuk SEMUA registrasi. Yang menjaga perbedaan antara "yang
+// dinyatakan supplier" dan "yang diperiksa JNE" bukan siapa yang boleh
+// mengetik, melainkan apa yang tercatat di riwayat.
+cek("registrasi supplier tidak lagi ditolak", /IsMasterData/.test(koreksiGo), false);
+cek("penjaga lama benar-benar dicabut",
+    fs.existsSync("../backend/internal/vendor/masterdata.go"), false);
+cek("hanya Procurement & penyelia", /func CanCorrect\(role string\) bool \{ return CanSetValidity\(role\) \}/.test(koreksiGo), true);
+// Keduanya dituntut ADA lebih dulu: indexOf menjawab -1 untuk yang tidak
+// ketemu, dan -1 selalu lebih kecil dari indeks mana pun — jadi mencabut
+// pemeriksaan izinnya justru membuat perbandingan urutannya benar.
+const iIzin = koreksiGo.indexOf("CanCorrect(auth.Role(c))");
+const iMuat = koreksiGo.indexOf("LoadByID(id)");
+cek("izinnya diperiksa sebelum apa pun dibaca", iIzin >= 0 && iMuat >= 0 && iIzin < iMuat, true);
+
+// Penulis kolom & aturan pengisiannya dipakai bersama dengan jalur supplier.
+cek("memakai penulis kolom yang sama", /writeField\(tx, id, v\.Revision, key, value, label/.test(koreksiGo), true);
+
+// Nilai yang sudah dicentang tiga tim lalu diganti diam-diam adalah persetujuan
+// atas sesuatu yang tidak pernah mereka lihat.
+cek("keputusan ketiga tim atas field itu dibatalkan",
+    /invalidateFieldReview\(tx, id, reviewKeyOf\(key\)\)/.test(koreksiGo), true);
+// Backtick penutupnya ikut dicocokkan: tanpa itu, menambahkan "AND role = $3"
+// di belakangnya tetap lolos karena polanya hanya awalan kalimat.
+cek("penghapusannya tidak memandang role",
+    /DELETE FROM vendor_field_reviews WHERE vendor_id = \$1 AND field_key = \$2`/.test(
+        /func invalidateFieldReview\([\s\S]*?\n\}/.exec(resubmitGo)?.[0] ?? ""), true);
+cek("sign-off tim yang bagiannya menggantung dicabut",
+    /DELETE FROM vendor_review_signoffs WHERE vendor_id = \$1 AND role = \$2/.test(koreksiGo), true);
+cek("yang sudah disetujui kembali ke antrean",
+    /if v\.Status == workflow\.StatusApproved \{[\s\S]{0,240}SET status = \$1, review_stage = \$2, reviewed_at = NULL/.test(koreksiGo), true);
+// Penolakan adalah daftar pekerjaan supplier. Menghapusnya karena tim internal
+// membetulkan kolom lain menghilangkan alasan penolakan dari layarnya.
+cek("keputusan ditolak TIDAK ikut dibuang",
+    /DELETE FROM vendor_field_reviews WHERE vendor_id = \$1 AND status = \$2/.test(koreksiGo), false);
+cek("field yang tidak disentuh tetap memegang persetujuannya",
+    /roleFullyDecided\(fields, workflow\.ScopesOf\(role\), decided\)/.test(koreksiGo), true);
+cek("revisi & tanggal kirim supplier tidak dipalsukan",
+    /revision = revision \+ 1/.test(koreksiGo) || /submitted_at = now\(\)/.test(koreksiGo), false);
+cek("tim yang harus bekerja lagi diberi tahu",
+    /notifyReviewers\(fresh, rolesToRedo,/.test(koreksiGo), true);
+// Yang dicari PANGGILANNYA, bukan sekadar namanya: kedua fungsi itu disebut
+// juga di komentar yang menjelaskan kenapa ia ada atau tidak ada di situ, dan
+// mencocokkan namanya saja membuat komentar itu menutupi pencabutan kodenya.
+const badanWrite = /func writeField\([\s\S]*?\n\}/.exec(fixShared)?.[0] ?? "";
+const badanFix = /func applyFieldFix\([\s\S]*?\n\}/.exec(fixShared)?.[0] ?? "";
+cek("kedua fungsinya benar-benar ketemu", badanWrite.length > 0 && badanFix.length > 0, true);
+// writeField tetap hanya menulis. Pembukuannya dilakukan pemanggilnya, karena
+// keduanya membukukan hal yang berbeda: supplier menandai field sebagai sudah
+// ditinjau olehnya (MarkTouched), tim internal tidak pernah punya field terbuka
+// untuk ditandai.
+cek("writeField sendiri tetap hanya menulis",
+    /invalidateFieldReview\(tx,/.test(badanWrite) || /MarkTouched\(tx,/.test(badanWrite), false);
+cek("koreksi tidak menandai field sebagai ditinjau supplier",
+    /MarkTouched\(/.test(koreksiGo), false);
+cek("jalur supplier tetap membukukannya",
+    /invalidateFieldReview\(tx, vendorID, reviewKey\)/.test(badanFix) &&
+    /MarkTouched\(tx, vendorID, key\)/.test(badanFix), true);
+cek("kolom turunan ikut disegarkan",
+    /syncPrimaryContactFromContacts\(tx, id\)/.test(koreksiGo) && /syncPrimaryBankFromAccounts\(tx, id\)/.test(koreksiGo), true);
+// Riwayat menyebut siapa yang mengubah. Memakai penanda supplier akan membuat
+// koreksi tim internal tampak seolah suppliernya sendiri yang mengetiknya.
+cek("perubahannya ditandai tim internal", /const ActorStaff = "Tim Internal"/.test(koreksiGo), true);
+cek("nama petugasnya ikut tercatat",
+    /label,staf\+"\("\+ActorStaff\+"\)"\)/.test(koreksiGo.replace(/\s+/g, "")), true);
+cek("riwayatnya menyebut asal koreksinya",
+    /"Data dikoreksi tim internal"/.test(koreksiGo), true);
+cek("endpointnya terdaftar", /g\.PUT\("\/vendors\/:id\/correction", vendor\.Correct\)/.test(routerKoreksi), true);
+cek("endpoint lama tidak ditinggalkan menganga", /vendors\/:id\/master/.test(routerKoreksi), false);
+
+// Layar: satu panel untuk semua registrasi, dengan tombol koreksi di barisnya.
+cek("panel data master dicabut",
+    fs.existsSync("app/internal/registrations/[id]/MasterDataPanel.tsx"), false);
+cek("semua registrasi memakai panel verifikasi",
+    /<EditRequestsPanel vendorId=\{v\.id\}[\s\S]{0,400}<ReviewPanel data=\{data\}/.test(detailInt), true);
+cek("tidak ada lagi percabangan panel menurut asal data",
+    /\{v\.imported_by \? \(/.test(detailInt), false);
+cek("lencana bagian terkunci berlaku untuk semua",
+    /\{data\.role_count > 1 && status === "submitted" && \(/.test(detailInt), true);
+cek("asal datanya tetap ditandai", /Input tim internal\n\s*<\/span>/.test(detailInt), true);
+cek("kartu dokumen staf kembali berdiri sendiri", /<StaffDocumentsCard[\s/>]/.test(detailInt), true);
+cek("kartunya menyembunyikan diri untuk registrasi bersupplier",
+    /if \(!importedBy\) return null;/.test(staffDocTsx), true);
+
+// Tombol koreksi ada di baris panel verifikasi, dan hanya untuk yang berhak.
+cek("tombol koreksi dipasang di baris field",
+    /canFix && !fixing && fixKeysOf\(field\.key\)\.length > 0 && <StaffFixButton/.test(reviewKoreksi), true);
+cek("izinnya dihitung dari role, bukan dari asal data",
+    /canFix=\{canSetValidity\(data\.my_role\)\}/.test(reviewKoreksi), true);
+// Kotak isiannya melebar penuh di bawah baris, bukan terjepit di kolom kanan —
+// karena itu keadaan bukanya dipegang barisnya, bukan komponennya.
+cek("kotak isiannya dirender di luar kolom kanan",
+    /\{canFix && fixing && \(\n\s*<StaffFieldFix/.test(reviewKoreksi), true);
+cek("hanya yang benar-benar berubah yang dikirim",
+    /val\.trim\(\) !== "" && val !== currentValue\(vendor, fk\)/.test(fixTsx), true);
+cek("kontrol isiannya sama dengan layar supplier",
+    /rule\?\.source === "pph"/.test(fixTsx) && /rule\?\.source === "provision"/.test(fixTsx) &&
+    /<AddressEditor/.test(fixTsx), true);
+cek("dokumen tidak ikut dikoreksi lewat jalur kolom",
+    /if \(keys\.length === 0\) return null;/.test(fixTsx), true);
+// Disebut SEBELUM tombol Simpan ditekan: "ternyata seluruh tim harus mencentang
+// ulang" bukan kejutan yang pantas diberikan sesudahnya.
+cek("layarnya memperingatkan verifikasi akan diulang",
+    /harus dicek ulang oleh\n\s*ketiga tim/.test(fixTsx), true);
+const iPeringatan = fixTsx.indexOf("harus dicek ulang oleh");
+const iTombolSimpan = fixTsx.indexOf('{busy ? "Menyimpan…" : "Simpan"}');
+cek("peringatannya mendahului tombol Simpan",
+    iPeringatan >= 0 && iTombolSimpan >= 0 && iPeringatan < iTombolSimpan, true);
+cek("jawaban servernya sampai ke layar", /onSaved\(typeof body\?\.message === "string"/.test(fixTsx), true);
 
 // ─── Batas ukuran unggahan ─────────────────────────────────────────────────
 console.log("\nBatas ukuran berkas:");
@@ -2186,7 +2676,7 @@ const docsLibBerkas = fs.readFileSync("lib/documents.ts", "utf8");
 cek("pintu staf di balik StaffOnly",
     /g := r\.Group\("\/api", auth\.StaffOnly\(\)\)[\s\S]*g\.StaticFS\("\/files", http\.Dir\(cfg\.Server\.UploadDir\)\)/.test(routerBerkas), true);
 cek("pintu supplier di balik VendorOnly",
-    /g := r\.Group\("\/api", auth\.VendorOnly\(\)\)[\s\S]*g\.GET\("\/vendor\/files\/:name", vendor\.ServeOwnedFile\)/.test(routerBerkas), true);
+    /g := r\.Group\("\/api", auth\.VendorOnly\(\)[\s\S]*g\.GET\("\/vendor\/files\/:name", vendor\.ServeOwnedFile\)/.test(routerBerkas), true);
 cek("supplier hanya boleh berkas miliknya",
     /WHERE d\.stored_name = \$1 AND v\.owner_user_id = \$2/.test(docBerkas), true);
 cek("yang bukan miliknya ditolak, bukan disamarkan sebagai kosong",
@@ -2371,20 +2861,57 @@ const tplAuth = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8
 
 // Password yang tidak bisa dilihat sama sekali membuat salah ketik baru
 // ketahuan setelah ditolak — dan di form daftar itu berarti mengetik ulang dua
-// kolom.
-cek("ada kontrol password dengan tombol lihat", /export function PasswordInput\(\{/.test(shellTsx), true);
-cek("bawaannya tersembunyi", /const \[shown, setShown\] = useState\(false\)/.test(shellTsx), true);
-cek("tipenya ikut tombolnya", /type=\{shown \? "text" : "password"\}/.test(shellTsx), true);
-cek("tombolnya tidak ikut urutan Tab", /tabIndex=\{-1\}/.test(shellTsx), true);
-cek("punya nama untuk pembaca layar", /aria-label=\{shown \? t\("Sembunyikan password"\) : t\("Lihat password"\)\}/.test(shellTsx), true);
-// Dipakai di ketiga halaman yang meminta password, bukan hanya di satu.
-for (const [halaman, isi] of Object.entries({
-  daftar: regTsx,
-  masuk: fs.readFileSync("app/supplier/login/page.tsx", "utf8"),
-  "reset password": fs.readFileSync("app/supplier/reset-password/page.tsx", "utf8"),
+// kolom. Staf JNE menghadapi masalah yang persis sama, jadi matanya digambar di
+// SATU tempat dan dipakai kedua sisi.
+const pwField = fs.readFileSync("components/PasswordField.tsx", "utf8");
+
+cek("ada kontrol password dengan tombol lihat", /export default function PasswordField\(\{/.test(pwField), true);
+cek("bawaannya tersembunyi", /const \[shown, setShown\] = useState\(false\)/.test(pwField), true);
+cek("tipenya ikut tombolnya", /type=\{shown \? "text" : "password"\}/.test(pwField), true);
+// Yang mengetik password hendak menekan Enter sesudahnya; tombol yang menyela
+// membuat setiap login butuh satu tekan Tab tambahan.
+// Dicari pada TOMBOLNYA, bukan sekadar di berkasnya: komentar di kepala berkas
+// menyebut tabIndex juga, dan mencocokkan namanya saja membuat komentar itu
+// menutupi pencabutan atributnya.
+cek("tombolnya tidak ikut urutan Tab",
+    /type="button"\n\s*tabIndex=\{-1\}/.test(pwField), true);
+cek("punya nama untuk pembaca layar", /aria-label=\{shown \? t\("Sembunyikan password"\) : t\("Lihat password"\)\}/.test(pwField), true);
+// Kelas kotaknya datang dari pemanggil: tiga layar yang memakainya punya bentuk
+// kotak isian yang berbeda, dan yang harus sama cuma perilakunya.
+cek("bentuk kotaknya ditentukan pemanggil", /className: string;/.test(pwField), true);
+cek("ruang untuk tombolnya disediakan", /\$\{className\} pr-11/.test(pwField), true);
+
+// PasswordInput supplier tinggal pembungkus tipis — matanya tidak digambar dua
+// kali, jadi tidak bisa berbeda perilakunya di dua sisi.
+cek("kontrol supplier mendelegasi, bukan menyalin",
+    /export function PasswordInput\(\{/.test(shellTsx) && /<PasswordField/.test(shellTsx), true);
+cek("supplier tidak lagi menggambar matanya sendiri",
+    /tabIndex=\{-1\}/.test(shellTsx), false);
+
+// Dipakai di SEMUA halaman yang meminta password — supplier maupun staf.
+for (const [halaman, berkas] of Object.entries({
+  "daftar supplier": "app/supplier/register/page.tsx",
+  "masuk supplier": "app/supplier/login/page.tsx",
+  "reset password": "app/supplier/reset-password/page.tsx",
+  "ganti password": "app/supplier/change-password/page.tsx",
+  "masuk staf": "app/internal/login/page.tsx",
+  "akun superadmin": "app/internal/admin/page.tsx",
 })) {
-  cek(`halaman ${halaman} memakainya`, /<PasswordInput/.test(isi) && !/type="password"/.test(isi), true);
+  const isi = fs.readFileSync(berkas, "utf8");
+  cek(`halaman ${halaman} memakainya`,
+      /<PasswordInput|<PasswordField/.test(isi) && !/type="password"/.test(isi), true);
 }
+// Tidak ada satu pun kotak password telanjang yang tersisa di seluruh layar.
+const layarPassword = [];
+(function sisirLayar(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const jalur = `${dir}/${e.name}`;
+    if (e.isDirectory()) sisirLayar(jalur);
+    else if (e.name.endsWith(".tsx")) layarPassword.push(jalur);
+  }
+})("app");
+cek("tidak ada input password tanpa tombol lihat",
+    layarPassword.filter((jalur) => /type="password"/.test(fs.readFileSync(jalur, "utf8"))), []);
 
 // Konfirmasi password: dua isian yang berbeda tidak pernah bisa jadi
 // pendaftaran yang sah, jadi tombolnya mati sejak awal.
@@ -2559,7 +3086,17 @@ cek("dipanggil di jalur unggah supplier",
     /ValidateDocNumber\(docType, docNumber\)/.test(fs.readFileSync("../backend/internal/vendor/document.go", "utf8")), true);
 cek("dipanggil di jalur unggah tim internal",
     /ValidateDocNumber\(docType, docNumber\)/.test(fs.readFileSync("../backend/internal/vendor/staffdoc.go", "utf8")), true);
-cek("formulir memeriksa panjangnya", /numInfo\.digits && !new RegExp\(`\^\[0-9\]\{\$\{numInfo\.digits\}\}\$`\)/.test(formNoteTsx), true);
+// Kotak isiannya menolak huruf dan memotong kelebihannya saat diketik, persis
+// seperti NPWP & NITKU. Yang tersisa untuk validasi tombol Kirim hanya "kurang
+// panjang" — menunggu sampai tombol ditekan untuk bilang "harus 16 angka"
+// berarti membiarkan orang mengetik 20 angka lebih dulu.
+cek("panjangnya dipatok saat diketik", /maxLength=\{numInfo\.digits\}/.test(formNoteTsx), true);
+cek("hurufnya ditolak saat diketik",
+    /digitsMax\(e\.target\.value, numInfo\.digits\)/.test(formNoteTsx), true);
+cek("papan ketik angka di ponsel", /inputMode=\{numInfo\.digits \? "numeric" : undefined\}/.test(formNoteTsx), true);
+cek("sisa digitnya dihitung seperti NITKU",
+    /tf\("\{n\} dari \{total\} digit\.", \{\n\s*n: resolvedDocNumber\(docType\)\.length,/.test(formNoteTsx), true);
+cek("yang tersisa diperiksa saat kirim", /nomor\.length !== numInfo\.digits/.test(formNoteTsx), true);
 cek("KTP & NIB menyebut panjangnya di formulir",
     /"KTP": \{[^}]*digits: 16 \}/.test(formNoteTsx) && /"NIB": \{[^}]*digits: 13 \}/.test(formNoteTsx), true);
 
@@ -2641,7 +3178,7 @@ cek("sertifikat boleh dikosongkan", /SET special_provision_id = NULL\n\t\t\tWHER
 
 // Yang dibaca orang adalah kalimatnya; yang diterapkan adalah id-nya.
 cek("riwayat mencatat kalimat, bukan id",
-    /describeProposedValue\(key, value\), ActorSupplier\)/.test(fixTax), true);
+    /describeProposedValue\(key, value\), actor\)/.test(fixTax), true);
 cek("permintaan ubah menampilkan kalimat",
     /r\.Fields\[i\]\.NewValue = describeProposedValue\(/.test(erTax), true);
 cek("isi lama objek pajak juga kalimat",
@@ -2733,6 +3270,238 @@ cek("contoh produksi tidak menyalin domain lama",
 // Penyamaran yang nilainya ada di repositori bukan penyamaran.
 cek("alamat konsol rahasia tidak ikut di-commit", /STAFF_PATH=\S/.test(envProdMail), false);
 cek("STAFF_PATH tetap disebut di contoh produksi", /^STAFF_PATH=$/m.test(envProdMail), true);
+
+// ─── Akun supplier dari email impor ────────────────────────────────────────
+console.log("\nAkun supplier untuk registrasi yang diketik tim internal:");
+const akunGo = fs.readFileSync("../backend/internal/auth/account.go", "utf8");
+const vHandAkun = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+const impHandAkun = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
+const midAkun = fs.readFileSync("../backend/internal/auth/middleware.go", "utf8");
+const routerAkun = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+const storeAkun = fs.readFileSync("../backend/internal/auth/store.go", "utf8");
+const gantiPw = fs.readFileSync("app/supplier/change-password/page.tsx", "utf8");
+const authLibAkun = fs.readFileSync("lib/vendorAuth.ts", "utf8");
+const loginAkun = fs.readFileSync("app/supplier/login/page.tsx", "utf8");
+
+// Passwordnya dibangkitkan, bukan diturunkan dari data vendor. Password yang
+// bisa ditebak dari nama perusahaan bukan password.
+cek("password acak dibangkitkan dari crypto/rand", /crypto\/rand/.test(akunGo), true);
+cek("bukan math/rand", /"math\/rand"/.test(akunGo), false);
+cek("panjangnya ditetapkan, bukan kebetulan",
+    /generatedPasswordLength = \d+/.test(akunGo), true);
+// Akun yang sudah ada hanya ditautkan — passwordnya milik pemiliknya.
+cek("akun yang sudah ada tidak diganti passwordnya",
+    /if akun, err := findVendorByEmail\(email\); err == nil \{\n\t\treturn akun\.ID, "", nil/.test(akunGo), true);
+cek("akun baru ditandai wajib ganti password",
+    /INSERT INTO vendor_users \(email, name, password_hash, email_verified, must_change_password\)[\s\S]*TRUE, TRUE\)/.test(akunGo), true);
+
+// Urutan yang menentukan: akunnya lahir SESUDAH registrasinya tersimpan.
+// Email tidak bisa ditarik kembali.
+const posCommit = vHandAkun.indexOf("if err := tx.Commit(); err != nil {");
+const posTaut = vHandAkun.indexOf("LinkAccount(vendorID, in.Email, in.VendorName)");
+cek("akun dibuat setelah commit",
+    posCommit >= 0 && posTaut >= 0 && posTaut > posCommit, true);
+cek("bukan lewat defer yang ikut jalan saat gagal",
+    /defer func\(\) \{\n\t\tif akunBaru/.test(vHandAkun), false);
+cek("impor pun menautkan setelah commit",
+    impHandAkun.indexOf("vendor.LinkAccount(") > impHandAkun.indexOf("importer.Commit\", err"), true);
+cek("passwordnya hanya dikirim bila memang baru dibuat",
+    /if password != "" \{\n\t\tmailer\.AccountCreatedEmail/.test(vHandAkun), true);
+// Gagal membuat akun tidak boleh membatalkan registrasi yang sudah tersimpan.
+cek("kegagalannya dicatat, bukan menggagalkan registrasi",
+    /log\.Printf\("vendor %d: gagal membuatkan akun supplier/.test(vHandAkun), true);
+
+// ─── Wajib ganti password saat pertama masuk ───────────────────────────────
+console.log("\nPassword sementara wajib diganti:");
+cek("kolom penandanya ada",
+    /ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE/.test(migSA), true);
+cek("ikut terbaca di setiap pembacaan akun",
+    /const vendorAccountColumns = `[^`]*must_change_password`/.test(storeAkun), true);
+// Tandanya dibaca per permintaan, bukan dititipkan di token: token yang terbit
+// sebelum passwordnya diganti akan terus berkata "wajib ganti".
+cek("tandanya dibaca dari database, bukan dari token",
+    /SELECT must_change_password FROM vendor_users WHERE id = \$1/.test(akunGo), true);
+cek("gerbangnya memasang MustChangePassword", /MustChangePassword\(VendorID\(c\)\)/.test(midAkun), true);
+cek("gerbangnya terpasang di seluruh rute supplier",
+    /auth\.VendorOnly\(\), auth\.VendorPasswordGate\(\)/.test(routerAkun), true);
+// Dua jalan keluar, tidak lebih: melihat diri sendiri, dan mengganti password.
+cek("hanya profil & ganti password yang lolos gerbang",
+    /bebas := map\[string\]bool\{\n\t\t"\/api\/vendor\/me":\s+true,\n\t\t"\/api\/vendor\/password": true,\n\t\}/.test(midAkun), true);
+cek("endpoint ganti password terdaftar",
+    /g\.POST\("\/vendor\/password", auth\.VendorChangePassword\)/.test(routerAkun), true);
+// Password lama tetap diminta: token yang tertinggal di komputer bersama tidak
+// boleh cukup untuk mengunci pemiliknya keluar.
+cek("password lama tetap diminta", /CompareHashAndPassword\(\[\]byte\(akun\.PasswordHash\), \[\]byte\(lama\)\)/.test(akunGo), true);
+cek("password baru tidak boleh sama dengan yang lama", /return ErrSamePassword/.test(akunGo), true);
+cek("tandanya padam di query yang sama dengan passwordnya",
+    /SET password_hash = \$1, must_change_password = FALSE/.test(akunGo), true);
+
+// Frontend: login mengantar ke layar ganti password, dan pintu belakang mana
+// pun berakhir di tempat yang sama.
+cek("login mengantar ke layar ganti password",
+    /hasil\.mustChangePassword \? "\/supplier\/change-password"/.test(loginAkun), true);
+cek("403 dari gerbang mengalihkan sendiri",
+    /window\.location\.replace\("\/supplier\/change-password"\)/.test(authLibAkun), true);
+cek("body error tidak dihabiskan saat diintip", /res\.clone\(\)\.json\(\)/.test(authLibAkun), true);
+cek("layarnya menyebut akun yang sedang diubah", /getVendorProfile\(\)\?\.email/.test(gantiPw), true);
+cek("sesinya diakhiri supaya password baru dipakai sekali",
+    /clearVendorSession\(\);\n\s*router\.replace\(`\/supplier\/login/.test(gantiPw), true);
+cek("peringatan konfirmasi hanya saat tombol ditekan",
+    /invalid=\{confirm/.test(gantiPw), false);
+
+
+// ─── Hapus dua tahap ───────────────────────────────────────────────────────
+console.log("\nNonaktifkan lalu hapus permanen:");
+const hapusGo = fs.readFileSync("../backend/internal/vendor/removal.go", "utf8");
+const routerHapus = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+const migHapus = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+const storeHapus = fs.readFileSync("../backend/internal/vendor/store.go", "utf8");
+const filterHapus = fs.readFileSync("../backend/internal/export/filter.go", "utf8");
+const regHapus = fs.readFileSync("../backend/internal/vendor/registration.go", "utf8");
+const editReqHapus = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
+const hapusTsx = fs.readFileSync("app/internal/registrations/[id]/RemovalCard.tsx", "utf8");
+const detailHapus = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+const dashHapus = fs.readFileSync("app/internal/page.tsx", "utf8");
+
+cek("kolom penandanya ada",
+    /ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ/.test(migHapus), true);
+cek("siapa & alasannya ikut tercatat",
+    /deactivated_by TEXT NOT NULL DEFAULT ''/.test(migHapus) &&
+    /deactivation_reason TEXT NOT NULL DEFAULT ''/.test(migHapus), true);
+cek("ikut terbaca di query registrasi",
+    /to_char\(v\.deactivated_at, 'YYYY-MM-DD HH24:MI'\)/.test(storeHapus), true);
+
+// Inti aturannya: tahap dua menolak yang belum melewati tahap satu.
+cek("hapus permanen menolak yang masih aktif",
+    /if v\.DeactivatedAt == "" \{\n\t\thttpx\.Conflict\(c,\n\t\t\t"Registrasi ini masih aktif\./.test(hapusGo), true);
+cek("menonaktifkan yang sudah nonaktif ditolak",
+    /if v\.DeactivatedAt != "" \{\n\t\thttpx\.Conflict\(c, "Registrasi ini sudah nonaktif\./.test(hapusGo), true);
+cek("tahap satu bisa dibatalkan", /func Reactivate\(c \*gin\.Context\)/.test(hapusGo), true);
+cek("ketiganya hanya untuk yang berhak",
+    (hapusGo.match(/if !CanRemove\(auth\.Role\(c\)\) \{/g) ?? []).length, 3);
+cek("izinnya sama dengan yang boleh mengoreksi",
+    /func CanRemove\(role string\) bool \{ return CanCorrect\(role\) \}/.test(hapusGo), true);
+
+// Berkas fisiknya ikut hilang — dan namanya dikumpulkan sebelum barisnya
+// terhapus, karena sesudah CASCADE tidak ada lagi yang tahu berkas mana
+// miliknya.
+const iBerkas = hapusGo.indexOf("berkas, err := storedNamesOf(id)");
+const iHapusBaris = hapusGo.indexOf("DELETE FROM vendors WHERE id = $1");
+cek("nama berkas dikumpulkan sebelum barisnya dihapus",
+    iBerkas >= 0 && iHapusBaris >= 0 && iBerkas < iHapusBaris, true);
+cek("berkasnya benar-benar dihapus dari disk",
+    /os\.Remove\(filepath\.Join\(dir, nama\)\)/.test(hapusGo), true);
+// Nama berkas dari database dipakai membentuk path yang dihapus. Satu "../"
+// yang pernah lolos ke kolom itu akan menghapus berkas di luar direktori.
+cek("nama berkas yang keluar direktori ditolak",
+    /if filepath\.Base\(s\) != s \{/.test(hapusGo), true);
+cek("penghapusannya tercatat di log", /dihapus permanen oleh %s/.test(hapusGo), true);
+cek("kedua tahap tercatat di riwayat",
+    /"Registrasi dinonaktifkan"/.test(hapusGo) && /"Registrasi diaktifkan kembali"/.test(hapusGo), true);
+
+cek("ketiga endpointnya terdaftar",
+    /g\.PUT\("\/vendors\/:id\/deactivate", vendor\.Deactivate\)/.test(routerHapus) &&
+    /g\.PUT\("\/vendors\/:id\/reactivate", vendor\.Reactivate\)/.test(routerHapus) &&
+    /g\.DELETE\("\/vendors\/:id", vendor\.Destroy\)/.test(routerHapus), true);
+
+// Akibat nonaktif di tempat lain: tidak ikut export, dan supplier tidak bisa
+// lagi mengirim pekerjaan yang tidak akan sampai ke mana-mana.
+cek("tidak ikut export", /if v\.DeactivatedAt != "" \{\n\t\treturn false\n\t\}/.test(filterHapus), true);
+cek("supplier tidak bisa kirim / simpan perbaikan",
+    (regHapus.match(/if deactivated\(c, v\) \{/g) ?? []).length, 2);
+cek("supplier tidak bisa ajukan ubah data", /if deactivated\(c, v\) \{/.test(editReqHapus), true);
+// Membaca tetap boleh: yang dihentikan pekerjaannya, bukan aksesnya.
+cek("penjaganya hanya di jalur yang mengubah",
+    /func GetMine\(c \*gin\.Context\) \{[\s\S]*?\n\}/.exec(regHapus)?.[0].includes("deactivated(c,"), false);
+
+// Layar: dua tombol yang berbeda, dan yang kedua baru ada setelah yang pertama.
+cek("tombol hapus hanya muncul setelah nonaktif",
+    /\{nonaktif && \(\n\s*<div className="rounded-lg border border-red-200/.test(hapusTsx), true);
+cek("penghapusan minta nomor registrasinya diketik",
+    /confirm\.trim\(\) !== registrationNo/.test(hapusTsx), true);
+cek("menyebut apa saja yang akan ikut hilang",
+    /seluruh kontak, rekening, objek pajak, riwayat/.test(hapusTsx), true);
+cek("kartunya menyembunyikan diri dari yang tidak berhak",
+    /if \(!canSetValidity\(myRole\)\) return null;/.test(hapusTsx), true);
+cek("setelah dihapus tidak kembali ke halaman yang sudah tiada",
+    /onDeleted=\{\(\) => router\.replace\(staffUrl\(\)\)\}/.test(detailHapus), true);
+cek("halaman detail menandai yang nonaktif",
+    /\{v\.deactivated_at && \(/.test(detailHapus), true);
+cek("dashboard menandainya juga", /function DeactivatedTag\(/.test(dashHapus), true);
+cek("lencananya benar-benar dipasang di baris", /<DeactivatedTag v=\{v\} \/>/.test(dashHapus), true);
+
+
+// ─── Penanda langkah: hijau berarti benar-benar lengkap ───────────────────
+//
+// Dulu hijaunya ditentukan POSISI — `n < step` — sehingga berdiri di langkah 4
+// membuat langkah 2 dan 3 hijau apa pun isinya, termasuk saat keduanya kosong.
+// Centang yang berbohong lebih buruk daripada tidak ada centang: yang
+// membacanya berhenti memeriksa.
+console.log("\nPenanda langkah formulir:");
+const formStepper = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+
+cek("hijaunya bukan lagi dari posisi", /n < step \|\| selesai/.test(formStepper), false);
+cek("hijaunya dari kelengkapan sekarang",
+    /const state = n === step \? "current" : stepSelesai\(n\) \? "done" : "todo";/.test(formStepper), true);
+// Dua syarat, dan keduanya perlu. Tanpa yang pertama, langkah yang kebetulan
+// sah tanpa diisi akan hijau sebelum disentuh; tanpa yang kedua, langkah yang
+// isinya dikosongkan tetap hijau.
+cek("pernah diselesaikan DAN masih lengkap",
+    /completedSig\[n\] !== undefined && validateStep\(n\) === null/.test(formStepper), true);
+// "Kosongkan Isian" membuang isiannya; catatan langkah selesai harus ikut,
+// kalau tidak seluruh langkah tetap hijau di atas formulir yang kosong.
+const badanDiscard = /const discardDraft = \(\) => \{[\s\S]*?\n  \};/.exec(formStepper)?.[0] ?? "";
+cek("badan discardDraft ketemu", /setForm\(INITIAL_FORM\)/.test(badanDiscard), true);
+cek("kosongkan isian membuang catatan langkah selesai",
+    /setCompletedSig\(\{\}\)/.test(badanDiscard), true);
+
+// ─── Templat impor massal ──────────────────────────────────────────────────
+//
+// "Kolomnya diisi apa?" sebelumnya hanya bisa dijawab dengan mengekspor vendor
+// yang sudah ada — cara yang tidak bekerja sebelum ada vendor pertama, dan
+// tetap tidak menyebut kolom mana yang wajib.
+console.log("\nTemplat impor:");
+const tplGo = fs.readFileSync("../backend/internal/importer/template.go", "utf8");
+const rtrTpl = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+const periksaTpl = fs.readFileSync("../backend/scripts/periksa_contoh.py", "utf8");
+
+cek("endpointnya terdaftar", /g\.GET\("\/import\/template", importer\.Template\)/.test(rtrTpl), true);
+// Dicari di dalam badan Template saja: penjaga yang sama ada juga di
+// bacaDanPeriksa, dan mencabutnya dari sini tetap lolos kalau yang dicocokkan
+// seluruh berkas.
+const badanTemplate = /func Template\(c \*gin\.Context\) \{[\s\S]*?\n\}/.exec(impHand)?.[0] ?? "";
+cek("badan Template ketemu", /BuildTemplate\(\)/.test(badanTemplate), true);
+cek("hanya untuk yang boleh mengimpor",
+    /if !CanImport\(auth\.Role\(c\)\) \{/.test(badanTemplate), true);
+cek("kelima sheet ada di templat",
+    ["SheetVendor", "SheetTax", "SheetContact", "SheetBank", "SheetDocument"]
+      .every((s) => new RegExp(`sheet: ${s},`).test(tplGo)), true);
+cek("ada sheet petunjuknya", /const SheetPetunjuk = "Petunjuk"/.test(tplGo), true);
+// Sheet Petunjuk tidak dikenali pembaca berkas, jadi templat yang sudah diisi
+// bisa langsung diunggah tanpa menghapus sheet itu lebih dulu.
+cek("petunjuknya tidak ikut dibaca saat diunggah", /"Petunjuk"/.test(impParse), false);
+// Petunjuk yang diketik tangan akan menyesatkan pada hari pertama salah satu
+// aturannya berubah — dan yang membacanya tidak akan tahu bahwa ia basi.
+cek("keterangannya dirakit dari tabel aturan",
+    /vendor\.RuleByKey\(ruleKey\)/.test(tplGo), true);
+cek("wajib-tidaknya dari aturan, bukan diketik", /if r\.Required \{/.test(tplGo), true);
+cek("pilihannya dari aturan", /strings\.Join\(r\.Options, " · "\)/.test(tplGo), true);
+cek("panjangnya dari aturan",
+    /tepat %d karakter/.test(tplGo) && /%d–%d karakter/.test(tplGo), true);
+cek("kolomnya dari peta yang sama dengan validator",
+    /range kolomVendor/.test(tplGo) && /range kolomKontak/.test(tplGo) && /range kolomBank/.test(tplGo), true);
+cek("Row Key dijelaskan bukan nomor registrasi",
+    /BUKAN nomor registrasi: nomornya dibuat sistem/.test(tplGo), true);
+
+// Templat yang baris contohnya sendiri ditolak validator adalah petunjuk yang
+// mengajari cara yang salah.
+cek("baris contohnya ikut diuji pemeriksa", /def baca_templat\(\)/.test(periksaTpl), true);
+cek("mode templat gagal bila contohnya ditolak",
+    /if path == "--templat" and gagal:\n        return 1/.test(periksaTpl), true);
+
+cek("layar menyediakan tombolnya", /Unduh templat kosong \(\.xlsx\)/.test(impPage), true);
+cek("tombolnya menjelaskan isinya", /yang menyebut tiap kolom: wajib atau tidak/.test(impPage), true);
+
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

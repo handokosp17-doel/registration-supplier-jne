@@ -282,6 +282,9 @@ func CreateEditRequest(c *gin.Context) {
 	if v == nil {
 		return
 	}
+	if deactivated(c, v) {
+		return
+	}
 	if v.Status != workflow.StatusApproved {
 		httpx.Conflict(c, "Permintaan ubah data hanya untuk registrasi yang sudah disetujui. "+
 			"Registrasi ini masih bisa Anda ubah langsung.")

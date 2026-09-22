@@ -53,7 +53,25 @@ export async function vendorFetch(input: string, init: RequestInit = {}): Promis
     clearVendorSession();
     throw new Error("SESSION_EXPIRED");
   }
+  // Akun yang passwordnya dibuatkan tim internal ditolak backend di mana pun
+  // sampai penggantinya dipilih. Pengalihannya dilakukan di sini, sekali, bukan
+  // di tiap pemanggil: yang dijaga adalah aturan servernya, dan halaman mana
+  // pun yang kebetulan memanggil lebih dulu harus berakhir di tempat yang sama.
+  if (res.status === 403 && (await peekAction(res)) === "change_password") {
+    if (typeof window !== "undefined") window.location.replace("/supplier/change-password");
+    throw new Error("MUST_CHANGE_PASSWORD");
+  }
   return res;
+}
+
+/** Membaca field "action" dari jawaban error tanpa menghabiskan body aslinya. */
+async function peekAction(res: Response): Promise<string | undefined> {
+  try {
+    const data = (await res.clone().json()) as { action?: string };
+    return data.action;
+  } catch {
+    return undefined;
+  }
 }
 
 /** vendorFetch + parsing JSON + pesan error dari backend. */
@@ -132,13 +150,34 @@ interface SessionResponse {
   token: string;
   email: string;
   name: string;
+  /** Akun yang passwordnya dibuatkan tim internal — wajib diganti dulu. */
+  must_change_password?: boolean;
 }
 
-export async function loginWithPassword(email: string, password: string): Promise<VendorProfile> {
+export interface LoginResult extends VendorProfile {
+  mustChangePassword: boolean;
+}
+
+export async function loginWithPassword(email: string, password: string): Promise<LoginResult> {
   const data = await postJson<SessionResponse>("/api/auth/vendor/login", { email, password });
   const profile = { email: data.email, name: data.name };
   saveVendorSession(data.token, profile);
-  return profile;
+  return { ...profile, mustChangePassword: data.must_change_password === true };
+}
+
+/**
+ * Mengganti password sendiri.
+ *
+ * Password lama tetap diminta sekalipun sesinya sudah sah — token yang
+ * tertinggal di komputer bersama tidak boleh cukup untuk mengunci pemiliknya
+ * keluar dari akunnya sendiri.
+ */
+export function changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
+  return vendorJson("/api/vendor/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
 }
 
 export interface RegisterResult {

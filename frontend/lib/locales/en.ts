@@ -145,6 +145,7 @@ export const en: Record<string, string> = {
   "Terlama menunggu {n} hari": "Longest wait: {n} days",
   "Terdaftar": "Registered",
   "Impor": "Imported",
+  "Nonaktif": "Deactivated",
   "+ Supplier": "+ Supplier",
   "Input Supplier oleh Tim Internal": "Supplier Entry by Internal Team",
   "← Dashboard": "← Dashboard",
@@ -152,7 +153,7 @@ export const en: Record<string, string> = {
   "Data supplier tercatat sebagai data master dan ditandai sebagai input tim internal. Dokumen yang belum lengkap bisa ditambahkan dari halaman detailnya.":
     "The supplier is recorded as master data and marked as internal-team entry. Any missing documents can be added from its detail page.",
   "Buka Detail Supplier": "Open Supplier Details",
-  "Diimpor oleh {oleh} pada {kapan}": "Imported by {oleh} on {kapan}",
+  "Diimpor {oleh}{kapan}": "Imported by {oleh}{kapan}",
   "Hubungan Bisnis": "Business Relationship",
   "Apakah vendor sudah boleh ditransaksikan": "Whether this vendor may be transacted with yet",
   "Klik untuk menetapkan hubungan bisnis vendor ini": "Click to set this vendor's business relationship",
@@ -959,4 +960,5 @@ export const en: Record<string, string> = {
   "Sembunyikan password": "Hide password",
   "Ukuran berkas {size} melebihi batas. Maksimal {max}.":
     "This file is {size}, over the limit. Maximum {max}.",
+  "{total} digit, angka saja.": "{total} digits, numbers only.",
 };

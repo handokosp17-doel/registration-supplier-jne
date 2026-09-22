@@ -32,7 +32,9 @@ SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_categ
        v.validity_set_by,
        to_char(v.validity_set_at, 'YYYY-MM-DD HH24:MI'),
        v.imported_by,
-       to_char(v.imported_at, 'YYYY-MM-DD HH24:MI')
+       to_char(v.imported_at, 'YYYY-MM-DD HH24:MI'),
+       COALESCE(to_char(v.deactivated_at, 'YYYY-MM-DD HH24:MI'), ''),
+       COALESCE(v.deactivated_by, ''), COALESCE(v.deactivation_reason, '')
 FROM vendors v
 LEFT JOIN vendor_users u ON u.id = v.owner_user_id`
 
@@ -393,6 +395,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
 		&v.ValidUntil, &v.ValiditySetBy, &v.ValiditySetAt,
 		&v.ImportedBy, &v.ImportedAt,
+		&v.DeactivatedAt, &v.DeactivatedBy, &v.DeactivationReason,
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.
 	v.Contacts = []model.Contact{}

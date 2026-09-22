@@ -88,9 +88,12 @@ func registerPublicRoutes(r *gin.Engine) {
 // ---------- Supplier ----------
 
 func registerVendorRoutes(r *gin.Engine) {
-	g := r.Group("/api", auth.VendorOnly())
+	// Dua lapis, berurutan: yang pertama menanyakan siapa pemanggilnya, yang
+	// kedua menanyakan apakah ia sudah memilih passwordnya sendiri.
+	g := r.Group("/api", auth.VendorOnly(), auth.VendorPasswordGate())
 
 	g.GET("/vendor/me", auth.VendorMe)
+	g.POST("/vendor/password", auth.VendorChangePassword)
 
 	// Membuat registrasi & mengunggah dokumennya
 	g.POST("/vendors", vendor.Create)
@@ -146,9 +149,22 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// keduanya keputusan pengadaan atas data yang sudah dinyatakan benar.
 	g.PUT("/vendors/:id/relationship", vendor.SetRelationship)
 
-	// Unggah/ganti/hapus dokumen oleh tim internal — SATU-SATUNYA jalur yang
-	// membiarkan staf mengubah isi registrasi, dan hanya untuk vendor hasil
-	// impor master data. Alasannya panjang; ada di kepala vendor/staffdoc.go.
+	// Koreksi data oleh tim internal, berlaku untuk semua registrasi. Hanya
+	// Procurement & penyelia, dan TIDAK mengulang verifikasi — alasannya di
+	// kepala vendor/correction.go.
+	g.PUT("/vendors/:id/correction", vendor.Correct)
+
+	// Penghapusan dua tahap: nonaktifkan (bisa dibatalkan), lalu hapus permanen
+	// berikut berkasnya. Tahap dua menolak registrasi yang belum melewati tahap
+	// satu — alasannya di kepala vendor/removal.go.
+	g.PUT("/vendors/:id/deactivate", vendor.Deactivate)
+	g.PUT("/vendors/:id/reactivate", vendor.Reactivate)
+	g.DELETE("/vendors/:id", vendor.Destroy)
+
+	// Unggah/ganti/hapus dokumen oleh tim internal, hanya untuk vendor hasil
+	// impor master data: registrasi biasa punya suppliernya sendiri yang bisa
+	// diminta mengunggah. Alasannya panjang; ada di kepala vendor/staffdoc.go.
+
 	g.POST("/vendors/:id/staff-documents", vendor.StaffUploadDocument)
 	g.DELETE("/vendors/:id/staff-documents/:docId", vendor.StaffDeleteDocument)
 
@@ -190,6 +206,13 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// Pembatasannya di dalam handler, sama seperti masa berlaku.
 	g.POST("/import/preview", importer.Preview)
 	g.POST("/import/commit", importer.Commit)
+	// Baris yang gagal diunduh sebagai .xlsx untuk diperbaiki di Excel lalu
+	// diunggah lagi. Berkasnya dikirim ulang, bukan disimpan di server —
+	// alasannya sama dengan pratinjau & commit (lihat importer/handler.go).
+	g.POST("/import/failures", importer.Failures)
+	// Templat kosong beserta petunjuk pengisiannya. GET karena ia tidak
+	// membaca apa pun dari permintaannya — isinya sama untuk siapa saja.
+	g.GET("/import/template", importer.Template)
 
 	registerAdminRoutes(g)
 }

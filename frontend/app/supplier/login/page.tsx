@@ -47,8 +47,11 @@ function LoginForm() {
     setBusy(true);
     setError("");
     try {
-      await loginWithPassword(email, password);
-      router.replace("/supplier");
+      const hasil = await loginWithPassword(email, password);
+      // Akun yang dibuatkan tim internal masuk dengan password acak yang pernah
+      // melewati inbox. Portalnya tidak dibuka sebelum pemiliknya memilih
+      // password sendiri — backend pun menolak permintaan lain sampai itu.
+      router.replace(hasil.mustChangePassword ? "/supplier/change-password" : "/supplier");
     } catch (err) {
       // Akun belum aktif: antar langsung ke halaman aktivasi, bukan hanya menolak.
       if (err instanceof AuthError && err.action === "verify") {

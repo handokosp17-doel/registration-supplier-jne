@@ -32,6 +32,50 @@ func VendorOnly() gin.HandlerFunc {
 	return requireKind(KindVendor)
 }
 
+// VendorPasswordGate menahan akun yang passwordnya dibuatkan tim internal.
+//
+// Password acak itu pernah melewati inbox dalam bentuk terbaca, jadi selama ia
+// masih berlaku, siapa pun yang membaca email itu adalah pemilik akun ini.
+// Membiarkannya mengirim registrasi atau mengajukan ubah data berarti
+// menandatangani pernyataan supplier dengan kunci yang bocor sejak lahir.
+//
+// Yang tetap lolos hanya dua: membaca profil sendiri (layar ganti password
+// perlu tahu siapa yang masuk) dan mengganti passwordnya. Begitu diganti,
+// tandanya padam dan permintaan berikutnya lewat seperti biasa.
+func VendorPasswordGate() gin.HandlerFunc {
+	// Dibandingkan dengan path penuh, bukan akhiran: "/api/vendor/password"
+	// harus lolos, tetapi "/api/vendors/7/documents/vendor/password" — bila
+	// suatu hari ada rute yang berakhir begitu — tidak.
+	bebas := map[string]bool{
+		"/api/vendor/me":       true,
+		"/api/vendor/password": true,
+	}
+
+	return func(c *gin.Context) {
+		if bebas[c.FullPath()] {
+			c.Next()
+			return
+		}
+		wajib, err := MustChangePassword(VendorID(c))
+		if err != nil {
+			// Gagal membaca tandanya berarti kita tidak tahu. Yang tidak
+			// diketahui diperlakukan sebagai "belum boleh", bukan "boleh":
+			// menahan akun yang sebenarnya sudah beres hanya merepotkan,
+			// meloloskan yang belum beres membuka pintu yang sengaja dikunci.
+			httpx.AbortUnauthorized(c)
+			return
+		}
+		if wajib {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error":  "Ganti password Anda lebih dulu sebelum melanjutkan.",
+				"action": "change_password",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 func requireKind(kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Kunci penandatangan berbeda per jenis sesi, jadi token supplier

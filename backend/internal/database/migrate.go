@@ -83,6 +83,15 @@ ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;
 -- Jumlah kode salah yang sudah dicoba. Kode 6 digit hanya punya sejuta
 -- kemungkinan, jadi percobaan harus dibatasi.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_attempts INT NOT NULL DEFAULT 0;
+-- Akun yang dibuatkan tim internal lahir dengan password acak yang dikirim
+-- lewat email. Selama penanda ini menyala, satu-satunya halaman yang bisa
+-- dibuka pemiliknya adalah pembuatan password baru.
+--
+-- Password acak itu pernah melewati inbox dalam bentuk terbaca, dan inbox
+-- bukan tempat penyimpanan rahasia: ia diteruskan, tersimpan di ponsel yang
+-- dipinjam, dan terbaca siapa pun yang sempat membukanya. Memaksanya diganti
+-- sekali di awal membuat umur rahasia itu sependek mungkin.
+ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ;
 
@@ -370,6 +379,15 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
 -- yang membedakannya, dan dashboard menampilkannya sebagai lencana tersendiri.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ;
+
+-- Tahap satu dari dua tahap penghapusan (lihat vendor/removal.go).
+--
+-- Registrasi yang nonaktif tetap punya baris, riwayat, dan dokumennya: ia
+-- hilang dari daftar kerja, bukan dari sistem. Yang benar-benar menghapus
+-- adalah tahap dua, dan tahap dua menolak baris yang kolom ini masih NULL.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ;
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivation_reason TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_vendors_owner ON vendors(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status, review_stage);

@@ -23,6 +23,7 @@
 // admin aktif yang terakhir.
 
 import { useCallback, useEffect, useState } from "react";
+import PasswordField from "@/components/PasswordField";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -389,12 +390,16 @@ function AddUserForm({
           {/* Password hanya ditetapkan di sini, sekali. Superadmin tidak bisa
               membacanya kembali dan tidak bisa menggantinya nanti — sesudah
               akunnya jadi, password adalah urusan pemiliknya. */}
-          <input
-            type="password"
-            className={cellCls}
+          {/* Bisa dilihat sebelum disimpan. Password ini hanya ditetapkan
+              sekali dan tidak bisa dibaca kembali sesudahnya — salah ketik di
+              sini berarti akun yang baru dibuat langsung tidak bisa dipakai,
+              dan pemiliknya harus dibuatkan ulang. */}
+          <PasswordField
             value={password}
+            onChange={setPassword}
+            className={cellCls}
             placeholder="minimal 8 karakter"
-            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
           />
         </Field>
         <Field label="Role">

@@ -46,6 +46,62 @@ berikan kode ini kepada siapa pun.%s`,
 	SendAsyncKind(to, KindVerify, fmt.Sprintf("[JNE] Kode aktivasi: %s", code), body)
 }
 
+// AccountCreatedEmail dikirim saat tim internal mendaftarkan sebuah vendor dan
+// membuatkan akun portal untuk emailnya.
+//
+// Password acaknya dikirim dalam bentuk terbaca — tidak ada cara lain, karena
+// penerimanya belum punya apa pun untuk membuktikan dirinya. Yang membatasi
+// akibatnya: akun ini WAJIB mengganti password pada login pertama, jadi yang
+// pernah melewati inbox berhenti berlaku begitu pemiliknya masuk sekali.
+func AccountCreatedEmail(to, name, password string) {
+	body := fmt.Sprintf(`Halo %s,
+
+Tim JNE sudah mendaftarkan perusahaan Anda di Portal Supplier, dan membuatkan
+akun untuk email ini supaya Anda bisa melihat serta melengkapi datanya.
+
+        Email    : %s
+        Password : %s
+
+Masuk di:
+%s
+
+Password di atas hanya untuk sekali masuk — begitu berhasil, Anda akan diminta
+membuat password sendiri. Jangan berikan email ini kepada siapa pun.
+
+Data Anda sedang diverifikasi tim JNE. Anda akan menerima email lagi begitu ada
+hasilnya, dan bisa memantau statusnya kapan saja di portal.%s`,
+		greeting(name), to, password, portalURL(), signature)
+
+	SendAsync(to, "[JNE] Akun Portal Supplier Anda sudah dibuat", body)
+}
+
+// RegistrationLinkedEmail dikirim saat tim internal mendaftarkan sebuah vendor
+// yang emailnya SUDAH punya akun portal.
+//
+// Tidak memuat password — pemiliknya sudah punya cara masuk, dan mengiriminya
+// password baru justru membingungkan. Yang perlu ia tahu cuma satu: ada
+// registrasi baru atas namanya, dan ia tidak akan pernah tahu kalau tidak
+// diberi tahu. Tanpa email ini, data miliknya diverifikasi diam-diam.
+func RegistrationLinkedEmail(to, name string) {
+	body := fmt.Sprintf(`Halo %s,
+
+Tim JNE sudah mendaftarkan perusahaan Anda di Portal Supplier. Datanya
+ditautkan ke akun yang sudah Anda punya, jadi Anda bisa langsung melihatnya
+dengan email dan password Anda yang sekarang.
+
+Masuk di:
+%s
+
+Data Anda sedang diverifikasi tim JNE. Anda akan menerima email lagi begitu ada
+hasilnya, dan bisa memantau statusnya kapan saja di portal.
+
+Kalau ada yang keliru, ajukan permintaan ubah data lewat portal — tim
+Procurement yang akan memutuskannya.%s`,
+		greeting(name), portalURL(), signature)
+
+	SendAsync(to, "[JNE] Registrasi baru atas nama Anda", body)
+}
+
 // ResetPasswordEmail dikirim saat supplier meminta reset password.
 func ResetPasswordEmail(to, name, token string) {
 	link := fmt.Sprintf("%s/supplier/reset-password?token=%s", config.Get().Server.FrontendURL, token)

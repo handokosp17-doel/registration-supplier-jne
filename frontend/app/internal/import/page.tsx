@@ -12,10 +12,22 @@
 // jumlah baris sah, jumlah bermasalah, dan alasannya per baris. Baru sesudah
 // itu ada tombol yang menulis ke database.
 //
-// Dua hal yang TIDAK dilakukan impor ini, dan keduanya disebut di layar:
-// dokumen tidak ikut (dokumen adalah berkas, bukan sel), dan vendor hasil impor
-// ditandai tersendiri — statusnya "approved" tanpa satu pun tim pernah
-// memeriksanya.
+// Yang lolos MASUK, yang gagal dikembalikan sebagai berkas Excel tersendiri
+// lengkap dengan kolom Kesalahan — diperbaiki di Excel, lalu diunggah lagi.
+// Menahan empat ratus sembilan puluh sembilan vendor yang sudah benar karena
+// satu sel yang salah ketik bukan kehati-hatian, melainkan pekerjaan tambahan
+// untuk semua orang.
+//
+// Kemajuannya ditampilkan per baris selagi berjalan, karena jawabannya memang
+// datang begitu: server mengirim satu baris JSON per vendor (NDJSON), bukan satu
+// objek di akhir. Berkas lima ratus vendor butuh waktu, dan layar yang hanya
+// berputar selama itu tidak memberi tahu apa pun.
+//
+// Kelima sheet hasil Export dibaca. Yang tidak bisa dibawa utuh hanya dokumen:
+// dokumen pada akhirnya adalah BERKAS, dan berkas tidak muat di dalam sel. Yang
+// ikut darinya nomor dan masa berlakunya, dan barisnya ditandai "berkas belum
+// diunggah" di panel verifikasi. Vendor hasil impor tetap masuk antrean
+// verifikasi tiga tim, dengan asal-usulnya terbaca.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
@@ -40,6 +52,22 @@ type PreviewResult = {
   sample: Sample[];
 };
 
+/** Satu baris aliran NDJSON dari /api/import/commit. */
+type Progress =
+  | { type: "row"; line: number; key: string; name: string; ok: boolean; errors: string[] }
+  | { type: "account"; name: string; email: string; created: boolean; notified: boolean; reason?: string }
+  | {
+      type: "done";
+      ok: boolean;
+      imported: number;
+      total?: number;
+      failed?: number;
+      orphans?: string[] | null;
+      accounts_created?: number;
+      accounts_notified?: number;
+      message: string;
+    };
+
 export default function ImportPage() {
   const guard = useAdminGuard();
   if (guard === "checking") return null;
@@ -54,9 +82,16 @@ function Importer() {
   const [checked, setChecked] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const [done, setDone] = useState<{ imported: number; skipped: number } | null>(null);
+  const [done, setDone] = useState<Extract<Progress, { type: "done" }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Kemajuan per baris, diisi selagi aliran jawabannya dibaca.
+  const [rows, setRows] = useState<Extract<Progress, { type: "row" }>[]>([]);
+  const [accounts, setAccounts] = useState<Extract<Progress, { type: "account" }>[]>([]);
+  const [running, setRunning] = useState(false);
+  const [unduh, setUnduh] = useState(false);
+  const [unduhTemplat, setUnduhTemplat] = useState(false);
 
   const onExpired = useCallback(() => {
     clearAdminSession();
@@ -105,10 +140,147 @@ function Importer() {
     }
   };
 
+  /**
+   * Menjalankan impor dan membaca jawabannya baris demi baris.
+   *
+   * Aliran NDJSON dibaca dengan ReadableStream: tiap potongan yang tiba
+   * dipecah pada "\n", dan potongan terakhir yang belum lengkap disimpan untuk
+   * digabung dengan potongan berikutnya. Tanpa penyangga itu, satu baris JSON
+   * yang kebetulan terbelah di tengah akan gagal di-parse dan hilang.
+   */
+  const jalankan = async () => {
+    if (!file || !preview) return;
+    setRunning(true);
+    setError("");
+    setRows([]);
+    setAccounts([]);
+    setDone(null);
+
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("digest", preview.digest);
+
+      const res = await adminFetch("/api/import/commit", { method: "POST", body });
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Gagal menjalankan impor");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sisa = "";
+
+      for (;;) {
+        const { value, done: habis } = await reader.read();
+        if (habis) break;
+        sisa += decoder.decode(value, { stream: true });
+        const baris = sisa.split("\n");
+        sisa = baris.pop() ?? "";
+        for (const b of baris) {
+          if (!b.trim()) continue;
+          terima(JSON.parse(b) as Progress);
+        }
+      }
+      if (sisa.trim()) terima(JSON.parse(sisa) as Progress);
+    } catch (e) {
+      if (isSessionExpired(e)) {
+        onExpired();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Gagal menjalankan impor");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const terima = (p: Progress) => {
+    if (p.type === "row") {
+      setRows((r) => [...r, p]);
+      return;
+    }
+    if (p.type === "account") {
+      setAccounts((a) => [...a, p]);
+      return;
+    }
+    setDone(p);
+    // Pratinjaunya dicabut begitu ada yang masuk: angkanya sudah tidak
+    // menggambarkan keadaan apa pun, dan menekan Jalankan lagi hanya akan
+    // ditolak sebagai vendor kembar. Berkasnya SENGAJA dipertahankan — tombol
+    // "unduh baris yang gagal" membutuhkannya.
+    if (p.imported > 0) setPreview(null);
+  };
+
+  /**
+   * Mengunduh berkas apa pun yang dikirim server sebagai .xlsx.
+   *
+   * Dipakai dua tombol: templat kosong dan baris yang gagal. Keduanya sama
+   * persis kecuali alamat dan nama berkasnya — menuliskannya dua kali berarti
+   * dua tempat yang harus diingat saat pembersihan objek URL-nya diperbaiki.
+   */
+  const unduhXlsx = async (path: string, nama: string, init?: RequestInit) => {
+    const res = await adminFetch(path, init);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error || "Gagal menyusun berkas");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nama;
+    a.click();
+    // Objek URL menahan blobnya di memori sampai dilepas. Tanpa ini, berkas
+    // beberapa megabyte tetap tersimpan sampai tabnya ditutup.
+    URL.revokeObjectURL(url);
+  };
+
+  /** Templat kosong beserta sheet Petunjuk — jawaban "kolomnya diisi apa?". */
+  const ambilTemplat = async () => {
+    setUnduhTemplat(true);
+    setError("");
+    try {
+      await unduhXlsx("/api/import/template", "templat-impor-vendor.xlsx");
+    } catch (e) {
+      if (isSessionExpired(e)) {
+        onExpired();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Gagal mengunduh templat");
+    } finally {
+      setUnduhTemplat(false);
+    }
+  };
+
+  /** Mengunduh berkas berisi baris yang gagal, untuk diperbaiki di Excel. */
+  const unduhGagal = async () => {
+    if (!file) return;
+    setUnduh(true);
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      await unduhXlsx("/api/import/failures", `impor-gagal-${new Date().toISOString().slice(0, 10)}.xlsx`, {
+        method: "POST",
+        body,
+      });
+    } catch (e) {
+      if (isSessionExpired(e)) {
+        onExpired();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Gagal menyusun berkas baris gagal");
+    } finally {
+      setUnduh(false);
+    }
+  };
+
   const pilihBerkas = (f: File | null) => {
     setFile(f);
     setPreview(null);
     setDone(null);
+    setRows([]);
+    setAccounts([]);
     setError("");
   };
 
@@ -133,11 +305,43 @@ function Importer() {
         <h2 className="text-sm font-bold text-jne-navy">Berkas</h2>
         <p className="mt-1 max-w-3xl text-xs leading-relaxed text-zinc-500">
           Gunakan berkas <span className="font-semibold text-jne-navy">hasil Export</span> sebagai templat — sheet dan judul
-          kolomnya sudah pasti cocok. Yang dibaca hanya sheet{" "}
+          kolomnya sudah pasti cocok. Kelima sheetnya dibaca:{" "}
           <span className="font-mono text-[11px]">Vendor Master</span>,{" "}
+          <span className="font-mono text-[11px]">Vendor Tax</span>,{" "}
+          <span className="font-mono text-[11px]">Contact Person</span>,{" "}
           <span className="font-mono text-[11px]">Bank Account</span>, dan{" "}
-          <span className="font-mono text-[11px]">Vendor Tax</span>. Kolom dicocokkan menurut judulnya, bukan urutannya.
+          <span className="font-mono text-[11px]">Vendor Documents</span>. Kolom dicocokkan menurut judulnya, bukan
+          urutannya.
         </p>
+        <p className="mt-2 max-w-3xl text-xs leading-relaxed text-zinc-500">
+          Kolom <span className="font-mono text-[11px]">Row Key</span> hanya menghubungkan satu vendor dengan
+          baris-barisnya di sheet lain — isi <span className="font-mono text-[11px]">1</span>,{" "}
+          <span className="font-mono text-[11px]">2</span>, <span className="font-mono text-[11px]">3</span>, lalu
+          pakai angka yang sama di sheet Tax, Contact, Bank, dan Documents.{" "}
+          <span className="font-semibold text-jne-navy">Nomor registrasinya dibuat sistem</span> setelah tersimpan,
+          sama seperti pendaftaran dari supplier. Berkas hasil Export tetap terbaca: kolom{" "}
+          <span className="font-mono text-[11px]">Registration No</span>-nya dipakai sebagai Row Key.
+        </p>
+
+        {/* Templatnya berdiri sebelum kotak berkas, bukan sesudahnya: yang
+            belum pernah mengimpor membaca dari kiri ke kanan dan menemukan
+            "ambil templat" sebelum "pilih berkas" — urutan yang sama dengan
+            urutan pekerjaannya. */}
+        <div className="mt-3">
+          <button
+            type="button"
+            disabled={unduhTemplat}
+            onClick={ambilTemplat}
+            className="rounded-lg border border-jne-navy/25 bg-white px-4 py-2 text-xs font-bold text-jne-navy transition-all hover:border-jne-navy hover:bg-jne-bg disabled:opacity-40"
+          >
+            {unduhTemplat ? "Menyusun templat…" : "⬇ Unduh templat kosong (.xlsx)"}
+          </button>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+            Berisi kelima sheet dengan judul kolom yang benar, satu baris contoh, dan sheet{" "}
+            <span className="font-mono text-[11px]">Petunjuk</span> yang menyebut tiap kolom: wajib atau tidak,
+            formatnya, dan pilihannya.
+          </p>
+        </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <FilePicker
@@ -176,40 +380,184 @@ function Importer() {
       )}
 
       {done && (
-        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {done.imported} vendor diimpor{done.skipped > 0 && `, ${done.skipped} baris dilewati`}.{" "}
-          <Link href={staffUrl()} className="font-bold underline">
-            Lihat di dashboard
-          </Link>
+        <div
+          className={`mb-4 rounded-xl border px-4 py-3 text-sm font-medium ${
+            done.imported > 0
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-red-200 bg-red-50 text-jne-red"
+          }`}
+        >
+          <p>{done.message}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            {done.imported > 0 && (
+              <Link href={staffUrl()} className="text-xs font-bold underline">
+                Lihat di dashboard
+              </Link>
+            )}
+            {(done.failed ?? 0) > 0 && (
+              <button
+                type="button"
+                disabled={unduh || !file}
+                onClick={unduhGagal}
+                className="rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
+              >
+                {unduh ? "Menyusun berkas…" : `Unduh ${done.failed} baris yang gagal (.xlsx)`}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {preview && !done && (
+      {(running || rows.length > 0) && (
+        <ProgressPanel rows={rows} total={preview?.total ?? rows.length} accounts={accounts} running={running} />
+      )}
+
+      {preview && (
         <PreviewPanel
           preview={preview}
-          busy={busy}
-          onRun={async () => {
-            const d = await kirim("commit", preview.digest);
-            if (d) {
-              setDone(d as { imported: number; skipped: number });
-              setPreview(null);
-              setFile(null);
-              if (inputRef.current) inputRef.current.value = "";
-            }
-          }}
+          busy={busy || running}
+          canDownload={preview.invalid > 0 && !!file}
+          downloading={unduh}
+          onDownloadFailed={unduhGagal}
+          onRun={jalankan}
         />
       )}
     </Shell>
   );
 }
 
+/**
+ * Kemajuan per baris selagi impor berjalan.
+ *
+ * Yang gagal ditampilkan lengkap dengan alasannya; yang lewat cukup dihitung.
+ * Menggelar lima ratus baris hijau akan mengubur satu baris merah di antaranya.
+ */
+function ProgressPanel({
+  rows,
+  total,
+  accounts,
+  running,
+}: {
+  rows: { line: number; key: string; name: string; ok: boolean; errors: string[] }[];
+  total: number;
+  accounts: { name: string; email: string; created: boolean; notified: boolean; reason?: string }[];
+  running: boolean;
+}) {
+  const lewat = rows.filter((r) => r.ok).length;
+  const gagal = rows.filter((r) => !r.ok);
+  const persen = total > 0 ? Math.min(100, Math.round((rows.length / total) * 100)) : 0;
+  const dibuat = accounts.filter((a) => a.created);
+  const diberitahu = accounts.filter((a) => a.notified);
+  const tanpaAkun = accounts.filter((a) => !a.created && !a.notified);
+
+  return (
+    <div className="mb-4 rounded-2xl border border-jne-border bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-jne-navy/70">
+          {running ? "Sedang berjalan" : "Hasil"}
+        </p>
+        <p className="text-xs tabular-nums text-zinc-500">
+          {rows.length} / {total} baris diproses
+        </p>
+      </div>
+
+      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-jne-bg">
+        <div
+          className={`h-full rounded-full transition-all ${gagal.length > 0 ? "bg-jne-red" : "bg-emerald-500"}`}
+          style={{ width: `${persen}%` }}
+        />
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Stat label="Masuk" value={lewat} tone="ok" />
+        <Stat label="Gagal" value={gagal.length} tone={gagal.length > 0 ? "bad" : undefined} />
+        <Stat label="Akun dibuatkan" value={dibuat.length} />
+        <Stat label="Diberi kabar" value={diberitahu.length} />
+      </div>
+
+      {/* Emailnya disebutkan satu per satu, bukan cuma dihitung. Password yang
+          terkirim ke alamat yang salah ketik tidak akan pernah ketahuan dari
+          angka — hanya dari melihat alamatnya. */}
+      {accounts.length > 0 && (
+        <div className="mt-4 border-t border-jne-border/60 pt-3">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-zinc-400">Akun supplier &amp; email</p>
+          <div className="flex flex-col gap-1.5">
+            {accounts.map((a, i) => (
+              <div
+                key={`${a.email}-${i}`}
+                className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 ${
+                  a.created || a.notified ? "border-jne-border bg-jne-bg/40" : "border-amber-200 bg-amber-50/60"
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-jne-navy">{a.name}</span>
+                {a.email ? (
+                  <span className="font-mono text-[11px] text-zinc-500">{a.email}</span>
+                ) : (
+                  <span className="text-[11px] italic text-amber-800">tanpa email</span>
+                )}
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    a.created
+                      ? "bg-emerald-100 text-emerald-800"
+                      : a.notified
+                        ? "bg-jne-navy/10 text-jne-navy"
+                        : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {a.created ? "Akun dibuat · password dikirim" : a.notified ? "Sudah punya akun · diberi kabar" : "Tanpa akun"}
+                </span>
+                {a.reason && <span className="w-full text-[11px] text-amber-800">{a.reason}</span>}
+              </div>
+            ))}
+          </div>
+          {tanpaAkun.length > 0 && (
+            <p className="mt-2 text-[11px] leading-relaxed text-amber-800">
+              {tanpaAkun.length} vendor tidak punya akun portal — mereka tidak bisa melihat datanya sendiri sampai
+              kolom Email-nya diisi dan datanya dikoreksi.
+            </p>
+          )}
+        </div>
+      )}
+
+      {gagal.length > 0 && (
+        <div className="mt-4 border-t border-jne-border/60 pt-3">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-red">Baris yang gagal</p>
+          <div className="flex flex-col gap-1.5">
+            {gagal.map((r) => (
+              <div key={r.line} className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <span className="font-mono text-[11px] text-zinc-500">vendor #{r.line}</span>
+                  <span className="text-sm font-semibold text-jne-navy">
+                    {r.name || <em className="text-zinc-400">tanpa nama</em>}
+                  </span>
+                </div>
+                <ul className="mt-1 list-inside list-disc text-xs text-jne-red">
+                  {r.errors.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PreviewPanel({
   preview,
   busy,
+  canDownload,
+  downloading,
+  onDownloadFailed,
   onRun,
 }: {
   preview: PreviewResult;
   busy: boolean;
+  canDownload: boolean;
+  downloading: boolean;
+  onDownloadFailed: () => void;
   onRun: () => void;
 }) {
   const orphans = preview.orphans ?? [];
@@ -222,14 +570,29 @@ function PreviewPanel({
           <Stat label="Siap diimpor" value={preview.valid} tone="ok" />
           <Stat label="Bermasalah" value={preview.invalid} tone={preview.invalid > 0 ? "bad" : undefined} />
         </div>
-        <button
-          type="button"
-          disabled={busy || preview.valid === 0}
-          onClick={onRun}
-          className="rounded-lg bg-jne-red px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
-        >
-          {busy ? "Menjalankan…" : `Jalankan — impor ${preview.valid} vendor`}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canDownload && (
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={onDownloadFailed}
+              className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-xs font-bold text-jne-red transition-all hover:bg-red-50 disabled:opacity-40"
+            >
+              {downloading ? "Menyusun berkas…" : `Unduh ${preview.invalid} baris gagal (.xlsx)`}
+            </button>
+          )}
+          {/* Yang dijalankan hanya baris yang lolos; yang bermasalah dilewati
+              dan bisa diunduh untuk diperbaiki. Tombolnya mati hanya kalau
+              tidak ada satu pun yang bisa masuk. */}
+          <button
+            type="button"
+            disabled={busy || preview.valid === 0}
+            onClick={onRun}
+            className="rounded-lg bg-jne-red px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
+          >
+            {busy ? "Menjalankan…" : `Jalankan — impor ${preview.valid} vendor`}
+          </button>
+        </div>
       </div>
 
       {preview.valid > 0 && preview.sample.length > 0 && (
@@ -241,7 +604,7 @@ function PreviewPanel({
           <div className="flex flex-col gap-1.5">
             {preview.sample.map((s) => (
               <div key={s.line} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-jne-border bg-jne-bg/40 px-3 py-2">
-                <span className="font-mono text-[11px] text-zinc-400">baris {s.line}</span>
+                <span className="font-mono text-[11px] text-zinc-400">vendor #{s.line}</span>
                 <span className="font-mono text-[11px] font-semibold text-jne-red">{s.key}</span>
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-jne-navy">{s.name}</span>
                 <span className="text-[11px] text-zinc-500">
@@ -261,13 +624,13 @@ function PreviewPanel({
       {preview.issues.length > 0 && (
         <div className="mt-4 border-t border-jne-border/60 pt-3">
           <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-red">
-            Baris bermasalah — akan dilewati
+            Baris bermasalah — akan dilewati, dan bisa diunduh untuk diperbaiki
           </p>
           <div className="flex flex-col gap-1.5">
             {preview.issues.map((it) => (
               <div key={it.line} className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3">
-                  <span className="font-mono text-[11px] text-zinc-500">baris {it.line}</span>
+                  <span className="font-mono text-[11px] text-zinc-500">vendor #{it.line}</span>
                   <span className="text-sm font-semibold text-jne-navy">{it.name || <em className="text-zinc-400">tanpa nama</em>}</span>
                 </div>
                 <ul className="mt-1 list-inside list-disc text-xs text-jne-red">
@@ -303,15 +666,29 @@ function PreviewPanel({
 function Warning() {
   return (
     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5">
-      <p className="text-xs font-semibold text-amber-900">Dua hal yang perlu diketahui sebelum menjalankan</p>
+      <p className="text-xs font-semibold text-amber-900">Yang perlu diketahui sebelum menjalankan</p>
       <ul className="mt-1 list-inside list-disc text-xs leading-relaxed text-amber-800">
         <li>
-          <span className="font-semibold">Dokumen tidak ikut.</span> Dokumen adalah berkas, bukan sel — NPWP, akta, dan
-          buku rekening tetap harus diunggah terpisah lewat permintaan ubah data.
+          <span className="font-semibold">Berkas dokumen tidak ikut.</span> Dari sheet{" "}
+          <span className="font-mono text-[11px]">Vendor Documents</span> yang terbawa hanya nomor dan masa
+          berlakunya — berkas tidak muat di dalam sel. Barisnya muncul di panel verifikasi bertanda{" "}
+          <em>berkas belum diunggah</em>, dan berkasnya dilengkapi lewat kartu Dokumen.
         </li>
         <li>
-          <span className="font-semibold">Vendor hasil impor langsung berstatus disetujui</span> tanpa melewati verifikasi
-          tiga tim, dan ditandai sebagai hasil impor supaya bisa dibedakan dari yang benar-benar diperiksa.
+          <span className="font-semibold">Vendor yang sama tidak bisa masuk dua kali.</span> Baris ditolak bila{" "}
+          <span className="font-mono text-[11px]">NPWP 16 / TIN</span> atau{" "}
+          <span className="font-mono text-[11px]">Vendor ID</span>-nya sudah dipakai vendor lain — termasuk saat
+          berkas yang sama diunggah ulang.
+        </li>
+        <li>
+          <span className="font-semibold">Yang lolos tetap masuk.</span> Baris bermasalah dilewati, bukan
+          membatalkan yang lain — unduh yang gagal, perbaiki di Excel, lalu unggah lagi. Mengunggahnya ulang aman:
+          yang sudah masuk tertahan oleh pemeriksaan NPWP &amp; Vendor ID.
+        </li>
+        <li>
+          <span className="font-semibold">Vendor hasil impor tetap melewati verifikasi tiga tim</span>, dan ditandai
+          sebagai hasil impor supaya asal-usulnya terbaca. Akun portal dibuatkan dari kolom Email, dan passwordnya
+          dikirim ke alamat itu.
         </li>
       </ul>
     </div>

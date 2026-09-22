@@ -12,7 +12,7 @@
 // berada serta apa yang masih tersisa.
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope } from "@/lib/types";
+import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
 import { adminFetch, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
@@ -20,7 +20,12 @@ import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import { Decision, ReviewResponse } from "./reviewTypes";
 // Daftar kolom dipakai bersama sisi supplier. Menyalinnya ke sini akan
 // membuat keduanya bisa berbeda diam-diam — persis cara bug lama lahir.
-import { columnsOf } from "@/lib/fieldColumns";
+import { columnsOf, fixKeysOf } from "@/lib/fieldColumns";
+// Koreksi tim internal duduk di baris yang sama dengan Setuju/Tolak, karena di
+// situlah salah ketik ditemukan. Kontrolnya sendiri ada di komponen terpisah
+// supaya panel ini tidak ikut memikul aturan pengisian tiap kolom.
+import StaffFieldFix, { StaffFixButton } from "@/components/StaffFieldFix";
+import { canSetValidity } from "./ValidityCard";
 
 /** Satu bagian pada halaman: sekelompok field dengan judul dan jangkar navigasi. */
 interface Section {
@@ -30,7 +35,15 @@ interface Section {
   fields: FieldRef[];
 }
 
-export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse; onDecided: () => void }) {
+export default function ReviewPanel({
+  data,
+  onDecided,
+  onSessionExpired,
+}: {
+  data: ReviewResponse;
+  onDecided: () => void;
+  onSessionExpired: () => void;
+}) {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -323,6 +336,13 @@ export default function ReviewPanel({ data, onDecided }: { data: ReviewResponse;
                     onToggleColumn={(col) => toggleColumn(f.key, col)}
                     onToggleAllColumns={() => toggleAllColumns(f.key)}
                     pendingEdit={pendingEdit.has(f.key)}
+                    vendor={data.vendor}
+                    canFix={canSetValidity(data.my_role)}
+                    onFixed={(pesan) => {
+                      if (pesan) setInfo(pesan);
+                      onDecided();
+                    }}
+                    onSessionExpired={onSessionExpired}
                   />
                 ))}
               </ul>
@@ -599,9 +619,18 @@ function FieldRow({
   onToggleColumn,
   onToggleAllColumns,
   pendingEdit,
+  vendor,
+  canFix,
+  onFixed,
+  onSessionExpired,
 }: {
   field: FieldRef;
   token: string;
+  vendor: Vendor;
+  /** Procurement & penyelia boleh mengoreksi; server menegakkan batas yang sama. */
+  canFix: boolean;
+  onFixed: (message: string) => void;
+  onSessionExpired: () => void;
   mine: boolean;
   editable: boolean;
   /** true bila data ini sedang diajukan perubahannya dan belum diputuskan. */
@@ -624,6 +653,10 @@ function FieldRow({
   const rejected = shown?.status === "rejected";
   const approved = shown?.status === "approved";
   const canEdit = mine && editable;
+
+  // Kotak koreksi dibuka dari baris ini, bukan dari dalam komponennya: tombolnya
+  // duduk di kolom kanan, kotaknya melebar penuh di bawah baris.
+  const [fixing, setFixing] = useState(false);
 
   return (
     // Baris yang ditolak diberi palang merah di tepi kiri, sekelas dengan
@@ -667,6 +700,11 @@ function FieldRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-3 text-xs">
+          {/* Koreksi berdiri di luar Setuju/Tolak, dan sengaja terlihat oleh
+              Procurement bahkan pada bagian milik tim lain: salah ketik nomor
+              rekening ditemukan oleh siapa pun yang membacanya, dan yang boleh
+              memperbaikinya tetap satu pintu. */}
+          {canFix && !fixing && fixKeysOf(field.key).length > 0 && <StaffFixButton onOpen={() => setFixing(true)} />}
           {canEdit ? (
             <>
               <Choice
@@ -741,6 +779,19 @@ function FieldRow({
           enam kolom, dan menolak salah satunya dulu berarti supplier disuruh
           meninjau ulang kelimanya. Tidak mencentang apa pun tetap sah dan
           artinya seluruh baris, persis seperti sebelum ini ada. */}
+      {canFix && fixing && (
+        <StaffFieldFix
+          vendor={vendor}
+          field={field}
+          onSaved={(pesan) => {
+            setFixing(false);
+            onFixed(pesan);
+          }}
+          onClose={() => setFixing(false)}
+          onSessionExpired={onSessionExpired}
+        />
+      )}
+
       {rejected && canEdit && columnsOf(field.key).length > 0 && (
         <div className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2">
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">

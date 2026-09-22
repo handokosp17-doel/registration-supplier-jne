@@ -31,6 +31,7 @@ export default function StaffDocumentsCard({
   myRole,
   onSaved,
   onSessionExpired,
+  embedded = false,
 }: {
   vendorId: number;
   importedBy: string;
@@ -38,6 +39,15 @@ export default function StaffDocumentsCard({
   myRole: string;
   onSaved: () => void;
   onSessionExpired: () => void;
+  /**
+   * true = dipasang di dalam panel Data Master, yang sudah punya judul dan
+   * penjelasannya sendiri.
+   *
+   * Tanpa ini kartunya membawa kotak ungu, judul, dan paragraf penjelasan
+   * lengkap ke dalam bagian yang sudah menjelaskan hal yang sama — dua kepala
+   * untuk satu daftar.
+   */
+  embedded?: boolean;
 }) {
   const boleh = canSetValidity(myRole);
   const [busy, setBusy] = useState(false);
@@ -88,19 +98,26 @@ export default function StaffDocumentsCard({
   };
 
   return (
-    <section className="mb-5 rounded-2xl border border-violet-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-bold text-jne-navy">Dokumen Vendor</h3>
-          <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-zinc-500">
-            Vendor ini masuk lewat impor master data, jadi dokumennya tidak ikut terbawa — berkas tidak bisa disimpan di
-            dalam sel Excel. Unggah di sini. Setiap unggahan, penggantian, dan penghapusan tercatat di Riwayat Perubahan.
-          </p>
+    <section
+      className={
+        embedded ? "" : "mb-5 rounded-2xl border border-violet-200 bg-white p-4 shadow-sm sm:p-5"
+      }
+    >
+      {!embedded && (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-jne-navy">Dokumen Vendor</h3>
+            <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-zinc-500">
+              Vendor ini masuk lewat impor master data, jadi dokumennya tidak ikut terbawa — berkas tidak bisa disimpan
+              di dalam sel Excel. Unggah di sini. Setiap unggahan, penggantian, dan penghapusan tercatat di Riwayat
+              Perubahan.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
+            Hasil impor
+          </span>
         </div>
-        <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
-          Hasil impor
-        </span>
-      </div>
+      )}
 
       {error && <p className="mt-3 text-xs font-semibold text-jne-red">{error}</p>}
       {note && <p className="mt-3 text-xs font-semibold text-emerald-700">{note}</p>}

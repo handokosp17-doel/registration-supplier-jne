@@ -1108,16 +1108,43 @@ function RelationshipCell({
  * berarti "tiga tim sudah mencentang bagiannya", dan dua hal berbeda yang
  * tampil sama adalah cara paling rapi untuk menyesatkan orang.
  */
+/**
+ * Lencana registrasi yang dinonaktifkan tim internal.
+ *
+ * Barisnya tetap ada di daftar, karena "pernah ada vendor ini" adalah jawaban
+ * yang masih dicari orang. Yang harus terbaca sekilas adalah bahwa ia tidak
+ * boleh dipakai lagi — tanpa ini, satu-satunya cara mengetahuinya adalah
+ * membuka halaman detailnya satu per satu.
+ */
+function DeactivatedTag({ v }: { v: Vendor }) {
+  const { t } = useI18n();
+  if (!v.deactivated_at) return null;
+  return (
+    <span className="mt-1 inline-flex rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-700">
+      {t("Nonaktif")}
+    </span>
+  );
+}
+
 function ImportedTag({ v }: { v: Vendor }) {
   const { t, tf } = useI18n();
   if (!v.imported_by) return null;
   return (
-    <span
-      title={tf("Diimpor oleh {oleh} pada {kapan}", { oleh: v.imported_by, kapan: v.imported_at ?? "" })}
-      className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700"
-    >
-      {t("Impor")}
-    </span>
+    <>
+      <span className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">
+        {t("Impor")}
+      </span>
+      {/* Siapa & kapan ditulis apa adanya, bukan disembunyikan di balik
+          tooltip. Tooltip hanya terbaca kalau ada yang menduga di situ ada
+          sesuatu — dan pertanyaan "ini siapa yang memasukkan?" justru muncul
+          pada orang yang belum tahu jawabannya ada di sana. */}
+      <p className="mt-0.5 text-[10px] leading-tight text-zinc-400">
+        {tf("Diimpor {oleh}{kapan}", {
+          oleh: v.imported_by,
+          kapan: v.imported_at ? " · " + v.imported_at : "",
+        })}
+      </p>
+    </>
   );
 }
 
@@ -1210,6 +1237,7 @@ function VendorRow({
       <td className="px-5 py-3.5">
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
         <RegNo v={v} />
+        <DeactivatedTag v={v} />
         <ImportedTag v={v} />
       </td>
 

@@ -83,6 +83,14 @@ const digitsOnly = (v: string, max: number) => v.replace(/[^0-9]/g, "").slice(0,
 // NPWP 16 digit dan NITKU 22 digit — keduanya murni angka dengan panjang tetap.
 // Batasnya dipasang di penyaringnya sendiri, bukan hanya di maxLength, supaya
 // menempel nomor dari clipboard pun ikut terpotong.
+// Subjek pajak yang berlaku untuk tipe supplier mana pun.
+//
+// Ia bukan kedudukan perpajakan melainkan jenis transaksinya — tarif SMU,
+// pelayaran, charter — jadi badan usaha maupun perorangan sama-sama bisa
+// memilihnya. Dua yang lain (Badan, Orang Pribadi) saling meniadakan dan
+// ditentukan Tipe Supplier.
+const SPECIAL_TAX_CATEGORY = "Supplier Khusus";
+
 const NPWP_LEN = 16;
 const NITKU_LEN = 22;
 const digitsMax = (v: string, max: number) => v.replace(/[^0-9]/g, "").slice(0, max);
@@ -690,18 +698,45 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     setForm((f) => ({ ...f, business_type: val }));
   };
 
-  // Record Type menentukan default tax category untuk baris mapping BARU.
+  // Kedudukan perpajakan yang mengikuti Tipe Supplier. Inilah yang menjadi
+  // bawaan baris objek pajak baru, dan satu dari dua pilihan yang ditawarkan.
   const defaultTaxCategory = form.record_type === "Individual" ? "Orang Pribadi" : "Badan";
   const resetRows = (tc: string) => setRows([emptyRow(tc)]);
   const onRecordType = (rt: string) => {
     setForm((f) => ({ ...f, record_type: rt }));
+    // Supplier Khusus tetap sah untuk kedua tipe, jadi pilihan yang sudah
+    // dibuat tidak dibuang percuma. Yang dibuang hanya Badan/Orang Pribadi,
+    // yang memang berhenti berlaku begitu tipenya berganti.
+    if (rows[0]?.taxCategory === SPECIAL_TAX_CATEGORY) return;
     resetRows(rt === "Individual" ? "Orang Pribadi" : "Badan");
   };
 
-  // Kategori pajak tidak bergantung negara supplier. Vendor luar negeri memakai
-  // daftar objek pajak yang sama — umumnya "Supplier Software License" — karena
-  // yang menentukan objeknya adalah jenis penghasilannya, bukan domisilinya.
-  const taxCategories = useMemo(() => uniq(refs.map((r) => r.tax_category)), [refs]);
+  /**
+   * Subjek Pajak yang boleh dipilih supplier ini.
+   *
+   * Ditentukan Tipe Supplier, bukan ditawarkan semuanya:
+   *
+   *   Corporate  → Badan, Supplier Khusus
+   *   Individual → Orang Pribadi, Supplier Khusus
+   *
+   * Badan dan Orang Pribadi adalah dua kedudukan perpajakan yang saling
+   * meniadakan — sebuah PT tidak bisa dipotong sebagai orang pribadi. Selama
+   * ketiganya ditawarkan, salah pilih di sini menghasilkan seluruh tarif PPh
+   * yang salah, dan tidak ada satu pun kolom di bawahnya yang akan
+   * menunjukkannya.
+   *
+   * Supplier Khusus masuk ke keduanya karena ia bukan kedudukan pajak melainkan
+   * jenis transaksinya — tarif SMU, pelayaran, dan charter berlaku bagi badan
+   * usaha maupun perorangan.
+   *
+   * Tidak bergantung negara supplier: vendor luar negeri memakai daftar objek
+   * pajak yang sama, karena yang menentukan objeknya adalah jenis
+   * penghasilannya, bukan domisilinya.
+   */
+  const taxCategories = useMemo(() => {
+    const ada = uniq(refs.map((r) => r.tax_category));
+    return ada.filter((c) => c === SPECIAL_TAX_CATEGORY || c === defaultTaxCategory);
+  }, [refs, defaultTaxCategory]);
 
   const setRow = (i: number, patch: Partial<MappingRow>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -936,13 +971,38 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 </p>
               </>
             ) : (
-              <input
-                type="text"
-                className={inputCls}
-                placeholder={t(numInfo.placeholder)}
-                value={resolvedDocNumber(docType)}
-                onChange={(e) => setDoc(docType, { documentNumber: e.target.value })}
-              />
+              // Nomor yang punya panjang baku diperlakukan seperti NPWP &
+              // NITKU: hurufnya ditolak saat diketik, panjangnya dipatok, dan
+              // sisa digitnya dihitung. Menunggu sampai tombol Kirim untuk
+              // memberi tahu "harus 16 angka" berarti membiarkan orang
+              // mengetik 20 angka lebih dulu.
+              <>
+                <input
+                  type="text"
+                  className={inputCls}
+                  inputMode={numInfo.digits ? "numeric" : undefined}
+                  maxLength={numInfo.digits}
+                  placeholder={t(numInfo.placeholder)}
+                  value={resolvedDocNumber(docType)}
+                  onChange={(e) =>
+                    setDoc(docType, {
+                      documentNumber: numInfo.digits
+                        ? digitsMax(e.target.value, numInfo.digits)
+                        : e.target.value,
+                    })
+                  }
+                />
+                {numInfo.digits && (
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {resolvedDocNumber(docType)
+                      ? tf("{n} dari {total} digit.", {
+                          n: resolvedDocNumber(docType).length,
+                          total: numInfo.digits,
+                        })
+                      : tf("{total} digit, angka saja.", { total: numInfo.digits })}
+                  </p>
+                )}
+              </>
             )}
           </Field>
 
@@ -1191,7 +1251,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       // NIK dan NIB punya panjang baku. Nomor yang kurang satu angka lolos ke
       // tim internal sebagai data yang terlihat wajar tetapi tidak bisa
       // dicocokkan ke mana pun — dan baru ketahuan jauh belakangan.
-      if (nomor && numInfo.digits && !new RegExp(`^[0-9]{${numInfo.digits}}$`).test(nomor)) {
+      // Kotak isiannya sudah menolak huruf dan memotong kelebihannya, jadi
+      // yang tersisa di sini hanya "kurang panjang" — dan itu memang baru
+      // bisa dinilai setelah orangnya selesai mengetik.
+      if (nomor && numInfo.digits && nomor.length !== numInfo.digits) {
         return tf('{label} harus {n} angka, tanpa spasi atau tanda baca.', {
           label: t(numInfo.label),
           n: numInfo.digits,
@@ -1367,6 +1430,26 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
    * memang menyetir langkah 5.
    */
   const [completedSig, setCompletedSig] = useState<Record<number, string>>({});
+
+  /**
+   * Langkah ini boleh diwarnai hijau?
+   *
+   * Dua syarat, dan keduanya perlu:
+   *
+   *   1. pernah diselesaikan (ada sidik jarinya di completedSig), dan
+   *   2. isinya masih lengkap SEKARANG.
+   *
+   * Dulu hijaunya ditentukan posisi — "n < step" — sehingga berdiri di langkah
+   * 4 membuat langkah 2 dan 3 hijau apa pun isinya, termasuk saat keduanya
+   * kosong. Centang yang berbohong lebih buruk daripada tidak ada centang:
+   * yang membacanya berhenti memeriksa.
+   *
+   * Syarat kedua saja tidak cukup. Langkah yang kebetulan sah tanpa diisi
+   * apa pun akan hijau sebelum supplier menyentuhnya, dan itu mengaku telah
+   * dikerjakan padahal belum.
+   */
+  const stepSelesai = (n: number): boolean =>
+    completedSig[n] !== undefined && validateStep(n) === null;
 
   /** Boleh melompat ke langkah ini? Mundur selalu boleh. */
   const canJumpTo = (target: number): boolean => {
@@ -1684,6 +1767,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     setVillages([]);
     setBtManual(false);
     setVillageManual(false);
+    setCompletedSig({});
     setMessage(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1908,8 +1992,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
           <ol className="flex flex-wrap items-center gap-2 rounded-2xl border border-jne-border bg-white p-3 text-xs shadow-sm">
             {STEPS.map((label, i) => {
               const n = i + 1;
-              const selesai = completedSig[n] !== undefined;
-              const state = n === step ? "current" : n < step || selesai ? "done" : "todo";
+              const state = n === step ? "current" : stepSelesai(n) ? "done" : "todo";
               const bisa = canJumpTo(n);
               return (
                 <li key={label} className="flex items-center gap-2">

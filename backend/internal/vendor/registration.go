@@ -223,6 +223,9 @@ func SubmitMine(c *gin.Context) {
 	if v == nil {
 		return
 	}
+	if deactivated(c, v) {
+		return
+	}
 
 	unlocked, allOpen, err := EditableFields(v)
 	if err != nil {
@@ -454,6 +457,9 @@ func UpdateMine(c *gin.Context) {
 
 	v := loadOwned(c, id)
 	if v == nil {
+		return
+	}
+	if deactivated(c, v) {
 		return
 	}
 

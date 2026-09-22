@@ -252,6 +252,14 @@ func documentField(d model.VendorDocument) model.FieldRef {
 	details.add("Diunggah", d.UploadedAt)
 
 	level, text := documentWarning(d)
+	// Berkas yang belum ada mengalahkan peringatan masa berlaku: yang pertama
+	// harus dijawab lebih dulu, dan dua peringatan pada satu baris hanya
+	// membuat keduanya dibaca setengah.
+	if strings.TrimSpace(d.StoredName) == "" {
+		level = model.WarningSoon
+		text = "Nomor dan masa berlakunya masuk lewat impor, berkasnya belum diunggah — " +
+			"minta tim internal melengkapinya lewat kartu Dokumen."
+	}
 
 	// Buku rekening milik rekening kedua dan seterusnya diberi keterangan
 	// rekeningnya. Tanpa itu, panel Treasury menampilkan beberapa baris
@@ -395,7 +403,14 @@ func documentGroupLabel(scope string) string {
 
 // describeDocument merangkum satu dokumen dalam satu baris.
 func describeDocument(d model.VendorDocument) string {
-	parts := []string{d.FileName}
+	// Dokumen yang datang dari impor membawa nomor dan masa berlakunya, tetapi
+	// belum membawa berkasnya. Tanpa kalimat ini barisnya terbaca seperti
+	// dokumen biasa yang kebetulan tidak bisa dibuka.
+	nama := d.FileName
+	if strings.TrimSpace(d.StoredName) == "" {
+		nama = "Berkas belum diunggah"
+	}
+	parts := []string{nama}
 	if d.DocNumber != "" {
 		parts = append(parts, "No. "+d.DocNumber)
 	}

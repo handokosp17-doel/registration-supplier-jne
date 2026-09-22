@@ -145,6 +145,10 @@ export interface Vendor {
   /** Terisi bila vendor masuk lewat impor massal, bukan pendaftaran supplier. */
   imported_by: string;
   imported_at: string | null;
+  /** Kosong = aktif. Terisi = sudah melewati tahap satu penghapusan. */
+  deactivated_at: string;
+  deactivated_by: string;
+  deactivation_reason: string;
   business_unit: string;
   sales_tax_group: string;
   payment_terms: string;

@@ -334,7 +334,8 @@ func FieldLabel(v *model.Vendor, key string) string {
 	return key
 }
 
-// ValidateFieldValue memeriksa satu nilai terhadap aturannya.
+// ValidateFieldValue memeriksa satu nilai terhadap aturannya, dengan key
+// PERBAIKAN — yang memuat id barisnya, mis. contact.7.phone.
 //
 // Field tanpa aturan dianggap tidak boleh diubah: lebih baik menolak daripada
 // membiarkan kolom yang belum dipikirkan lolos begitu saja.
@@ -343,7 +344,43 @@ func ValidateFieldValue(fixKey, value string) error {
 	if !ok {
 		return fmt.Errorf("Field tidak dikenal: %s", fixKey)
 	}
+	return validateAgainst(r, value)
+}
 
+// RuleByKey membaca satu aturan menurut key kanoniknya.
+//
+// Ada supaya penyusun templat impor bisa menuliskan "wajib atau tidak",
+// panjangnya, dan pilihannya dari tabel yang sama dengan yang menolak isian.
+// Templat yang keterangannya diketik tangan akan menyesatkan pada hari pertama
+// salah satu aturannya berubah.
+func RuleByKey(ruleKey string) (*FieldRule, bool) {
+	r, ok := rules[ruleKey]
+	return r, ok
+}
+
+// ValidateRuleValue memeriksa satu nilai terhadap aturan berkunci KANONIK —
+// tanpa id baris, mis. contact.phone.
+//
+// Dipakai jalur yang menilai kolom, bukan baris tertentu: impor massal membaca
+// sebuah kolom Excel dan bertanya "isi kolom ini sah atau tidak", sedangkan id
+// barisnya belum ada — barisnya memang belum lahir.
+//
+// Dipisahkan karena ValidateFieldValue menerjemahkan key lebih dulu
+// (contact.7.phone → contact.phone), dan key kanonik yang dikirim ke sana
+// tidak lolos penerjemahan itu: ia dijawab "Field tidak dikenal" padahal
+// aturannya ada persis di tabel yang sama.
+func ValidateRuleValue(ruleKey, value string) error {
+	r, ok := rules[ruleKey]
+	if !ok {
+		return fmt.Errorf("Aturan tidak dikenal: %s", ruleKey)
+	}
+	return validateAgainst(r, value)
+}
+
+// validateAgainst adalah pemeriksa sesungguhnya. Keduanya di atas hanya berbeda
+// cara menemukan aturannya; yang MENILAI harus satu, kalau tidak dua jalur
+// masuk akan punya arti "sah" yang berbeda.
+func validateAgainst(r *FieldRule, value string) error {
 	v := strings.TrimSpace(value)
 
 	if v == "" {
@@ -443,6 +480,38 @@ func ValidateDocNumber(docType, number string) error {
 		return fmt.Errorf("Nomor %s harus %d angka, tanpa spasi atau tanda baca", docType, n)
 	}
 	return nil
+}
+
+// SpecialTaxCategory berlaku untuk tipe supplier mana pun.
+//
+// Ia bukan kedudukan perpajakan melainkan jenis transaksinya — tarif SMU,
+// pelayaran, charter — jadi badan usaha maupun perorangan sama-sama bisa
+// memilihnya.
+const SpecialTaxCategory = "Supplier Khusus"
+
+// AllowedTaxCategory menjawab apakah sebuah Subjek Pajak boleh dipakai oleh
+// tipe supplier tertentu.
+//
+//	Corporate  → Badan, Supplier Khusus
+//	Individual → Orang Pribadi, Supplier Khusus
+//
+// Badan dan Orang Pribadi saling meniadakan: sebuah PT tidak bisa dipotong
+// sebagai orang pribadi. Salah pilih di sini menghasilkan SELURUH tarif PPh
+// yang salah, dan tidak ada satu pun kolom lain yang akan menunjukkannya —
+// angkanya tetap terlihat wajar, hanya saja diambil dari baris yang keliru.
+//
+// Ditegakkan di server, bukan hanya disaring di layar: registrasi juga masuk
+// lewat input tim internal dan impor massal, dan keduanya tidak melewati
+// penyaring itu.
+func AllowedTaxCategory(recordType, taxCategory string) bool {
+	taxCategory = strings.TrimSpace(taxCategory)
+	if taxCategory == SpecialTaxCategory {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(recordType), "Individual") {
+		return taxCategory == "Orang Pribadi"
+	}
+	return taxCategory == "Badan"
 }
 
 // Objek pajak yang namanya sendiri tidak menjelaskan apa pun.

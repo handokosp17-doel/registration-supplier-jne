@@ -14,7 +14,10 @@ type VendorUser struct {
 	EmailVerified bool   `json:"email_verified"`
 	HasPassword   bool   `json:"has_password"`
 	HasGoogle     bool   `json:"has_google"`
-	CreatedAt     string `json:"created_at"`
+	// MustChangePassword: akun yang passwordnya dibuatkan tim internal. Portal
+	// menahannya di layar ganti password sampai pemiliknya memilih sendiri.
+	MustChangePassword bool   `json:"must_change_password"`
+	CreatedAt          string `json:"created_at"`
 }
 
 // StaffUser = akun internal JNE (admin / reviewer).

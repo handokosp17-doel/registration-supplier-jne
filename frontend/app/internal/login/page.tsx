@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
+import PasswordField from "@/components/PasswordField";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getAdminToken, saveAdminToken } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
@@ -95,11 +96,10 @@ function LoginForm() {
 
             <label className="block">
               <span className="mb-1 block text-xs font-semibold text-zinc-500">{t("Password")}</span>
-              <input
-                type="password"
-                className={inputCls}
+              <PasswordField
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={setPassword}
+                className={inputCls}
                 autoComplete="current-password"
               />
             </label>

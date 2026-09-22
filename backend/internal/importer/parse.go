@@ -22,32 +22,77 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// Nama sheet yang dibaca. Sheet lain di berkas yang sama diabaikan — hasil
-// Export memuat lima sheet, dan tiga di antaranya (Contact Person, Vendor
-// Documents) memuat hal yang tidak bisa diimpor: dokumen adalah berkas.
+// Kelima sheet hasil Export, semuanya dibaca.
+//
+// Sheet Vendor Documents adalah satu-satunya yang tidak bisa dibawa utuh:
+// dokumen pada akhirnya adalah BERKAS, dan berkas tidak muat di dalam sel. Yang
+// diambil darinya nomor dan masa berlakunya — itu saja sudah membuat
+// verifikator bisa mencocokkan NPWP dan NIB dengan yang tertulis di kolom
+// lain — sedangkan berkasnya diunggah belakangan lewat kartu Dokumen.
 const (
-	SheetVendor = "Vendor Master"
-	SheetBank   = "Bank Account"
-	SheetTax    = "Vendor Tax"
+	SheetVendor   = "Vendor Master"
+	SheetBank     = "Bank Account"
+	SheetTax      = "Vendor Tax"
+	SheetContact  = "Contact Person"
+	SheetDocument = "Vendor Documents"
 )
 
-// Judul kolom yang harus ada di sheet Vendor Master. Sisanya opsional.
-var requiredVendorColumns = []string{"Registration No", "Vendor Name"}
+// KolomKunci menghubungkan satu vendor dengan baris-barisnya di sheet lain.
+//
+// Isinya kunci milik berkas itu sendiri — 1, 2, 3, atau apa pun asal konsisten
+// antar sheet. Ia BUKAN nomor registrasi: nomor registrasi dibuat sistem
+// setelah barisnya tersimpan (lihat vendor.RegistrationNo), sama seperti
+// pendaftaran yang datang dari supplier.
+//
+// KolomKunciLama adalah judul yang dipakai berkas hasil Export, yang memang
+// memuat nomor registrasi sungguhan di kolom itu. Berkas seperti itu tetap
+// terbaca — nomornya diperlakukan sebagai kunci baris, dan vendor yang
+// benar-benar sama akan tertangkap oleh pemeriksaan NPWP & Vendor ID.
+const (
+	KolomKunci     = "Row Key"
+	KolomKunciLama = "Registration No"
+)
+
+// kunci membaca kolom penghubung sebuah baris, judul mana pun yang dipakai.
+func kunci(m map[string]string) string {
+	if v := strings.TrimSpace(m[KolomKunci]); v != "" {
+		return v
+	}
+	return strings.TrimSpace(m[KolomKunciLama])
+}
+
+// Judul kolom yang harus ada di sheet Vendor Master. Kolom kunci boleh memakai
+// judul mana pun dari kedua yang dikenal, jadi ia diperiksa tersendiri.
+var requiredVendorColumns = []string{"Vendor Name"}
 
 // sheetRows = satu sheet yang sudah dipetakan: judul kolom → nilai.
 type sheetRows struct {
-	// Nomor baris asli di Excel (mulai 2), supaya laporan kesalahan menyebut
-	// baris yang benar-benar dilihat orang saat membuka berkasnya.
+	// Nomor baris DATA (mulai 1), bukan nomor baris Excel.
+	//
+	// Baris judul tidak ikut dihitung, dan baris kosong dilewati. Yang membaca
+	// laporan berpikir "vendor keberapa yang bermasalah", bukan "sel di baris
+	// keberapa" — dan menyebut vendor pertama sebagai "baris 2" membuat setiap
+	// orang berhenti sejenak untuk mengurangi satu.
 	lineNo []int
 	rows   []map[string]string
+
+	// header menyimpan judul kolom MENURUT URUTAN ASLINYA di berkas.
+	//
+	// rows sendiri berupa map, dan map tidak punya urutan. Urutan itu baru
+	// dibutuhkan saat berkas baris-gagal disusun: susunan kolomnya harus sama
+	// persis dengan berkas yang diunggah, supaya yang memperbaikinya di Excel
+	// menemukan kolom di tempat yang ia ingat.
+	header []string
 }
 
 // File = seluruh isi berkas yang sudah dibaca, siap diperiksa.
 type File struct {
-	Digest string // sha256 isi berkas; lihat handler.go
-	Vendor sheetRows
-	Bank   sheetRows
-	Tax    sheetRows
+	Digest   string // sha256 isi berkas; lihat handler.go
+	Vendor   sheetRows
+	Bank     sheetRows
+	Tax      sheetRows
+	Contact  sheetRows
+	Document sheetRows
 }
 
 // Read membaca berkas Excel dari r.
@@ -78,15 +123,22 @@ func Read(r io.Reader) (*File, error) {
 			SheetVendor, strings.Join(missing, ", "))
 	}
 
-	// Dua sheet ini boleh tidak ada — vendor tanpa rekening dan tanpa objek
-	// pajak tetap bisa diimpor, dan pemeriksanya yang akan menyebutkannya.
-	if hasSheet(f, SheetBank) {
-		if out.Bank, err = readSheet(f, SheetBank); err != nil {
-			return nil, err
+	// Keempat sheet sisanya boleh tidak ada. Yang mana yang benar-benar wajib
+	// diputuskan pemeriksanya, bukan pembacanya: berkas satu-sheet pun masih
+	// membawa kontak dan rekening di kolom Vendor Master.
+	for _, s := range []struct {
+		nama string
+		ke   *sheetRows
+	}{
+		{SheetBank, &out.Bank},
+		{SheetTax, &out.Tax},
+		{SheetContact, &out.Contact},
+		{SheetDocument, &out.Document},
+	} {
+		if !hasSheet(f, s.nama) {
+			continue
 		}
-	}
-	if hasSheet(f, SheetTax) {
-		if out.Tax, err = readSheet(f, SheetTax); err != nil {
+		if *s.ke, err = readSheet(f, s.nama); err != nil {
 			return nil, err
 		}
 	}
@@ -123,6 +175,11 @@ func readSheet(f *excelize.File, name string) (sheetRows, error) {
 	for i, h := range raw[0] {
 		header[i] = strings.TrimSpace(h)
 	}
+	for _, h := range header {
+		if h != "" {
+			out.header = append(out.header, h)
+		}
+	}
 
 	for i := 1; i < len(raw); i++ {
 		cells := raw[i]
@@ -141,7 +198,7 @@ func readSheet(f *excelize.File, name string) (sheetRows, error) {
 		if !isi {
 			continue
 		}
-		out.lineNo = append(out.lineNo, i+1)
+		out.lineNo = append(out.lineNo, len(out.rows)+1)
 		out.rows = append(out.rows, row)
 	}
 	return out, nil
@@ -151,13 +208,13 @@ func missingColumns(s sheetRows) []string {
 	// Judul dibaca dari baris pertama; bila sheetnya kosong sama sekali, tidak
 	// ada satu pun kolom — itu juga "kehilangan kolom wajib".
 	ada := map[string]bool{}
-	for _, r := range s.rows {
-		for k := range r {
-			ada[k] = true
-		}
-		break
+	for _, k := range s.header {
+		ada[k] = true
 	}
 	var missing []string
+	if !ada[KolomKunci] && !ada[KolomKunciLama] {
+		missing = append(missing, KolomKunci)
+	}
 	for _, c := range requiredVendorColumns {
 		if !ada[c] {
 			missing = append(missing, c)

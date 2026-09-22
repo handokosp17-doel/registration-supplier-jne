@@ -209,6 +209,18 @@ type Vendor struct {
 	ImportedBy string  `json:"imported_by"`
 	ImportedAt *string `json:"imported_at"`
 
+	// Registrasi yang dinonaktifkan tim internal: barisnya tetap ada dan tetap
+	// bisa dibaca, tetapi tidak lagi dipakai pengadaan. Ini tahap satu dari dua
+	// tahap penghapusan (lihat vendor/removal.go).
+	//
+	// String kosong berarti aktif. Dipakai apa adanya sebagai penanda, bukan
+	// pointer, karena satu-satunya pertanyaan yang ditanyakan kepadanya adalah
+	// "sudah dinonaktifkan atau belum" — dan dua cara menulis "belum" (nil dan
+	// "") hanya menghasilkan dua cara memeriksanya.
+	DeactivatedAt      string `json:"deactivated_at"`
+	DeactivatedBy      string `json:"deactivated_by"`
+	DeactivationReason string `json:"deactivation_reason"`
+
 	ValidUntil    *string `json:"valid_until"`
 	ValiditySetBy string  `json:"validity_set_by"`
 	ValiditySetAt *string `json:"validity_set_at"`

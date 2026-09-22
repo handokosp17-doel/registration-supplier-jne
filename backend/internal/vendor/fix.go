@@ -63,6 +63,42 @@ var contactEditableColumns = map[string]bool{
 // tetap memegang persetujuannya, sehingga reviewer hanya perlu memeriksa yang
 // benar-benar berubah.
 func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string) error {
+	if err := writeField(tx, vendorID, revision, key, value, label, ActorSupplier); err != nil {
+		return err
+	}
+
+	reviewKey := reviewKeyOf(key)
+	if err := invalidateFieldReview(tx, vendorID, reviewKey); err != nil {
+		return errors.New("Gagal memperbarui status verifikasi data ini")
+	}
+	// Field ini dihitung sudah ditinjau supplier. Penandanya bertahan sampai
+	// registrasi dikirim, jadi menyimpan berkali-kali tidak mengunci apa pun.
+	//
+	// Yang dikirim key PERBAIKAN (bank.4.bank_account_number), bukan key
+	// review-nya. Baris terbuka bisa tercatat dalam bentuk kolom maupun baris,
+	// dan MarkTouched menandai keduanya — mengirim key review saja akan meleset
+	// setiap kali yang terbuka hanya satu kolom.
+	if err := MarkTouched(tx, vendorID, key); err != nil {
+		return errors.New("Gagal mencatat peninjauan data ini")
+	}
+	return nil
+}
+
+// writeField menulis satu kolom dan mencatatnya di riwayat — tanpa menyentuh
+// pembukuan verifikasi sama sekali.
+//
+// Dipisahkan dari applyFieldFix karena pemakai keduanya — koreksi tim internal
+// (lihat correction.go) — membukukan hal yang BERBEDA. Keduanya sama-sama
+// membatalkan keputusan tim atas field yang disentuh, tetapi hanya supplier
+// yang punya daftar field terbuka untuk ditandai sudah ditinjau. Memanggil
+// MarkTouched untuk koreksi tim internal akan menaburkan baris yang tidak
+// pernah dibaca siapa pun, dan membuat EditableFields mengira ada yang sedang
+// terbuka untuk supplier.
+//
+// Yang TETAP sama untuk keduanya: aturan pengisian, penulis kolomnya, dan
+// pencatatan riwayat. Itu yang membuat satu nilai tidak bisa sah lewat satu
+// pintu dan ditolak lewat pintu lainnya.
+func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor string) error {
 	// Aturan pengisian dipakai bersama form registrasi, jadi nilai yang lolos di
 	// sini pasti juga lolos kalau diketik saat mendaftar (lihat rules.go).
 	if err := ValidateFieldValue(key, value); err != nil {
@@ -115,22 +151,7 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 	// Supplier: 41 → 58" tidak bisa dibaca siapa pun setahun dari sekarang,
 	// dan riwayat memang dibuat untuk dibaca belakangan.
 	LogFieldChange(tx, vendorID, revision, key, label, before,
-		describeProposedValue(key, value), ActorSupplier)
-
-	reviewKey := reviewKeyOf(key)
-	if err := invalidateFieldReview(tx, vendorID, reviewKey); err != nil {
-		return errors.New("Gagal memperbarui status verifikasi data ini")
-	}
-	// Field ini dihitung sudah ditinjau supplier. Penandanya bertahan sampai
-	// registrasi dikirim, jadi menyimpan berkali-kali tidak mengunci apa pun.
-	//
-	// Yang dikirim key PERBAIKAN (bank.4.bank_account_number), bukan key
-	// review-nya. Baris terbuka bisa tercatat dalam bentuk kolom maupun baris,
-	// dan MarkTouched menandai keduanya — mengirim key review saja akan meleset
-	// setiap kali yang terbuka hanya satu kolom.
-	if err := MarkTouched(tx, vendorID, key); err != nil {
-		return errors.New("Gagal mencatat peninjauan data ini")
-	}
+		describeProposedValue(key, value), actor)
 	return nil
 }
 

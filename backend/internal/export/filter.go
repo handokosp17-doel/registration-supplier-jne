@@ -75,6 +75,13 @@ func (f Filter) matches(v model.Vendor) bool {
 	if v.Status != workflow.StatusApproved {
 		return false
 	}
+	// Vendor yang dinonaktifkan tidak ikut, apa pun rentang tanggalnya.
+	// Berkas export ini menjadi daftar vendor yang boleh dipakai bertransaksi;
+	// yang sudah dinyatakan tidak dipakai lagi tidak boleh muncul di sana hanya
+	// karena persetujuannya jatuh di dalam rentang yang diminta.
+	if v.DeactivatedAt != "" {
+		return false
+	}
 	if f.From == nil && f.To == nil {
 		return true
 	}

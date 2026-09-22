@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"backend/internal/auth"
 	"backend/internal/database"
 	"backend/internal/httpx"
+	"backend/internal/mailer"
 	"backend/internal/model"
 	"backend/internal/workflow"
 )
@@ -98,10 +100,18 @@ func Create(c *gin.Context) {
 	// sendiri. Penandanya diisi supaya barisnya tetap bisa dibedakan dari
 	// "approved" yang berarti tiga tim sudah mencentang; lihat catatan panjang
 	// di staffdoc.go.
+	// Registrasi yang diketik tim internal LANGSUNG MASUK ANTREAN VERIFIKASI,
+	// bukan langsung disetujui.
+	//
+	// Sempat disetujui begitu saja, dengan alasan datanya memang sudah berjalan
+	// di ERP. Itu keliru dua kali: tidak ada seorang pun yang pernah memeriksa
+	// isinya, dan "disetujui" di sistem ini berarti tiga tim sudah mencentang
+	// bagiannya — dua keadaan berbeda yang tampil sama. Yang mengetik bukan
+	// yang memeriksa, apa pun jalur masuknya.
 	internalBy := c.GetString(InternalOriginKey)
 	statusAwal := workflow.StatusDraft
 	if internalBy != "" {
-		statusAwal = workflow.StatusApproved
+		statusAwal = workflow.StatusSubmitted
 	}
 
 	var vendorID int
@@ -117,7 +127,7 @@ func Create(c *gin.Context) {
 		        $33,
 		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
 		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
-		        CASE WHEN $33 = '' THEN NULL ELSE now() END)
+		        NULL)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
 		countryOr(in.Country), in.Province, in.City, in.District, in.Village, in.PostalCode,
@@ -136,7 +146,7 @@ func Create(c *gin.Context) {
 	}
 
 	// Nomor registrasi internal — Vendor ID final tetap di-generate ERP nanti.
-	registrationNo := fmt.Sprintf("REG-%s-%05d", time.Now().Format("2006"), vendorID)
+	registrationNo := RegistrationNo(vendorID)
 	if _, err := tx.Exec(`UPDATE vendors SET registration_no = $1 WHERE id = $2`,
 		registrationNo, vendorID); err != nil {
 		httpx.Internal(c, "vendor.Create/regno", err)
@@ -152,6 +162,13 @@ func Create(c *gin.Context) {
 		// bukan hanya di formulir: registrasi juga masuk lewat input tim
 		// internal, yang memakai formulir yang sama tetapi bukan validasinya.
 		if err := requireNoteForOther(tx, m.PphReferenceID, m.Note); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
+		// Subjek Pajak harus cocok dengan Tipe Supplier. Diperiksa di sini,
+		// bukan hanya disaring di layar: registrasi juga masuk lewat input tim
+		// internal dan impor massal, dan keduanya tidak melewati penyaring itu.
+		if err := requireAllowedTaxCategory(tx, m.PphReferenceID, in.RecordType); err != nil {
 			httpx.BadRequest(c, err.Error())
 			return
 		}
@@ -228,6 +245,21 @@ func Create(c *gin.Context) {
 		httpx.Internal(c, "vendor.Create/commit", err)
 		return
 	}
+
+	// Akun supplier dibuatkan SETELAH registrasinya benar-benar tersimpan.
+	//
+	// Datanya tetap milik suppliernya sekalipun tim internal yang mengetik: ia
+	// berhak melihatnya, mengajukan perubahan, dan menerima hasil
+	// verifikasinya. Tanpa akun, tidak satu pun dari itu bisa terjadi.
+	//
+	// Di luar transaksi dan sesudahnya, dengan sengaja. Membuat akun di dalam
+	// transaksi yang kemudian gagal akan meninggalkan akun yatim; mengirim
+	// passwordnya sebelum commit akan memberi supplier kunci untuk registrasi
+	// yang tidak pernah ada. Email tidak bisa ditarik kembali.
+	if internalBy != "" {
+		LinkAccount(vendorID, in.Email, in.VendorName)
+	}
+
 
 	httpx.Created(c, gin.H{
 		"id":              vendorID,
@@ -384,6 +416,34 @@ func pathID(c *gin.Context) (int, bool) {
 // Jenis objeknya dibaca dari tabel referensi, bukan dipercayakan ke kiriman:
 // yang dikirim klien hanyalah id barisnya, dan id itu memang satu-satunya yang
 // menentukan objek pajaknya.
+// requireAllowedTaxCategory menolak objek pajak yang subjeknya tidak cocok
+// dengan tipe suppliernya — Badan untuk perorangan, atau sebaliknya.
+func requireAllowedTaxCategory(tx *sql.Tx, referenceID int, recordType string) error {
+	var taxCategory string
+	err := tx.QueryRow(`SELECT tax_category FROM pph_reference WHERE id = $1`, referenceID).Scan(&taxCategory)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("Objek pajak yang dipilih tidak ada di daftar")
+	}
+	if err != nil {
+		return errors.New("Gagal membaca daftar objek pajak")
+	}
+	if !AllowedTaxCategory(recordType, taxCategory) {
+		return fmt.Errorf(
+			"Subjek Pajak %q tidak berlaku untuk Tipe Supplier %q. "+
+				"Pilih %s atau %s.",
+			taxCategory, recordType, expectedTaxCategory(recordType), SpecialTaxCategory)
+	}
+	return nil
+}
+
+// expectedTaxCategory menamai kedudukan perpajakan yang mengikuti tipe supplier.
+func expectedTaxCategory(recordType string) string {
+	if strings.EqualFold(strings.TrimSpace(recordType), "Individual") {
+		return "Orang Pribadi"
+	}
+	return "Badan"
+}
+
 func requireNoteForOther(tx *sql.Tx, referenceID int, note string) error {
 	var objectCategory, objectType, qualification string
 	err := tx.QueryRow(
@@ -400,4 +460,75 @@ func requireNoteForOther(tx *sql.Tx, referenceID int, note string) error {
 			"tuliskan biaya apa yang sebenarnya dimaksud")
 	}
 	return nil
+}
+
+// AccountLink menceritakan apa yang terjadi pada akun supplier sebuah
+// registrasi. Dikembalikan, bukan sekadar dicatat di log, karena yang
+// menjalankan impor berhak tahu berapa akun yang benar-benar terbentuk — dan
+// "sudah saya buatkan" yang hanya ada di log server tidak menjawab itu.
+type AccountLink struct {
+	UserID int    `json:"user_id"`
+	Email  string `json:"email"`
+	// Created: akun baru dibuat dan passwordnya dikirim ke emailnya.
+	Created bool `json:"created"`
+	// Notified: akunnya sudah ada sebelumnya, jadi yang dikirim pemberitahuan
+	// bahwa ada registrasi baru atas namanya — bukan password.
+	Notified bool `json:"notified"`
+	// Reason terisi hanya bila tidak ada akun yang terbentuk, dan menyebutkan
+	// sebabnya dengan kalimat yang layak dibaca orang.
+	Reason string `json:"reason,omitempty"`
+}
+
+// LinkAccount membuatkan (atau menautkan) akun supplier untuk sebuah
+// registrasi yang diketik tim internal, lalu mengirim emailnya.
+//
+// Kegagalannya dilaporkan, bukan digagalkan: registrasinya sudah tersimpan dan
+// sah, dan menolak seluruh permintaan karena emailnya bermasalah hanya membuat
+// tim internal mengetik ulang seluruh formulir. Akun yang belum terbentuk bisa
+// dibuatkan belakangan; data yang hilang tidak bisa dikembalikan.
+func LinkAccount(vendorID int, email, name string) AccountLink {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		// Barisnya memang tidak membawa alamat email. Bukan kegagalan, tetapi
+		// tetap disebut: supplier tanpa akun tidak bisa melihat datanya sendiri,
+		// dan itu keadaan yang harus terlihat oleh yang mengimpor.
+		return AccountLink{Reason: "baris ini tidak punya alamat email"}
+	}
+
+	uid, password, err := auth.EnsureVendorAccount(email, name)
+	if err != nil {
+		log.Printf("vendor %d: gagal membuatkan akun supplier untuk %q: %v", vendorID, email, err)
+		return AccountLink{Email: email, Reason: "gagal membuat akun: " + err.Error()}
+	}
+
+	if _, err := database.DB.Exec(
+		`UPDATE vendors SET owner_user_id = $1 WHERE id = $2 AND owner_user_id IS NULL`,
+		uid, vendorID); err != nil {
+		log.Printf("vendor %d: gagal menautkan akun supplier: %v", vendorID, err)
+	}
+
+	// Password kosong berarti akunnya memang sudah ada — pemiliknya sudah punya
+	// cara masuk, dan mengiriminya password baru justru membingungkan. Ia tetap
+	// dikirimi kabar: ada registrasi baru atas namanya, dan ia tidak akan pernah
+	// tahu kalau tidak diberi tahu.
+	if password != "" {
+		mailer.AccountCreatedEmail(email, name, password)
+		return AccountLink{UserID: uid, Email: email, Created: true}
+	}
+	mailer.RegistrationLinkedEmail(email, name)
+	return AccountLink{UserID: uid, Email: email, Notified: true}
+}
+
+// RegistrationNo menyusun nomor registrasi dari id barisnya.
+//
+// Satu-satunya tempat bentuk nomor ini ditulis. Dipakai pendaftaran supplier,
+// input tim internal, dan impor massal — ketiganya menghasilkan nomor dengan
+// bentuk yang sama karena ketiganya melahirkan registrasi yang sama sifatnya.
+//
+// Nomornya TIDAK pernah datang dari luar. Berkas impor memang punya kolom
+// penghubung antar sheet, tetapi isinya kunci baris milik berkas itu sendiri —
+// bukan nomor registrasi. Menerima nomor dari berkas berarti dua vendor bisa
+// lahir dengan nomor yang sama karena dua orang menyunting dua berkas.
+func RegistrationNo(vendorID int) string {
+	return fmt.Sprintf("REG-%s-%05d", time.Now().Format("2006"), vendorID)
 }

@@ -15,9 +15,10 @@ import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth"
 import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
+import StaffDocumentsCard from "./StaffDocumentsCard";
+import RemovalCard from "./RemovalCard";
 import ValidityCard from "./ValidityCard";
 import RelationshipCard from "./RelationshipCard";
-import StaffDocumentsCard from "./StaffDocumentsCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
 import { taxObjectGroup } from "@/lib/taxObjects";
@@ -109,6 +110,12 @@ export default function VendorDetailPage() {
           </div>
         )}
 
+        {/* Vendor hasil impor / input tim internal tidak punya alur
+            verifikasi: ia lahir berstatus disetujui, dan tidak ada supplier
+            yang bisa diminta memperbaiki apa pun. Seluruh perangkat verifikasi
+            di bawah — lencana bagian terkunci, panel Setuju/Tolak, permintaan
+            ubah data — diganti satu panel data master yang bisa dikoreksi
+            langsung. */}
         {/* Kepala: identitas registrasi + jejak waktunya */}
         <div className="mb-5 rounded-2xl border border-jne-border bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -118,6 +125,20 @@ export default function VendorDetailPage() {
                 <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${DISPLAY_STATUS_CLASS[shownStatus]}`}>
                   {DISPLAY_STATUS_LABEL[shownStatus]}
                 </span>
+                {v.deactivated_at && (
+                  <span className="rounded-full bg-zinc-200 px-2.5 py-1 text-[11px] font-bold text-zinc-700">
+                    Nonaktif
+                  </span>
+                )}
+                {v.imported_by && (
+                  <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
+                    Input tim internal
+                  </span>
+                )}
+                {/* Jumlah bagian yang sudah dikunci berlaku untuk registrasi
+                    mana pun, termasuk yang diketik tim internal: sejak
+                    keduanya melewati antrean verifikasi yang sama, angkanya
+                    menjawab pertanyaan yang sama. */}
                 {data.role_count > 1 && status === "submitted" && (
                   <span className="rounded-full bg-jne-bg px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
                     {data.completed}/{data.role_count} bagian dikunci
@@ -133,6 +154,17 @@ export default function VendorDetailPage() {
                 )}
               </div>
               <h2 className="mt-1.5 text-lg font-bold text-jne-navy">{v.vendor_name}</h2>
+              {/* Siapa yang memasukkan data ini, dan kapan.
+                  Untuk vendor impor inilah satu-satunya jejak asal-usul yang
+                  ada — tidak ada akun supplier, tidak ada tanggal kirim, tidak
+                  ada tanda tangan tim. Tanpa baris ini, pertanyaan "ini dari
+                  mana?" tidak punya jawaban di halaman mana pun. */}
+              {v.imported_by && (
+                <p className="mt-0.5 text-xs font-medium text-violet-700">
+                  Diimpor oleh {v.imported_by}
+                  {v.imported_at ? " · " + v.imported_at : ""}
+                </p>
+              )}
               <p className="text-xs text-zinc-400">
                 {/* Ringkasan eksekutif: Corporate · Badan · Jasa.
                     Tiga hal yang menentukan perlakuan pajaknya — bentuk
@@ -159,17 +191,6 @@ export default function VendorDetailPage() {
             jadi kartunya baru muncul setelah registrasi disetujui. Sebelum itu
             pertanyaannya masih "datanya benar atau tidak", bukan "dipakai
             sampai kapan". */}
-        {/* Hanya untuk vendor hasil impor; komponennya sendiri yang menutup
-            diri untuk yang lain, dan backend menjaga batas yang sama. */}
-        <StaffDocumentsCard
-          vendorId={v.id}
-          importedBy={v.imported_by}
-          documents={v.documents ?? []}
-          myRole={data.my_role}
-          onSaved={load}
-          onSessionExpired={onSessionExpired}
-        />
-
         {status === "approved" && (
           <RelationshipCard
             vendorId={v.id}
@@ -199,12 +220,41 @@ export default function VendorDetailPage() {
             dulu lalu menyetujui perubahan berarti memeriksa data yang sudah
             kedaluwarsa. */}
         <EditRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
+        <ReviewPanel data={data} onDecided={load} onSessionExpired={onSessionExpired} />
 
-        <ReviewPanel data={data} onDecided={load} />
+        {/* Unggah dokumen oleh tim internal — kartunya menyembunyikan dirinya
+            sendiri untuk registrasi yang punya supplier, karena di situ
+            dokumennya diunggah suppliernya sendiri. */}
+        <StaffDocumentsCard
+          vendorId={v.id}
+          importedBy={v.imported_by}
+          documents={v.documents ?? []}
+          myRole={data.my_role}
+          onSaved={load}
+          onSessionExpired={onSessionExpired}
+        />
 
         {/* Riwayat perubahan diletakkan setelah panel verifikasi, dan dituju
             lewat entri terakhir pada navigasi bagian. Isinya konteks, bukan
             pekerjaan — jadi tidak boleh mendahului data yang harus dicentang. */}
+        {/* Paling bawah, di luar panel verifikasi: tindakan yang tidak bisa
+            dibatalkan tidak boleh duduk di antara tombol yang dipakai setiap
+            hari. */}
+        <div className="mt-5">
+          <RemovalCard
+            vendorId={v.id}
+            vendorName={v.vendor_name}
+            registrationNo={v.registration_no}
+            deactivatedAt={v.deactivated_at}
+            deactivatedBy={v.deactivated_by}
+            deactivationReason={v.deactivation_reason}
+            myRole={data.my_role}
+            onChanged={load}
+            onDeleted={() => router.replace(staffUrl())}
+            onSessionExpired={onSessionExpired}
+          />
+        </div>
+
         <div className="mt-5">
           <ChangeHistory
             id="riwayat-perubahan"

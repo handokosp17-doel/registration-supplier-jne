@@ -6,10 +6,10 @@
 // Tiap langkah punya halaman sendiri (URL-nya jelas dan tombol back berfungsi),
 // tetapi tampilannya sama — jadi bagian yang berulang dikumpulkan di sini.
 
-import { useState } from "react";
 import Image from "next/image";
 import PublicNavbar from "@/components/PublicNavbar";
 import { useI18n } from "@/lib/i18n";
+import PasswordField from "@/components/PasswordField";
 import { apiUrl } from "@/lib/apiBase";
 
 export default function AuthShell({
@@ -117,6 +117,15 @@ export function Labeled({
  * Bawaannya tersembunyi, dan tidak ada yang mengingat pilihan ini antar kolom
  * maupun antar halaman — membuka satu kolom tidak berarti membuka semuanya.
  */
+/**
+ * Kotak password layar autentikasi supplier.
+ *
+ * Tinggal pembungkus tipis: mata lihat/sembunyikannya digambar di
+ * components/PasswordField supaya layar staf memakai yang persis sama. Yang
+ * ditambahkan di sini hanya kelas kotak isian milik layar ini, dan `required`
+ * yang di sini menyala secara bawaan — setiap password di layar autentikasi
+ * memang wajib diisi.
+ */
 export function PasswordInput({
   value,
   onChange,
@@ -133,45 +142,16 @@ export function PasswordInput({
   /** true = isinya sedang salah; tepinya memerah supaya letaknya jelas. */
   invalid?: boolean;
 }) {
-  const { t } = useI18n();
-  const [shown, setShown] = useState(false);
-
   return (
-    <div className="relative">
-      <input
-        type={shown ? "text" : "password"}
-        required={required}
-        autoFocus={autoFocus}
-        className={`${authInputCls} pr-11 ${invalid ? "border-jne-red focus:border-jne-red" : ""}`}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete={autoComplete}
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={() => setShown((s) => !s)}
-        aria-label={shown ? t("Sembunyikan password") : t("Lihat password")}
-        title={shown ? t("Sembunyikan password") : t("Lihat password")}
-        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-zinc-400 transition hover:text-jne-navy"
-      >
-        {shown ? (
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8" />
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6.5 6.7C4.6 8 3.2 9.9 2.5 12c1.5 4 5.3 6.5 9.5 6.5 1.7 0 3.3-.4 4.7-1.1M9.9 5.7A10 10 0 0112 5.5c4.2 0 8 2.5 9.5 6.5-.5 1.4-1.4 2.7-2.5 3.8"
-            />
-          </svg>
-        ) : (
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12C4 8 7.8 5.5 12 5.5S20 8 21.5 12C20 16 16.2 18.5 12 18.5S4 16 2.5 12z" />
-            <circle cx="12" cy="12" r="2.6" />
-          </svg>
-        )}
-      </button>
-    </div>
+    <PasswordField
+      value={value}
+      onChange={onChange}
+      className={authInputCls}
+      autoComplete={autoComplete}
+      autoFocus={autoFocus}
+      required={required}
+      invalid={invalid}
+    />
   );
 }
 

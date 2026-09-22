@@ -372,7 +372,52 @@ func VendorLogin(c *gin.Context) {
 		"token": IssueVendorToken(account.Email, account.ID),
 		"email": account.Email,
 		"name":  account.Name,
+		// Tokennya tetap diberikan — tanpa itu layar ganti password tidak punya
+		// cara memanggil endpointnya. Yang dibatasi adalah apa yang boleh
+		// dilakukan dengan token itu (lihat VendorPasswordGate), bukan apakah
+		// ia terbit.
+		"must_change_password": account.MustChangePassword,
 	})
+}
+
+// ================= Ganti password sendiri =================
+
+type changePasswordInput struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required"`
+}
+
+// POST /api/vendor/password
+func VendorChangePassword(c *gin.Context) {
+	var in changePasswordInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, "Password lama dan password baru wajib diisi")
+		return
+	}
+	if err := validatePassword(in.NewPassword); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+
+	err := ChangeOwnPassword(VendorID(c), in.CurrentPassword, in.NewPassword)
+	switch {
+	case errors.Is(err, ErrWrongPassword):
+		httpx.BadRequest(c, "Password lama yang Anda masukkan salah.")
+		return
+	case errors.Is(err, ErrSamePassword):
+		httpx.BadRequest(c, "Password baru tidak boleh sama dengan password lama Anda. "+
+			"Pilih password yang berbeda.")
+		return
+	case errors.Is(err, ErrNotFound):
+		httpx.Unauthorized(c, "Akun tidak ditemukan")
+		return
+	case err != nil:
+		httpx.Internal(c, "auth.VendorChangePassword", err)
+		return
+	}
+
+	log.Printf("password supplier diganti sendiri: id=%d", VendorID(c))
+	httpx.OK(c, gin.H{"message": "Password Anda sudah diganti."})
 }
 
 // ================= Lupa & reset password =================

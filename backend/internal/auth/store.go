@@ -25,6 +25,7 @@ var (
 	ErrTooManyAttempts  = errors.New("terlalu banyak percobaan kode")
 	ErrAlreadyVerified  = errors.New("akun sudah aktif")
 	ErrSamePassword     = errors.New("password baru sama dengan yang lama")
+	ErrWrongPassword    = errors.New("password lama salah")
 )
 
 // maxVerifyAttempts membatasi percobaan kode sebelum kodenya dihanguskan dan
@@ -83,13 +84,18 @@ type vendorAccount struct {
 	PasswordHash  string
 	EmailVerified bool
 	GoogleSub     sql.NullString
+	// MustChangePassword: passwordnya bukan pilihan pemiliknya — ia dibuatkan
+	// acak oleh tim internal dan pernah melewati inbox dalam bentuk terbaca.
+	// Selama tanda ini menyala, tokennya hanya berlaku untuk mengganti password.
+	MustChangePassword bool
 }
 
-const vendorAccountColumns = `id, email, name, picture, password_hash, email_verified, google_sub`
+const vendorAccountColumns = `id, email, name, picture, password_hash, email_verified, google_sub, must_change_password`
 
 func scanVendorAccount(row *sql.Row) (vendorAccount, error) {
 	var a vendorAccount
-	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.Picture, &a.PasswordHash, &a.EmailVerified, &a.GoogleSub)
+	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.Picture, &a.PasswordHash, &a.EmailVerified, &a.GoogleSub,
+		&a.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -360,6 +366,8 @@ func profileOf(a vendorAccount) model.VendorUser {
 		EmailVerified: a.EmailVerified,
 		HasPassword:   a.PasswordHash != "",
 		HasGoogle:     a.GoogleSub.Valid && a.GoogleSub.String != "",
+
+		MustChangePassword: a.MustChangePassword,
 	}
 }
 
