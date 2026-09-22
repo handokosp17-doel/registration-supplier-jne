@@ -113,9 +113,18 @@ export const en: Record<string, string> = {
   "Ditolak": "Rejected",
   "Ada data yang ditolak": "Some data was rejected",
   "Perubahan diajukan": "Change requested",
-  "Menunggu Procurement": "Awaiting Procurement",
-  "{done} dari {total} tim selesai": "{done} of {total} teams done",
-  "{total} tim selesai": "{total} teams done",
+  "Perubahan selesai": "Change resolved",
+  "Perubahan diterapkan": "Change applied",
+  "Perubahan ditolak": "Change declined",
+  // Tidak satu pun menyebut tim: pembagian kerja tiga tim adalah cara JNE
+  // bekerja di dalam, bukan janji kepada suppliernya.
+  "Sedang diperiksa": "Being reviewed",
+  // "Selesai" sudah ada di bagian penyaringan tanggal di bawah — satu kunci
+  // hanya boleh muncul sekali, dan TypeScript menolak berkasnya kalau kembar.
+  "Menunggu keputusan": "Awaiting a decision",
+  "Sudah diputuskan": "Decided",
+  "Belum ada": "None yet",
+  "Tidak disetujui": "Not approved",
   "{n} data ditolak": "{n} items rejected",
 
   // ---------- Status registrasi ----------
@@ -722,7 +731,6 @@ export const en: Record<string, string> = {
   "7 hari terakhir": "Last 7 days",
   "Dari": "From",
   "Selesai": "Done",
-  "Menunggu keputusan tim {team}": "Awaiting a decision from the {team} team",
   // ---------- Nama kontak dipecah ----------
   "Nama Depan": "First Name",
   "Nama Belakang": "Last Name",

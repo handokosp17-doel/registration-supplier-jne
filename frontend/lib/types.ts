@@ -188,8 +188,15 @@ export interface Vendor {
    * "pending" (menunggu Procurement) atau "approved" (data sudah dibuka).
    */
   edit_request_status?: EditRequestStatus;
-  /** Jumlah tim verifikator; dipakai linimasa "n dari m tim selesai". */
-  total_parts?: number;
+  /**
+   * Permintaan ubah data TERAKHIR yang sudah diputuskan, beserta kapan.
+   *
+   * Mengisi langkah kelima linimasa. Tanpa keduanya, keputusan atas sebuah
+   * permintaan membuat linimasanya mundur — "Perubahan diajukan" menghilang
+   * seolah pengajuannya tidak pernah ada.
+   */
+  last_change_status?: EditRequestStatus;
+  last_change_at?: string;
   // Hanya ada di endpoint staf — posisi tiap tim verifikator
   teams?: TeamStatus[];
 }

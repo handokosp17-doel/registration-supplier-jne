@@ -281,12 +281,65 @@ func Load() Config {
 	}
 
 	current.warn()
+	current.mustBeSendable()
 	return current
+}
+
+// mustBeSendable menolak menjalankan server yang PASTI mengirim email rusak.
+//
+// Syaratnya dua, dan keduanya harus benar: email bisa KELUAR dari mesin ini,
+// dan tautannya menunjuk KEMBALI ke mesin ini. Tidak ada konfigurasi sah yang
+// berbentuk begitu — email sungguhan dengan tautan ke localhost tidak bisa
+// dibuka siapa pun kecuali orang yang duduk di depan server itu.
+//
+// Dijadikan penolakan, bukan peringatan, karena peringatannya sudah ada dan
+// sudah tercetak di setiap start — dan tetap lolos dua kali. Kegagalan ini
+// tidak terlihat dari sisi server: emailnya terkirim, lognya bersih, yang rusak
+// hanya tautannya, di inbox orang lain, berhari-hari kemudian.
+//
+// Yang DIKECUALIKAN: penangkap email lokal seperti Mailpit. Di sana emailnya
+// tidak pernah meninggalkan mesin, dan tautan ke localhost justru satu-satunya
+// yang benar. Versi pertama aturan ini melewatkan itu dan mematikan seluruh
+// lingkungan pengembangan — docker-compose.override.yml memang mengarahkan
+// SMTP ke Mailpit, jadi setiap `docker compose up` langsung berhenti.
+func (c Config) mustBeSendable() {
+	if !c.EmailEnabled() || c.MailStaysLocal() || !c.FrontendURLIsLocal() {
+		return
+	}
+	log.Fatalf("config: BERHENTI — jalur kirim email aktif tetapi FRONTEND_URL masih %q.\n"+
+		"Setiap email yang terkirim akan memuat tautan yang tidak bisa dibuka penerimanya.\n"+
+		"Isi FRONTEND_URL dengan alamat frontend yang sesungguhnya, mis.\n"+
+		"  FRONTEND_URL=https://jne-registration-app.vercel.app\n"+
+		"Samakan juga STAFF_PATH dengan NEXT_PUBLIC_STAFF_PATH di frontend, karena\n"+
+		"tautan email tim internal dirakit dari keduanya.", c.Server.FrontendURL)
 }
 
 // IsProduction dipakai untuk hal-hal yang berbeda antara dev dan produksi,
 // mis. mode gin dan penanda cookie Secure.
 func (c Config) IsProduction() bool { return c.Server.Env == EnvProduction }
+
+// localMailHosts = penangkap email yang berjalan di mesin yang sama.
+//
+// Daftar tertutup, bukan tebakan: yang dipakai di repositori ini hanya Mailpit
+// (lihat docker-compose.override.yml), dan dua nama lain ditambahkan karena
+// sama-sama lazim dipakai orang untuk keperluan yang sama.
+var localMailHosts = map[string]bool{
+	"localhost": true, "127.0.0.1": true, "::1": true,
+	"mailpit": true, "mailhog": true, "maildev": true,
+}
+
+// MailStaysLocal menjawab apakah email yang dikirim TIDAK akan meninggalkan
+// mesin ini.
+//
+// Brevo selalu keluar — ia HTTPS ke server orang lain. SMTP ke penangkap lokal
+// tidak: emailnya berhenti di kotak yang dibuka lewat peramban di komputer yang
+// sama, dan di sana tautan ke localhost justru alamat yang benar.
+func (c Config) MailStaysLocal() bool {
+	if c.BrevoEnabled() {
+		return false
+	}
+	return localMailHosts[strings.ToLower(strings.TrimSpace(c.SMTP.Host))]
+}
 
 // SupplierURL dan StaffURL adalah dua pintu masuk aplikasi.
 //

@@ -1159,8 +1159,11 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	}
 
 	teams := strings.Join(roleLabelsOf(rolesToRedo), " dan ")
+	// Catatan riwayat dibaca supplier juga, jadi tidak menyebut tim mana —
+	// alasannya di resubmitMessage. Nama timnya tetap muncul di pesan yang
+	// dijawab ke layar staf, beberapa baris di bawah.
 	LogEvent(database.DB, v.ID, v.Revision+1, "Permintaan ubah data disetujui",
-		fmt.Sprintf("Perubahan diterapkan dan registrasi masuk antrean verifikasi %s.", teams), reviewer)
+		"Perubahan diterapkan dan registrasi kembali menunggu verifikasi.", reviewer)
 
 	mailer.EditRequestApplied(NotifyEmail(v), v, req.Fields)
 	notifyReviewers(v, rolesToRedo, req.Fields, reviewer)

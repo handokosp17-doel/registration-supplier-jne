@@ -72,9 +72,15 @@ func ListMine(c *gin.Context) {
 		model.Vendor
 		RejectedCount     int    `json:"rejected_count"`
 		EditRequestStatus string `json:"edit_request_status,omitempty"`
-		// TotalParts = jumlah tim verifikator. Portal memakainya untuk menulis
-		// "2 dari 3 tim selesai" pada linimasa status.
-		TotalParts int `json:"total_parts"`
+
+		// Permintaan ubah data yang TERAKHIR sudah diputuskan, beserta kapan.
+		//
+		// Dipakai linimasa portal sebagai langkah kelima. Tanpa keduanya,
+		// keputusan atas sebuah permintaan membuat linimasa mundur ke "Disetujui"
+		// — seolah pengajuannya tidak pernah ada, padahal itu justru babak yang
+		// paling ingin diketahui supplier.
+		LastChangeStatus string `json:"last_change_status,omitempty"`
+		LastChangeAt     string `json:"last_change_at,omitempty"`
 	}
 
 	items := make([]listItem, 0, len(mine))
@@ -95,11 +101,32 @@ func ListMine(c *gin.Context) {
 			ORDER BY id DESC LIMIT 1`,
 			mine[i].ID, model.EditRequestPending).Scan(&requestStatus)
 
+		// Keputusan terakhir atas permintaan ubah data. "applied" ikut dihitung
+		// sebagai diputuskan: statusnya berubah begitu perubahannya diterapkan,
+		// dan bagi supplier keduanya satu peristiwa yang sama.
+		lastStatus, lastAt := "", ""
+		_ = database.DB.QueryRow(`SELECT status, COALESCE(to_char(decided_at, 'YYYY-MM-DD HH24:MI'), '')
+			FROM vendor_edit_requests
+			WHERE vendor_id = $1 AND status <> $2
+			ORDER BY id DESC LIMIT 1`,
+			mine[i].ID, model.EditRequestPending).Scan(&lastStatus, &lastAt)
+
+		// Angka kemajuan per tim tidak ikut ke supplier.
+		//
+		// Verifikasi paralel tiga tim adalah cara JNE bekerja di dalam, bukan
+		// janji kepada suppliernya. "2 dari 3 bagian selesai" hanya menimbulkan
+		// pertanyaan yang tidak bisa dijawab dari luar — bagian mana, siapa, dan
+		// kenapa yang satu lebih lama. Dikosongkan di sini, bukan hanya
+		// disembunyikan di layar, karena jawaban API pun dibaca orang.
+		v := mine[i]
+		v.ReviewStage = 0
+
 		items = append(items, listItem{
-			Vendor:            mine[i],
+			Vendor:            v,
 			RejectedCount:     count,
 			EditRequestStatus: requestStatus,
-			TotalParts:        workflow.RoleCount(),
+			LastChangeStatus:  lastStatus,
+			LastChangeAt:      lastAt,
 		})
 	}
 	httpx.OK(c, items)
@@ -160,6 +187,16 @@ func GetMine(c *gin.Context) {
 		return
 	}
 
+	lastStatus, lastAt := "", ""
+	_ = database.DB.QueryRow(`SELECT status, COALESCE(to_char(decided_at, 'YYYY-MM-DD HH24:MI'), '')
+		FROM vendor_edit_requests
+		WHERE vendor_id = $1 AND status <> $2
+		ORDER BY id DESC LIMIT 1`,
+		id, model.EditRequestPending).Scan(&lastStatus, &lastAt)
+
+	// Angka kemajuan per tim tidak ikut ke supplier — alasannya di ListMine.
+	v.ReviewStage = 0
+
 	httpx.OK(c, gin.H{
 		"vendor":  v,
 		"fields":  listSupplierFields(v),
@@ -177,14 +214,12 @@ func GetMine(c *gin.Context) {
 		// sebuah kolom ikut terbuka padahal tidak diminta.
 		"blocks": workflow.Blocks,
 
-		"open_request":  openRequest,
-		"can_request":   v.Status == workflow.StatusApproved && openRequest == nil,
-		"request_owner": workflow.RoleLabel(RoleProcurement),
+		"open_request": openRequest,
+		"can_request":  v.Status == workflow.StatusApproved && openRequest == nil,
 
-		// Verifikasi berjalan paralel oleh beberapa bagian; angka ini dipakai
-		// portal supplier untuk menampilkan "n dari m bagian selesai".
-		"total_parts":     workflow.RoleCount(),
-		"completed_parts": v.ReviewStage,
+		// Permintaan terakhir yang sudah diputuskan — langkah kelima linimasa.
+		"last_change_status": lastStatus,
+		"last_change_at":     lastAt,
 	})
 }
 
@@ -424,18 +459,20 @@ func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[st
 	return nil
 }
 
-// resubmitMessage menjelaskan ke supplier bagian mana saja yang akan diperiksa
-// lagi — sisanya sudah lolos dan tidak diulang.
+// resubmitMessage menjelaskan ke supplier bahwa yang diperiksa ulang hanya
+// yang berubah — tanpa menyebut bagian mana di dalam JNE yang mengerjakannya.
+//
+// Nama tim sengaja tidak masuk. Pesan ini tersimpan di riwayat yang dibaca
+// supplier, dan pembagian kerja tiga tim adalah cara JNE bekerja di dalam,
+// bukan janji kepada suppliernya. Yang bisa ia tindaklanjuti cuma satu hal:
+// apakah ia masih perlu mengerjakan sesuatu. Daftar tim tetap ada di log
+// server dan di email ke verifikatornya.
 func resubmitMessage(rolesToRedo []string) string {
 	if len(rolesToRedo) == 0 {
 		return "Registrasi terkirim. Seluruh data sudah pernah disetujui sebelumnya."
 	}
-	labels := make([]string, 0, len(rolesToRedo))
-	for _, r := range rolesToRedo {
-		labels = append(labels, workflow.RoleLabel(r))
-	}
-	return "Registrasi terkirim. Yang akan diperiksa ulang hanya bagian " +
-		strings.Join(labels, " dan ") + " — data yang sudah disetujui tidak diulang."
+	return "Registrasi terkirim. Yang diperiksa ulang hanya data yang berubah — " +
+		"yang sudah disetujui tidak diulang."
 }
 
 // PUT /api/vendor/registrations/:id — perbaiki field yang ditolak.

@@ -3271,6 +3271,36 @@ cek("contoh produksi tidak menyalin domain lama",
 cek("alamat konsol rahasia tidak ikut di-commit", /STAFF_PATH=\S/.test(envProdMail), false);
 cek("STAFF_PATH tetap disebut di contoh produksi", /^STAFF_PATH=$/m.test(envProdMail), true);
 
+// Peringatan saja sudah terbukti terlewat dua kali: emailnya terkirim, lognya
+// bersih, yang rusak hanya tautannya — di inbox orang lain, berhari-hari
+// kemudian. Jadi kombinasi "email aktif + FRONTEND_URL localhost" menolak
+// start, bukan sekadar mencetak peringatan.
+cek("email aktif + FRONTEND_URL lokal menolak start",
+    /func \(c Config\) mustBeSendable\(\) \{/.test(cfgMail), true);
+cek("penolakannya benar-benar dipanggil saat memuat konfigurasi",
+    /current\.warn\(\)\n\tcurrent\.mustBeSendable\(\)/.test(cfgMail), true);
+// Dua syarat, dan keduanya harus benar: email bisa KELUAR dari mesin ini, dan
+// tautannya menunjuk KEMBALI ke mesin ini.
+cek("hanya berlaku bila emailnya memang bisa keluar",
+    /if !c\.EmailEnabled\(\) \|\| c\.MailStaysLocal\(\) \|\| !c\.FrontendURLIsLocal\(\) \{\n\t\treturn\n\t\}/.test(cfgMail), true);
+// Versi pertama aturan ini melewatkan penangkap email lokal dan mematikan
+// SELURUH lingkungan pengembangan: docker-compose.override.yml mengarahkan SMTP
+// ke Mailpit, jadi setiap `docker compose up` langsung berhenti.
+cek("penangkap email lokal dikecualikan",
+    /func \(c Config\) MailStaysLocal\(\) bool \{/.test(cfgMail), true);
+cek("mailpit termasuk yang dikenali lokal", /"mailpit": true/.test(cfgMail), true);
+// Brevo mengirim lewat HTTPS ke server orang lain — selalu keluar.
+cek("brevo tidak pernah dianggap lokal",
+    /func \(c Config\) MailStaysLocal\(\) bool \{\n\tif c\.BrevoEnabled\(\) \{\n\t\treturn false/.test(cfgMail), true);
+cek("SMTP yang dipakai compose dev memang mailpit",
+    /SMTP_HOST: mailpit/.test(fs.readFileSync("../docker-compose.override.yml", "utf8")), true);
+cek("pesannya menyebut variabel yang harus diisi",
+    /FRONTEND_URL=https:\/\/jne-registration-app\.vercel\.app/.test(cfgMail), true);
+// Brevo didukung kode tetapi sempat tidak pernah disebut di contoh env, jadi
+// satu-satunya jalur email yang bekerja di Railway tidak terdokumentasi.
+cek("kedua jalur email disebut di contoh produksi",
+    /^BREVO_API_KEY=$/m.test(envProdMail) && /^BREVO_SENDER=$/m.test(envProdMail), true);
+
 // ─── Akun supplier dari email impor ────────────────────────────────────────
 console.log("\nAkun supplier untuk registrasi yang diketik tim internal:");
 const akunGo = fs.readFileSync("../backend/internal/auth/account.go", "utf8");
@@ -3501,6 +3531,97 @@ cek("mode templat gagal bila contohnya ditolak",
 
 cek("layar menyediakan tombolnya", /Unduh templat kosong \(\.xlsx\)/.test(impPage), true);
 cek("tombolnya menjelaskan isinya", /yang menyebut tiap kolom: wajib atau tidak/.test(impPage), true);
+
+
+// ─── Linimasa supplier: lima langkah, tanpa sebutan tim ───────────────────
+//
+// Dulu langkah keempat hanya muncul saat ada permintaan ubah data dan hilang
+// lagi begitu diputuskan — jadi linimasanya MUNDUR, seolah pengajuannya tidak
+// pernah ada. Padahal keputusannya justru babak yang paling ingin diketahui
+// suppliernya.
+console.log("\nLinimasa portal supplier:");
+const tl = fs.readFileSync("app/supplier/RegistrationTimeline.tsx", "utf8");
+const portalTsx = fs.readFileSync("app/supplier/page.tsx", "utf8");
+const detailSup = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+const regGoTl = fs.readFileSync("../backend/internal/vendor/registration.go", "utf8");
+const logGoTl = fs.readFileSync("../backend/internal/vendor/changelog.go", "utf8");
+const mailTl = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
+
+// Setiap cabang status mengembalikan lima langkah — relnya tidak berubah
+// panjang, jadi perjalanannya terbaca sebagai satu garis.
+// Yang dihitung ELEMEN arraynya, bukan kemunculan "label:" — dua langkah
+// terakhir disusun sekali di atas sebagai variabel (ajuan & hasil), jadi
+// menghitung "label:" hanya menemukan tiga yang ditulis inline.
+// Indentasinya berbeda antar cabang — yang di dalam `if` lebih dalam satu
+// tingkat daripada return terakhir. Jadi yang dipatok bukan jumlah spasinya,
+// melainkan bahwa elemennya berdiri di awal baris.
+const jumlahLangkah = (isi) => (isi.match(/^ +(terkirim,|ajuan,|hasil,|\{)/gm) ?? []).length;
+for (const [nama, pola] of Object.entries({
+  draft: /if \(status === "draft"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
+  ditolak: /if \(status === "rejected"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
+  dikirim: /if \(status === "submitted"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
+})) {
+  const isi = pola.exec(tl)?.[1] ?? "";
+  cek(`cabang ${nama} punya lima langkah`, jumlahLangkah(isi), 5);
+}
+// Cabang "disetujui" adalah return terakhir, tanpa penjaga if.
+const cabangSetuju = /\/\/ Disetujui\n\s*return \[([\s\S]*?)\n\s*\];/.exec(tl)?.[1] ?? "";
+cek("cabang disetujui punya lima langkah", jumlahLangkah(cabangSetuju), 5);
+
+// Keputusan mengisi langkah KELIMA; pengajuan berikutnya mengembalikannya ke
+// langkah empat. Yang menentukan keduanya cuma dua nilai.
+cek("langkah 4 & 5 disusun dari pending & keputusan terakhir",
+    /const pending = v\.edit_request_status === "pending";/.test(tl) &&
+    /const lastChange = v\.last_change_status \?\? "";/.test(tl), true);
+cek("pengajuan baru mengembalikan ke langkah empat",
+    /const ajuan: Step = pending\n\s*\? \{ label: t\("Perubahan diajukan"\), caption: t\("Menunggu keputusan"\), state: "active" \}/.test(tl), true);
+cek("keputusan ditolak tampil berbeda dari diterapkan",
+    /label: t\("Perubahan ditolak"\)/.test(tl) && /label: t\("Perubahan diterapkan"\)/.test(tl), true);
+
+// Servernya yang mengirim keputusan terakhir; tanpa itu langkah kelima tidak
+// punya isi.
+cek("server mengirim keputusan perubahan terakhir",
+    /LastChangeStatus string `json:"last_change_status,omitempty"`/.test(regGoTl), true);
+cek("yang diambil hanya yang SUDAH diputuskan",
+    /WHERE vendor_id = \$1 AND status <> \$2\n\t\t\tORDER BY id DESC LIMIT 1/.test(regGoTl), true);
+cek("halaman detail pun memakainya",
+    /last_change_status: data\.last_change_status/.test(detailSup), true);
+
+// ─── Struktur tim & nama verifikator tidak sampai ke supplier ─────────────
+//
+// Verifikasi paralel tiga tim adalah cara JNE bekerja di dalam, bukan janji
+// kepada suppliernya. "2 dari 3 bagian selesai" hanya menimbulkan pertanyaan
+// yang tidak ada jawabannya di sisi supplier: bagian mana, oleh siapa, kenapa
+// lama.
+cek("linimasa tidak lagi menghitung tim", /tim selesai/.test(tl), false);
+cek("angka kemajuan per tim tidak dipakai lagi",
+    /total_parts|review_stage/.test(tl), false);
+cek("server tidak lagi mengirim jumlah tim ke supplier",
+    /"total_parts"|"completed_parts"|TotalParts int/.test(regGoTl), false);
+// Dikosongkan, bukan sekadar tidak ditampilkan: jawaban API pun dibaca orang.
+cek("kemajuan per tim dikosongkan di jalur supplier",
+    (regGoTl.match(/v\.ReviewStage = 0|\.ReviewStage = 0/g) ?? []).length >= 2, true);
+cek("nama tim penentu tidak lagi dikirim", /request_owner/.test(regGoTl), false);
+for (const [nama, isi] of Object.entries({ portal: portalTsx, detail: detailSup })) {
+  const bersih = isi.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  cek(`layar ${nama} tidak menyebut nama tim internal`,
+      /Procurement|Tresuri|Treasury/.test(bersih), false);
+}
+
+// Nama petugas disamarkan saat DIBACA, bukan saat ditulis: riwayat internal
+// tetap memuat nama sesungguhnya, dan itu yang membuat "siapa yang mengubah
+// ini" masih bisa dijawab di dalam.
+cek("riwayat supplier menyamarkan nama petugas",
+    /func MaskInternalActors\(/.test(logGoTl), true);
+cek("kedua endpoint riwayat supplier memakainya",
+    (logGoTl.match(/MaskInternalActors\(/g) ?? []).length, 3);
+cek("tindakan supplier sendiri tidak ikut disamarkan",
+    /e\.Actor != "" && e\.Actor != ActorSupplier/.test(logGoTl), true);
+// Catatan riwayat ikut dibaca supplier, jadi ia pun tidak menyebut tim.
+cek("catatan kirim ulang tidak menyebut bagian tim",
+    /Yang diperiksa ulang hanya data yang berubah/.test(regGoTl), true);
+cek("email ke supplier tidak menyebut bagian internal",
+    /Alasan dari tim JNE:/.test(mailTl) && /Alasan dari tim Procurement:/.test(mailTl) === false, true);
 
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

@@ -78,9 +78,11 @@ interface DetailResponse {
   blocks: FieldBlock[];
   open_request: EditRequest | null;
   can_request: boolean;
-  request_owner: string;
-  total_parts: number;
-  completed_parts: number;
+  // Permintaan ubah data terakhir yang sudah diputuskan — langkah kelima
+  // linimasa. Nama tim penentu dan angka kemajuan per tim sengaja TIDAK ada di
+  // sini: keduanya cara JNE bekerja di dalam, bukan janji kepada suppliernya.
+  last_change_status?: EditRequest["status"];
+  last_change_at?: string;
 }
 
 export default function VendorRegistrationDetailPage() {
@@ -656,10 +658,10 @@ export default function VendorRegistrationDetailPage() {
           <RegistrationTimeline
             vendor={{
               ...v,
-              total_parts: data.total_parts,
-              review_stage: data.completed_parts,
               rejected_count: openCount,
               edit_request_status: data.open_request?.status,
+              last_change_status: data.last_change_status,
+              last_change_at: data.last_change_at,
             }}
           />
 
@@ -667,7 +669,7 @@ export default function VendorRegistrationDetailPage() {
             {selecting &&
               t("Mode ajukan perubahan. Data yang bisa diubah punya kotak centang di sebelah kirinya; ikuti tiga langkah di bilah bawah.")}
             {!selecting && data.open_request?.status === "pending" &&
-              tf("Permintaan perubahan Anda sedang menunggu keputusan tim {team}. Anda akan menerima email begitu ada hasilnya.", { team: data.request_owner })}
+              t("Permintaan perubahan Anda sedang menunggu keputusan tim JNE. Anda akan menerima email begitu ada hasilnya.")}
             {!selecting && status === "approved" && openCount === 0 && !data.open_request &&
               t("Semua data Anda sudah diverifikasi dan disetujui. Bila ada yang perlu diperbarui, ajukan permintaan perubahan.")}
             {!selecting && status === "submitted" &&
@@ -842,7 +844,7 @@ export default function VendorRegistrationDetailPage() {
 
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-600">
-                {t("Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap dipakai selama menunggu.")}
+                {t("Perubahan belum berlaku sampai disetujui — data yang sekarang tetap dipakai selama menunggu.")}
               </p>
               <div className="flex shrink-0 gap-2">
                 <button
@@ -923,7 +925,7 @@ export default function VendorRegistrationDetailPage() {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-jne-border bg-white/95 p-4 shadow-lg backdrop-blur">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-end gap-3">
             <p className="mr-auto text-xs leading-relaxed text-zinc-500">
-              {tf("Data yang sudah disetujui tidak bisa diubah langsung — tim {team} yang memutuskan.", { team: data.request_owner })}
+              {t("Data yang sudah disetujui tidak bisa diubah langsung — tim JNE yang memutuskan.")}
             </p>
             <button
               onClick={() => setSelecting(true)}
@@ -953,13 +955,12 @@ export default function VendorRegistrationDetailPage() {
         open={confirmRequest}
         title={t("Kirim permintaan perubahan?")}
         description={
-          tf("{n} perubahan dalam {groups} cluster akan diajukan ke tim {team}, lengkap dengan isi baru dan alasan masing-masing.", {
+          tf("{n} perubahan dalam {groups} cluster akan diajukan ke tim JNE, lengkap dengan isi baru dan alasan masing-masing.", {
             n: pendingChanges.length,
             groups: activeGroups.length,
-            team: data.request_owner,
           })
         }
-        highlight={t("Data Anda yang sekarang tetap berlaku sampai Procurement menyetujui. Setelah disetujui, perubahannya langsung diterapkan dan diverifikasi tim pemilik data.")}
+        highlight={t("Data Anda yang sekarang tetap berlaku sampai permintaannya disetujui. Setelah disetujui, perubahannya langsung diterapkan lalu diverifikasi ulang.")}
         confirmLabel={t("Kirim Permintaan")}
         cancelLabel={t("Periksa Lagi")}
         busy={requesting}
@@ -1382,7 +1383,7 @@ function FieldRow({
             </p>
           ) : isDraft ? (
             <p className="mt-0.5 text-sm italic text-zinc-400">
-              {t("Isi kolom di bawah. Data ini baru berlaku setelah Procurement menyetujui.")}
+              {t("Isi kolom di bawah. Data ini baru berlaku setelah permintaannya disetujui.")}
             </p>
           ) : (
             <>

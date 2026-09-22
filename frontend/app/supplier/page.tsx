@@ -210,7 +210,7 @@ function RegistrationCard({ v }: { v: Vendor }) {
     approved: {
       icon: pendingRequest ? statusIcons.approved_pending : statusIcons.approved,
       message: pendingRequest
-        ? t("Permintaan perubahan Anda sedang menunggu keputusan tim Procurement. Data yang sekarang tetap berlaku selama menunggu.")
+        ? t("Permintaan perubahan Anda sedang menunggu keputusan tim JNE. Data yang sekarang tetap berlaku selama menunggu.")
         : t("Data Anda sudah terverifikasi. Bila ada yang perlu diperbarui, ajukan permintaan perubahan data."),
       bg: pendingRequest ? "bg-amber-50/80 border-amber-200/60" : "bg-emerald-50/80 border-emerald-200/60",
       text: pendingRequest ? "text-amber-800" : "text-emerald-800",

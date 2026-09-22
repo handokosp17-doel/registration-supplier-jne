@@ -142,9 +142,13 @@ func Correct(c *gin.Context) {
 		return
 	}
 
+	// Catatan riwayat dibaca supplier juga, jadi tidak menyebut tim mana yang
+	// harus bekerja lagi — alasannya di vendor.resubmitMessage. Daftar timnya
+	// tetap ada di pesan yang dijawab ke layar staf (correctionMessage) dan di
+	// email ke verifikatornya.
 	catatan := labelList(v, in.Fields)
 	if len(rolesToRedo) > 0 {
-		catatan += " — perlu dicek ulang oleh " + strings.Join(roleLabelsOf(rolesToRedo), " dan ") + "."
+		catatan += " — perlu dicek ulang."
 	}
 	LogEvent(database.DB, id, v.Revision, "Data dikoreksi tim internal", catatan, staf)
 

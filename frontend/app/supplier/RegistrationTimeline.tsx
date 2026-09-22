@@ -22,17 +22,50 @@ interface Step {
   state: StepState;
 }
 
-/** Menyusun langkah-langkah dari keadaan registrasi. */
-function buildSteps(
-  v: Vendor,
-  t: (s: string) => string,
-  tf: (s: string, vars: Record<string, string | number>) => string
-): Step[] {
+/**
+ * Lima langkah, selalu kelimanya.
+ *
+ * Dulu langkah keempat hanya muncul saat ada permintaan ubah data, dan hilang
+ * lagi begitu diputuskan — jadi linimasanya MUNDUR: "Perubahan diajukan"
+ * menghilang dan tampilannya kembali seperti sebelum pengajuan itu ada.
+ * Padahal keputusannya justru peristiwa yang paling ingin diketahui
+ * supplier, dan rel yang berubah panjang membuat perjalanannya sulit dibaca
+ * sebagai satu garis.
+ *
+ * Sekarang keputusan mengisi langkah KELIMA. Pengajuan berikutnya
+ * mengembalikannya ke langkah empat, lalu keputusannya mengisi kelima lagi —
+ * berputar di dua langkah terakhir, tanpa pernah memendekkan relnya.
+ *
+ * Tidak satu pun captionnya menyebut tim. Verifikasi paralel tiga tim adalah
+ * cara JNE bekerja di dalam; dari luar yang bisa dijawab hanya "sudah sampai
+ * mana", dan "2 dari 3 bagian selesai" hanya menimbulkan pertanyaan yang tidak
+ * ada jawabannya di sisi supplier: bagian mana, oleh siapa, kenapa lama.
+ */
+function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: Record<string, string | number>) => string): Step[] {
   const status = v.status ?? "submitted";
   const sent = v.submitted_at ?? "";
   const decided = v.reviewed_at ?? "";
-  const total = v.total_parts ?? 3;
-  const done = v.review_stage ?? 0;
+  const pending = v.edit_request_status === "pending";
+  const lastChange = v.last_change_status ?? "";
+  const lastChangeAt = v.last_change_at ?? "";
+
+  // Langkah 4 & 5 sama untuk setiap cabang status di bawah, jadi disusun
+  // sekali di sini.
+  const ajuan: Step = pending
+    ? { label: t("Perubahan diajukan"), caption: t("Menunggu keputusan"), state: "active" }
+    : lastChange
+      ? { label: t("Perubahan diajukan"), caption: t("Sudah diputuskan"), state: "done" }
+      : { label: t("Perubahan diajukan"), caption: t("Belum ada"), state: "todo" };
+
+  const hasil: Step = (() => {
+    if (pending || !lastChange) {
+      return { label: t("Perubahan selesai"), caption: "—", state: "todo" };
+    }
+    if (lastChange === "rejected") {
+      return { label: t("Perubahan ditolak"), caption: lastChangeAt || t("Tidak disetujui"), state: "alert" };
+    }
+    return { label: t("Perubahan diterapkan"), caption: lastChangeAt || "—", state: "done" };
+  })();
 
   if (status === "draft") {
     return [
@@ -40,56 +73,44 @@ function buildSteps(
       { label: t("Dikirim"), caption: t("Belum dikirim"), state: "active" },
       { label: t("Diverifikasi"), caption: t("Menunggu giliran"), state: "todo" },
       { label: t("Disetujui"), caption: "—", state: "todo" },
+      { label: t("Perubahan selesai"), caption: "—", state: "todo" },
     ];
   }
 
-  const steps: Step[] = [
-    { label: t("Terkirim"), caption: sent || "—", state: "done" },
-  ];
+  const terkirim: Step = { label: t("Terkirim"), caption: sent || "—", state: "done" };
 
   if (status === "rejected") {
-    steps.push(
+    return [
+      terkirim,
       {
         label: t("Perlu diperbaiki"),
-        caption: v.rejected_count
-          ? tf("{n} data ditolak", { n: v.rejected_count })
-          : t("Ada data yang ditolak"),
+        caption: v.rejected_count ? tf("{n} data ditolak", { n: v.rejected_count }) : t("Ada data yang ditolak"),
         state: "alert",
       },
-      { label: t("Disetujui"), caption: "—", state: "todo" }
-    );
-    return steps;
+      { label: t("Disetujui"), caption: "—", state: "todo" },
+      ajuan,
+      hasil,
+    ];
   }
 
   if (status === "submitted") {
-    steps.push(
-      {
-        label: t("Diverifikasi"),
-        caption: tf("{done} dari {total} tim selesai", { done, total }),
-        state: "active",
-      },
-      { label: t("Disetujui"), caption: "—", state: "todo" }
-    );
-    return steps;
+    return [
+      terkirim,
+      { label: t("Diverifikasi"), caption: t("Sedang diperiksa"), state: "active" },
+      { label: t("Disetujui"), caption: "—", state: "todo" },
+      ajuan,
+      hasil,
+    ];
   }
 
   // Disetujui
-  steps.push(
-    { label: t("Diverifikasi"), caption: tf("{total} tim selesai", { total }), state: "done" },
-    { label: t("Disetujui"), caption: decided || "—", state: "done" }
-  );
-
-  // Permintaan perubahan yang masih menggantung adalah babak berikutnya dari
-  // perjalanan yang sama, bukan status lain yang berdiri sendiri.
-  if (v.edit_request_status === "pending") {
-    steps.push({
-      label: t("Perubahan diajukan"),
-      caption: t("Menunggu Procurement"),
-      state: "active",
-    });
-  }
-
-  return steps;
+  return [
+    terkirim,
+    { label: t("Diverifikasi"), caption: t("Selesai"), state: "done" },
+    { label: t("Disetujui"), caption: decided || "—", state: "done" },
+    ajuan,
+    hasil,
+  ];
 }
 
 /** Format timestamp menjadi tanggal dan waktu singkat. */

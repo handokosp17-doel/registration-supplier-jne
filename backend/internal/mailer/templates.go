@@ -95,8 +95,8 @@ Masuk di:
 Data Anda sedang diverifikasi tim JNE. Anda akan menerima email lagi begitu ada
 hasilnya, dan bisa memantau statusnya kapan saja di portal.
 
-Kalau ada yang keliru, ajukan permintaan ubah data lewat portal — tim
-Procurement yang akan memutuskannya.%s`,
+Kalau ada yang keliru, ajukan permintaan ubah data lewat portal — tim JNE
+yang akan memutuskannya.%s`,
 		greeting(name), portalURL(), signature)
 
 	SendAsync(to, "[JNE] Registrasi baru atas nama Anda", body)
@@ -345,7 +345,7 @@ Permintaan perubahan data Anda BELUM DAPAT DISETUJUI.
 Nomor Registrasi : %s
 Nama Supplier    : %s
 
-Alasan dari tim Procurement:
+Alasan dari tim JNE:
 %s
 
 Data Anda yang sudah disetujui tetap berlaku dan tidak berubah. Anda boleh
@@ -368,14 +368,14 @@ func ValidityExpiring(to string, v *model.Vendor, validUntil time.Time, daysLeft
 	if daysLeft < 0 {
 		pembuka = fmt.Sprintf(
 			"Masa berlaku data supplier Anda SUDAH BERAKHIR pada %s.", formatDate(validUntil))
-		tindakan = "Silakan hubungi tim Procurement JNE untuk memperbarui data dan dokumen Anda.\n" +
+		tindakan = "Silakan hubungi tim JNE untuk memperbarui data dan dokumen Anda.\n" +
 			"Selama belum diperbarui, data Anda tidak dapat dipakai untuk transaksi baru."
 	} else {
 		pembuka = fmt.Sprintf(
 			"Masa berlaku data supplier Anda akan berakhir dalam %d hari, yaitu pada %s.",
 			daysLeft, formatDate(validUntil))
-		tindakan = "Mohon periksa kembali dokumen Anda yang akan kedaluwarsa dan hubungi tim\n" +
-			"Procurement JNE bila ada yang perlu diperbarui."
+		tindakan = "Mohon periksa kembali dokumen Anda yang akan kedaluwarsa dan hubungi\n" +
+			"tim JNE bila ada yang perlu diperbarui."
 	}
 
 	body := fmt.Sprintf(`Halo %s,

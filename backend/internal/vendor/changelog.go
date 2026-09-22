@@ -153,7 +153,7 @@ func GetMyCombinedHistory(c *gin.Context) {
 		httpx.Internal(c, "vendor.GetMyCombinedHistory/rows", err)
 		return
 	}
-	httpx.OK(c, out)
+	httpx.OK(c, MaskInternalActors(out))
 }
 
 // GET /api/vendors/:id/history — riwayat untuk staf JNE.
@@ -171,5 +171,34 @@ func writeHistory(c *gin.Context, vendorID int) {
 		httpx.Internal(c, "vendor.history", err)
 		return
 	}
-	httpx.OK(c, entries)
+	httpx.OK(c, MaskInternalActors(entries))
+}
+
+// ActorInternal menggantikan nama petugas pada riwayat yang dibaca supplier.
+const ActorInternal = "Tim JNE"
+
+// MaskInternalActors menyamarkan nama petugas internal di riwayat.
+//
+// Supplier berhak tahu APA yang berubah pada datanya dan KAPAN — itu datanya
+// sendiri. Yang tidak perlu ia tahu adalah SIAPA di dalam JNE yang memutuskan:
+// nama itu tidak menambah apa pun yang bisa ia tindaklanjuti, dan sekali
+// tertulis di layar luar ia menjadi alamat keluhan pribadi bagi orang yang
+// kebetulan mengerjakan gilirannya hari itu.
+//
+// Yang tidak disamarkan hanya tindakan supplier sendiri. Melihat "Supplier"
+// pada barisnya sendiri adalah cara ia membedakan mana yang ia ubah dan mana
+// yang diubah JNE — perbedaan yang justru paling ia butuhkan.
+//
+// Penyamaran dilakukan saat DIBACA, bukan saat ditulis: riwayat internal tetap
+// memuat nama sesungguhnya, dan itu yang membuat pertanyaan "siapa yang
+// mengubah ini" masih bisa dijawab di dalam.
+func MaskInternalActors(entries []model.ChangeLogEntry) []model.ChangeLogEntry {
+	out := make([]model.ChangeLogEntry, len(entries))
+	for i, e := range entries {
+		if e.Actor != "" && e.Actor != ActorSupplier {
+			e.Actor = ActorInternal
+		}
+		out[i] = e
+	}
+	return out
 }
