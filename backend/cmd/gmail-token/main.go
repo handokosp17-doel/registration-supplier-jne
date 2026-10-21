@@ -112,28 +112,36 @@ func codeFromPaste(authURL, state string) (string, error) {
 	fmt.Println("di address bar halaman itu (diawali http://localhost:8765/oauth2callback?...).")
 	fmt.Println("Kodenya berlaku ±10 menit.")
 	fmt.Println()
-	fmt.Print("Tempel alamatnya di sini lalu tekan Enter: ")
+	// Salah tempel (mis. alamat email, atau alamat sebelum menekan Izinkan)
+	// tidak menghentikan skrip: tautan izin yang sudah dikirim tetap berlaku,
+	// dan menjalankan ulang berarti mengirim tautan baru ke pemilik akun.
+	in := bufio.NewReader(os.Stdin)
+	for {
+		fmt.Print("Tempel alamatnya di sini lalu tekan Enter: ")
+		line, err := in.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if err != nil && line == "" {
+			return "", fmt.Errorf("tidak ada yang ditempel")
+		}
 
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil && strings.TrimSpace(line) == "" {
-		return "", fmt.Errorf("tidak ada yang ditempel")
+		q := url.Values{}
+		if u, perr := url.Parse(line); perr == nil {
+			q = u.Query()
+		}
+		switch {
+		case q.Get("error") != "":
+			return "", fmt.Errorf("Google menjawab: %s", q.Get("error"))
+		case q.Get("code") == "":
+			fmt.Println("Itu bukan alamat yang dimaksud. Salin alamat di address bar halaman " +
+				`"This site can't be reached", utuh dari http://localhost:8765/... sampai akhir.`)
+			continue
+		case q.Get("state") != state:
+			fmt.Println("Alamat itu berasal dari tautan izin lain. Pastikan pemilik akun membuka " +
+				"tautan yang dicetak di atas, lalu tempel alamat hasilnya.")
+			continue
+		}
+		return q.Get("code"), nil
 	}
-	u, err := url.Parse(strings.TrimSpace(line))
-	if err != nil {
-		return "", fmt.Errorf("alamat tidak terbaca: %w", err)
-	}
-	q := u.Query()
-	switch {
-	case q.Get("error") != "":
-		return "", fmt.Errorf("Google menjawab: %s", q.Get("error"))
-	case q.Get("code") == "":
-		return "", fmt.Errorf("alamat itu tidak berisi kode izin — pastikan yang disalin alamat " +
-			"halaman SESUDAH menekan Izinkan, utuh sampai akhir")
-	case q.Get("state") != state:
-		return "", fmt.Errorf("alamat itu berasal dari tautan izin lain — kirim tautan yang " +
-			"baru dicetak skrip ini, lalu ulangi")
-	}
-	return q.Get("code"), nil
 }
 
 // codeFromLocalServer: pemilik akun memberi izin di peramban komputer ini, dan
