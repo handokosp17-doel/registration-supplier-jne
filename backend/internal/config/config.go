@@ -100,7 +100,7 @@ type Accounts struct {
 // Digest mengatur ringkasan harian yang dikirim ke tiap tim internal.
 type Digest struct {
 	Enabled bool // matikan bila tidak ingin ada email terjadwal sama sekali
-	Hour    int  // jam pengiriman (0–23), waktu lokal server
+	Hour    int  // jam pengiriman (0–23), waktu lokal server; hanya Senin–Jumat
 	Minute  int
 }
 
@@ -303,13 +303,13 @@ func Load() Config {
 		},
 		Digest: Digest{
 			Enabled: envBool("DAILY_DIGEST_ENABLED", true),
-			Hour:    envHour("DAILY_DIGEST_HOUR", 8),
+			Hour:    envHour("DAILY_DIGEST_HOUR", 9),
 			Minute:  envRange("DAILY_DIGEST_MINUTE", 0, 0, 59),
 		},
 		Validity: Validity{
 			Enabled: envBool("VALIDITY_REMINDER_ENABLED", true),
-			// Sejam setelah ringkasan harian: tim internal sudah membuka
-			// dashboard-nya, jadi pengingat yang masuk punya konteks.
+			// Pukul 09:00, sama dengan ringkasan harian: tim internal sudah
+			// membuka dashboard-nya, jadi pengingat yang masuk punya konteks.
 			Hour:   envHour("VALIDITY_REMINDER_HOUR", 9),
 			Minute: envRange("VALIDITY_REMINDER_MINUTE", 0, 0, 59),
 		},

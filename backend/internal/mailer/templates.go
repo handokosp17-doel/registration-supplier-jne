@@ -528,8 +528,9 @@ const workflowProcurementLabel = "Procurement"
 type DigestData struct {
 	RoleLabel  string    // "Procurement", "Tax", "Treasury"
 	ScopeLabel string    // bagian yang jadi tanggung jawabnya
-	Date       time.Time // hari yang dirangkum
-	NewToday   int       // registrasi yang masuk hari itu
+	From       time.Time // hari pertama yang dirangkum (Senin: Jumat)
+	Date       time.Time // hari terakhir yang dirangkum
+	NewToday   int       // registrasi yang masuk dalam rentang itu
 	Names      []string  // sebagian nama supplier, untuk gambaran cepat
 	MoreNames  int       // sisa nama yang tidak ditulis
 	PendingMine int      // total antrean yang menunggu bagian tim ini
@@ -555,7 +556,7 @@ func DailyDigest(to string, d DigestData) {
 
 	body := fmt.Sprintf(`Halo tim %s,
 
-Ringkasan pendaftaran supplier untuk %s:
+Ringkasan pendaftaran supplier %s:
 
 Registrasi masuk : %d
 %s
@@ -567,7 +568,7 @@ Bagian Anda: %s
 Buka dashboard untuk memverifikasi:
 %s%s`,
 		d.RoleLabel,
-		formatDate(d.Date),
+		digestPeriod(d.From, d.Date),
 		d.NewToday,
 		antrean,
 		names.String(),
@@ -576,7 +577,36 @@ Buka dashboard untuk memverifikasi:
 		signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] %d registrasi supplier baru — %s",
-		d.NewToday, formatDate(d.Date)), body)
+		d.NewToday, digestDates(d.From, d.Date)), body)
+}
+
+// digestPeriod = rentang ringkasan dalam kalimat: "untuk 20 Oktober 2026",
+// atau "untuk 17–19 Oktober 2026 (Jumat–Minggu)" pada ringkasan Senin.
+func digestPeriod(from, to time.Time) string {
+	if from.IsZero() || sameDay(from, to) {
+		return "untuk " + formatDate(to)
+	}
+	return fmt.Sprintf("untuk %s (%s–%s)", digestDates(from, to), hari(from), hari(to))
+}
+
+// digestDates = tanggal ringkasan untuk subjek email.
+func digestDates(from, to time.Time) string {
+	switch {
+	case from.IsZero() || sameDay(from, to):
+		return formatDate(to)
+	case from.Year() == to.Year() && from.Month() == to.Month():
+		return fmt.Sprintf("%d–%s", from.Day(), formatDate(to))
+	default:
+		return formatDate(from) + " – " + formatDate(to)
+	}
+}
+
+func sameDay(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.YearDay() == b.YearDay()
+}
+
+func hari(t time.Time) string {
+	return [...]string{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}[t.Weekday()]
 }
 
 func formatDate(t time.Time) string {

@@ -13,9 +13,12 @@ import (
 
 // Summary adalah bahan satu email ringkasan.
 type Summary struct {
+	// From..Date = hari pertama dan terakhir yang dirangkum. Sama untuk
+	// ringkasan satu hari; Senin merangkum Jumat sampai Minggu.
+	From time.Time
 	Date time.Time
 
-	// NewToday = registrasi yang dikirim supplier pada hari itu.
+	// NewToday = registrasi yang dikirim supplier dalam rentang itu.
 	NewToday int
 	// Names = nama supplier yang mendaftar hari itu, untuk ditulis di email.
 	Names []string
@@ -29,17 +32,14 @@ type Summary struct {
 // maxNamesInEmail membatasi daftar nama supaya email tidak menjadi sangat panjang.
 const maxNamesInEmail = 15
 
-// Collect menyusun ringkasan untuk satu hari.
-func Collect(day time.Time) (Summary, error) {
-	s := Summary{Date: day, PendingByRole: map[string]int{}}
-
-	start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
-	end := start.AddDate(0, 0, 1)
+// Collect menyusun ringkasan untuk rentang [from, to); keduanya awal hari.
+func Collect(from, to time.Time) (Summary, error) {
+	s := Summary{From: from, Date: to.AddDate(0, 0, -1), PendingByRole: map[string]int{}}
 
 	rows, err := database.DB.Query(`
 		SELECT vendor_name FROM vendors
 		WHERE submitted_at >= $1 AND submitted_at < $2
-		ORDER BY submitted_at`, start, end)
+		ORDER BY submitted_at`, from, to)
 	if err != nil {
 		return s, err
 	}

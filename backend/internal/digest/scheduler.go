@@ -22,7 +22,7 @@ func Start() {
 		return
 	}
 
-	log.Printf("digest: ringkasan harian aktif, dikirim setiap hari pukul %02d:%02d %s",
+	log.Printf("digest: ringkasan harian aktif, dikirim Senin–Jumat pukul %02d:%02d %s",
 		cfg.Digest.Hour, cfg.Digest.Minute, time.Now().Format("MST"))
 
 	go func() {
@@ -36,11 +36,20 @@ func Start() {
 	}()
 }
 
-// runIfDue mengirim ringkasan bila jam kirim hari ini sudah lewat dan belum
-// pernah dikirim.
+// runIfDue mengirim ringkasan bila hari ini hari kerja, jam kirim sudah lewat,
+// dan ringkasannya belum pernah dikirim.
+//
+// Hanya Senin–Jumat: tim internal tidak membaca email di akhir pekan, dan
+// ringkasan yang tiba Sabtu pagi sudah basi saat dibuka Senin. Supaya
+// pendaftaran akhir pekan tidak hilang, ringkasan Senin merangkum Jumat
+// sampai Minggu — tiap ringkasan mencakup sejak hari kerja sebelumnya.
 func runIfDue() {
 	cfg := config.Get()
 	now := time.Now()
+
+	if isWeekend(now) {
+		return
+	}
 
 	sendAt := time.Date(now.Year(), now.Month(), now.Day(),
 		cfg.Digest.Hour, cfg.Digest.Minute, 0, 0, now.Location())
@@ -48,10 +57,14 @@ func runIfDue() {
 		return
 	}
 
-	// Ringkasan pagi ini merangkum kemarin: pendaftaran hari ini belum selesai.
-	day := now.AddDate(0, 0, -1)
+	// Pendaftaran hari ini belum selesai, jadi rentangnya berhenti di awal
+	// hari ini dan dimulai di awal hari kerja sebelumnya.
+	to := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	from := previousWorkday(to)
 
-	sent, err := alreadySent(day)
+	// Penandanya tetap hari terakhir yang dirangkum (kemarin), sama seperti
+	// sebelum ringkasan mencakup lebih dari satu hari.
+	sent, err := alreadySent(to.AddDate(0, 0, -1))
 	if err != nil {
 		log.Printf("digest: gagal memeriksa penanda kirim: %v", err)
 		return
@@ -60,15 +73,38 @@ func runIfDue() {
 		return
 	}
 
-	if err := SendFor(day); err != nil {
-		log.Printf("digest: gagal mengirim ringkasan %s: %v", day.Format("2006-01-02"), err)
+	if err := SendFor(from, to); err != nil {
+		log.Printf("digest: gagal mengirim ringkasan %s: %v", periodLabel(from, to), err)
 	}
 }
 
-// SendFor menyusun dan mengirim ringkasan satu hari ke tiap tim.
+func isWeekend(t time.Time) bool {
+	return t.Weekday() == time.Saturday || t.Weekday() == time.Sunday
+}
+
+// previousWorkday = awal hari kerja sebelum day. Senin → Jumat.
+func previousWorkday(day time.Time) time.Time {
+	d := day.AddDate(0, 0, -1)
+	for isWeekend(d) {
+		d = d.AddDate(0, 0, -1)
+	}
+	return d
+}
+
+// periodLabel menulis rentang [from, to) untuk log, mis. "2026-10-17..2026-10-19".
+func periodLabel(from, to time.Time) string {
+	last := to.AddDate(0, 0, -1)
+	if last.Equal(from) {
+		return from.Format("2006-01-02")
+	}
+	return from.Format("2006-01-02") + ".." + last.Format("2006-01-02")
+}
+
+// SendFor menyusun dan mengirim ringkasan rentang [from, to) ke tiap tim.
 // Diekspor supaya bisa dipanggil manual saat pengujian.
-func SendFor(day time.Time) error {
-	summary, err := Collect(day)
+func SendFor(from, to time.Time) error {
+	day := to.AddDate(0, 0, -1) // hari terakhir yang dirangkum, kunci penanda kirim
+	summary, err := Collect(from, to)
 	if err != nil {
 		return err
 	}
@@ -79,7 +115,7 @@ func SendFor(day time.Time) error {
 			return err
 		}
 		log.Printf("digest: %s tidak ada registrasi masuk, email dilewati",
-			day.Format("2006-01-02"))
+			periodLabel(from, to))
 		return nil
 	}
 
@@ -100,7 +136,7 @@ func SendFor(day time.Time) error {
 
 	if len(emails) == 0 {
 		log.Printf("digest: %d registrasi pada %s, tetapi belum ada alamat di STAFF_EMAILS",
-			summary.NewToday, day.Format("2006-01-02"))
+			summary.NewToday, periodLabel(from, to))
 		return nil
 	}
 
@@ -112,6 +148,7 @@ func SendFor(day time.Time) error {
 		mailer.DailyDigest(to, mailer.DigestData{
 			RoleLabel:   workflow.RoleLabel(role),
 			ScopeLabel:  scopeSummary(role),
+			From:        summary.From,
 			Date:        summary.Date,
 			NewToday:    summary.NewToday,
 			Names:       summary.Names,
@@ -121,7 +158,7 @@ func SendFor(day time.Time) error {
 	}
 
 	log.Printf("digest: ringkasan %s terkirim ke %d tim (%d registrasi)",
-		day.Format("2006-01-02"), len(emails), summary.NewToday)
+		periodLabel(from, to), len(emails), summary.NewToday)
 	return nil
 }
 
