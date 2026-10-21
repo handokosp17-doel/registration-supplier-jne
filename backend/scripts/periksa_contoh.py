@@ -120,6 +120,41 @@ KOLOM_VENDOR = baca_peta("kolomVendor")
 KOLOM_BANK = baca_peta("kolomBank")
 KOLOM_KONTAK = baca_peta("kolomKontak")
 DIGIT_DOKUMEN = baca_digit_dokumen()
+
+
+def baca_hubungan():
+    """Mengurai dua nilai Business Relationship dari relationship.go."""
+    src = (AKAR / "internal/vendor/relationship.go").read_text()
+    return re.findall(r'Relationship\w+\s*=\s*"([^"]+)"', src)
+
+
+HUBUNGAN = baca_hubungan()
+
+
+def baca_nama_dokumen():
+    """Mengurai konstanta nama dokumen (DocNPWP, DocKTP, …) dari rules.go."""
+    src = RULES_GO.read_text()
+    return dict(re.findall(r'\b(Doc\w+)\s*=\s*"([^"]+)"', src))
+
+
+DOK = baca_nama_dokumen()
+
+
+def dokumen_wajib(country, record_type, tax_category, pkp_status):
+    """Cerminan vendor.MandatoryDocTypes — lihat rules.go untuk alasannya."""
+    if (country or "ID").strip() not in ("", "ID"):
+        return []
+    corporate = (record_type or "").strip().lower() == "corporate"
+    badan = corporate or (tax_category or "").strip() == "Badan"
+    pkp = (pkp_status or "").strip() == "PKP"
+    out = [DOK["DocNPWP"], DOK["DocKTP"]]
+    if badan:
+        out.append(DOK["DocNIB"])
+    if corporate and not pkp:
+        out.append(DOK["DocNonPKP"])
+    if pkp:
+        out.append(DOK["DocSPPKP"])
+    return out
 PPH = json.loads(PPH_SEED.read_text())
 
 
@@ -183,9 +218,10 @@ def baca_templat():
     """
     src = TEMPLATE_GO.read_text()
     out = {}
-    # Tiap blok: sheet: <konstanta>, header: []string{...}, contoh: []string{...}
+    # Tiap blok: sheet: <konstanta>, header: []string{...},
+    # contoh: [][]string{{...}, {...}} — contohnya boleh lebih dari satu baris.
     for m in re.finditer(
-        r"sheet:\s*(\w+),\s*\n\s*header:\s*\[\]string\{(.*?)\},\s*\n\s*contoh:\s*\[\]string\{(.*?)\},\s*\n\s*\}",
+        r"sheet:\s*(\w+),\s*\n\s*header:\s*\[\]string\{(.*?)\},\s*\n\s*contoh:\s*\[\]\[\]string\{(.*?)\},\s*\n\s*\}",
         src, re.S,
     ):
         konst, head_src, isi_src = m.group(1), m.group(2), m.group(3)
@@ -203,8 +239,9 @@ def baca_templat():
         for tok in re.findall(r'"([^"]*)"|\b(KolomKunci|KolomKualifikasi)\b', head_src):
             urut.append(tok[0] if tok[1] == "" else
                         {"KolomKunci": "Row Key", "KolomKualifikasi": "Qualification / Condition"}[tok[1]])
-        isi = re.findall(r'"([^"]*)"', isi_src)
-        out[nama] = (urut, isi)
+        # Satu {...} per baris contoh.
+        baris = [re.findall(r'"([^"]*)"', b) for b in re.findall(r"\{([^{}]*)\}", isi_src)]
+        out[nama] = (urut, baris)
     return out
 
 
@@ -212,9 +249,11 @@ def dari_templat():
     """Bentuknya sama dengan hasil pembacaan .xlsx: (nomor, {judul: nilai})."""
     t = baca_templat()
     hasil = {}
-    for nama, (head, isi) in t.items():
-        m = {h: (isi[i] if i < len(isi) else "") for i, h in enumerate(head)}
-        hasil[nama] = [(1, m)]
+    for nama, (head, semua) in t.items():
+        hasil[nama] = [
+            (n, {h: (isi[i] if i < len(isi) else "") for i, h in enumerate(head)})
+            for n, isi in enumerate(semua, start=1)
+        ]
     return hasil
 
 
@@ -259,6 +298,10 @@ def main(path):
             else:
                 terlihat[judul][nomor] = line
 
+        rel = (d.get("Business Relationship") or "").strip()
+        if rel and rel not in HUBUNGAN:
+            errs.append(f'Business Relationship: "{rel}" tidak dikenal — pilihannya {" / ".join(HUBUNGAN)}, atau kosongkan')
+
         kat = d.get("Vendor Tax Category", "")
         if not kat:
             errs.append("Vendor Tax Category: Subjek Pajak wajib diisi")
@@ -284,9 +327,15 @@ def main(path):
                 if e := periksa_nilai(key, ct.get(judul, "")):
                     errs.append(f"Kontak #{i} · {judul}: {e}")
 
-        for i, dok in enumerate(
-            [x for _, x in docs if kunci(x) == kunci(d)], start=1
-        ):
+        milik_dok = [x for _, x in docs if kunci(x) == kunci(d)]
+        punya = {(x.get("Document Type") or "").strip().lower() for x in milik_dok}
+        kurang = [j for j in dokumen_wajib(d.get("Country"), d.get("Record Type"),
+                                           d.get("Vendor Tax Category"), d.get("PKP Status"))
+                  if j.lower() not in punya]
+        if kurang:
+            errs.append(f"Dokumen wajib belum ada: {', '.join(kurang)}")
+
+        for i, dok in enumerate(milik_dok, start=1):
             jenis = dok.get("Document Type", "")
             if not jenis:
                 errs.append(f"Dokumen #{i}: Document Type kosong")
@@ -330,6 +379,20 @@ def main(path):
             if terpilih is None:
                 errs.append(f'{nomor}: kualifikasi "{kual}" tidak menentukan satu tarif ({len(cocok)} kemungkinan)')
                 continue
+            # Tarif & kategori khusus (importer.bacaTarifKhusus / kategoriDikenal).
+            tarif = t.get("PPh Rate", "").strip()
+            if tarif and not (terpilih.get("rate_note") and tarif.lower() == terpilih["rate_note"].strip().lower()):
+                angka = tarif.rstrip("%").strip().replace(",", ".")
+                try:
+                    f = float(angka)
+                    if not 0 <= f <= 100:
+                        raise ValueError
+                except ValueError:
+                    errs.append(f'{nomor}: PPh Rate: Tarif PPh "{tarif}" tidak sah — tulis angka persen antara 0 dan 100')
+            kat = t.get("PPh Category", "").strip()
+            if kat and kat.lower() != terpilih["pph_category"].strip().lower() and \
+                    kat.lower() not in {r["pph_category"].strip().lower() for r in PPH}:
+                errs.append(f'{nomor}: PPh Category "{kat}" tidak dikenal')
             if (catch_all(terpilih["object_category"]) or catch_all(terpilih["object_type"])
                     or catch_all(terpilih["qualification"])) and not t.get("Keterangan"):
                 errs.append(f'{nomor}: objek "{terpilih["object_type"]}" bersifat lain-lain, Keterangan wajib diisi')

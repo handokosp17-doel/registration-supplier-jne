@@ -2,9 +2,10 @@ package mailer
 
 // Pengiriman email, tiga jalur yang dipilih menurut konfigurasi:
 //
+//	GMAIL_* diisi       → Gmail API lewat HTTPS (lihat gmail.go)
 //	BREVO_API_KEY diisi → HTTPS API Brevo (lihat brevo.go)
 //	SMTP_HOST diisi     → SMTP biasa
-//	keduanya kosong     → tidak dikirim, isinya dicetak ke log
+//	semuanya kosong     → tidak dikirim, isinya dicetak ke log
 //
 // Jalur ketiga bukan kegagalan diam-diam melainkan pilihan: seluruh alur —
 // verifikasi akun, hasil review, reset password — tetap bisa dites tanpa server
@@ -13,7 +14,9 @@ package mailer
 // Brevo didahulukan karena ia jawaban atas kendala yang tidak bisa dikonfigurasi
 // keluar: Railway memblokir port SMTP keluar pada paket Free, Trial, dan Hobby.
 // Bila keduanya diisi, yang berjalan Brevo — deployment yang memang butuh HTTPS
-// tidak boleh diam-diam jatuh kembali ke jalur yang pasti gagal.
+// tidak boleh diam-diam jatuh kembali ke jalur yang pasti gagal. Gmail API
+// didahulukan di atas keduanya: ia juga HTTPS, dan siapa pun yang sampai
+// repot mengambil refresh token jelas ingin email keluar dari akunnya.
 //
 // Kapan sebuah email dikirim, berapa kali dicoba, dan apa yang terjadi kalau
 // gagal — semuanya tetap di outbox.go, dan ia tidak tahu jalur mana yang dipakai.
@@ -36,6 +39,9 @@ import (
 func deliver(to, subject, body string) error {
 	cfg := config.Get()
 
+	if cfg.GmailEnabled() {
+		return deliverGmail(to, subject, body)
+	}
 	if cfg.BrevoEnabled() {
 		return deliverBrevo(to, subject, body)
 	}

@@ -4,11 +4,10 @@ package router
 // bisa dibaca sekali lihat.
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
 
 	"backend/internal/admin"
+	"backend/internal/audit"
 	"backend/internal/auth"
 	"backend/internal/config"
 	"backend/internal/emailqueue"
@@ -17,6 +16,7 @@ import (
 	"backend/internal/importer"
 	"backend/internal/model"
 	"backend/internal/review"
+	"backend/internal/storage"
 	"backend/internal/vendor"
 )
 
@@ -40,7 +40,9 @@ func New(cfg config.Config) *gin.Engine {
 		panic("gagal mengatur trusted proxies: " + err.Error())
 	}
 
-	r.Use(cors(cfg), securityHeaders())
+	// audit.Middleware dipasang sebelum penjaga CSRF supaya permintaan yang
+	// ditolak penjaga itu pun tercatat.
+	r.Use(cors(cfg), audit.Middleware(), securityHeaders(), csrfGuard())
 	r.MaxMultipartMemory = 12 << 20
 
 	registerPublicRoutes(r)
@@ -68,6 +70,10 @@ func registerPublicRoutes(r *gin.Engine) {
 
 	// Login staf JNE
 	r.POST("/api/auth/login", auth.StaffLogin)
+	// Aktivasi akun staf baru — dibuka dari tautan di email, belum ada sesi.
+	r.POST("/api/auth/staff/activate", auth.StaffActivate)
+	// Keluar: menghapus cookie sesi staf & supplier.
+	r.POST("/api/auth/logout", auth.Logout)
 
 	// Akun supplier — email + password
 	r.GET("/api/auth/vendor/options", auth.VendorAuthOptions)
@@ -121,9 +127,12 @@ func registerVendorRoutes(r *gin.Engine) {
 // ---------- Staf JNE ----------
 
 func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
-	g := r.Group("/api", auth.StaffOnly())
+	// Sama seperti supplier: lapis kedua menahan akun yang masih memakai
+	// password default sampai pemiliknya menggantinya.
+	g := r.Group("/api", auth.StaffOnly(), auth.StaffPasswordGate())
 
 	g.GET("/auth/me", auth.StaffMe)
+	g.POST("/auth/password", auth.StaffChangePassword)
 
 	// Staf hanya membaca dan memverifikasi. Mengubah atau menghapus registrasi
 	// milik supplier sengaja tidak disediakan: datanya adalah pernyataan
@@ -154,12 +163,8 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// kepala vendor/correction.go.
 	g.PUT("/vendors/:id/correction", vendor.Correct)
 
-	// Penghapusan dua tahap: nonaktifkan (bisa dibatalkan), lalu hapus permanen
-	// berikut berkasnya. Tahap dua menolak registrasi yang belum melewati tahap
-	// satu — alasannya di kepala vendor/removal.go.
-	g.PUT("/vendors/:id/deactivate", vendor.Deactivate)
-	g.PUT("/vendors/:id/reactivate", vendor.Reactivate)
-	g.DELETE("/vendors/:id", vendor.Destroy)
+	// Registrasi tidak bisa dinonaktifkan maupun dihapus — sengaja tidak ada
+	// endpointnya.
 
 	// Unggah/ganti/hapus dokumen oleh tim internal, hanya untuk vendor hasil
 	// impor master data: registrasi biasa punya suppliernya sendiri yang bisa
@@ -178,7 +183,10 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	g.GET("/edit-requests", vendor.ListEditRequests)
 	g.POST("/edit-requests/:id/decision", vendor.DecideEditRequest)
 
-	g.StaticFS("/files", http.Dir(cfg.Server.UploadDir))
+	// Dokumen supplier untuk staf. Dulu StaticFS atas UPLOAD_DIR; sekarang
+	// lewat internal/storage supaya sama saja apakah berkasnya di disk atau di
+	// MinIO (signed URL).
+	g.GET("/files/:name", func(c *gin.Context) { storage.Serve(c, c.Param("name")) })
 
 	// Export hanya mencakup registrasi yang sudah disetujui; preview dipakai
 	// dashboard untuk menampilkan jumlahnya sebelum berkas diunduh.
@@ -232,6 +240,7 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	a.POST("/users", admin.CreateUser)
 	a.PUT("/users/:id", admin.UpdateUser)
 	a.DELETE("/users/:id", admin.DeleteUser)
+	a.POST("/users/:id/activation", admin.ResendActivation)
 
 	// Data pajak yang dilihat supplier saat memilih objek pajak. DELETE-nya
 	// menolak baris yang masih ditunjuk registrasi — lihat admin.deleteRef.
@@ -249,4 +258,8 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	// segmen lebih dalam dari PUT /provisions/:id — tidak ada segmen statis yang
 	// bersaing dengan parameter di pohon rute gin.
 	a.POST("/provisions/reorder", admin.ReorderProvisions)
+
+	// Audit log: hanya superadmin. Export-nya sendiri ikut tercatat.
+	a.GET("/audit", audit.List)
+	a.GET("/audit/export", audit.Export)
 }

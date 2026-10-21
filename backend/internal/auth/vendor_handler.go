@@ -50,6 +50,7 @@ func VendorRegister(c *gin.Context) {
 		httpx.BadRequest(c, "Email dan password wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
 	email := normalizeEmail(in.Email)
 	name := strings.TrimSpace(in.Name)
@@ -178,6 +179,7 @@ func VendorVerifyCode(c *gin.Context) {
 		httpx.BadRequest(c, "Email dan kode aktivasi wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
 	email := normalizeEmail(in.Email)
 	code := normalizeCode(in.Code)
@@ -258,6 +260,7 @@ func VendorResendVerification(c *gin.Context) {
 		httpx.BadRequest(c, "Email wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
 	account, err := findVendorByEmail(in.Email)
 	if err != nil {
@@ -319,6 +322,7 @@ func VendorLogin(c *gin.Context) {
 		httpx.BadRequest(c, "Email dan password wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
 	email := normalizeEmail(in.Email)
 	ip := c.ClientIP()
@@ -368,14 +372,14 @@ func VendorLogin(c *gin.Context) {
 	touchLastLogin(account.ID)
 	log.Printf("login supplier berhasil: %s (id=%d)", account.Email, account.ID)
 
+	// Sesinya tetap diberikan — tanpa itu layar ganti password tidak punya
+	// cara memanggil endpointnya. Yang dibatasi adalah apa yang boleh
+	// dilakukan dengan sesi itu (lihat VendorPasswordGate), bukan apakah ia
+	// terbit.
+	setSession(c, KindVendor, IssueVendorToken(account.Email, account.ID))
 	httpx.OK(c, gin.H{
-		"token": IssueVendorToken(account.Email, account.ID),
 		"email": account.Email,
 		"name":  account.Name,
-		// Tokennya tetap diberikan — tanpa itu layar ganti password tidak punya
-		// cara memanggil endpointnya. Yang dibatasi adalah apa yang boleh
-		// dilakukan dengan token itu (lihat VendorPasswordGate), bukan apakah
-		// ia terbit.
 		"must_change_password": account.MustChangePassword,
 	})
 }
@@ -417,6 +421,9 @@ func VendorChangePassword(c *gin.Context) {
 	}
 
 	log.Printf("password supplier diganti sendiri: id=%d", VendorID(c))
+	// Sesinya diakhiri: supplier masuk lagi dengan password barunya, sekaligus
+	// membuktikan ia mengingatnya.
+	clearSession(c, KindVendor)
 	httpx.OK(c, gin.H{"message": "Password Anda sudah diganti."})
 }
 
@@ -429,6 +436,7 @@ func VendorForgotPassword(c *gin.Context) {
 		httpx.BadRequest(c, "Email wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
 	const reply = "Tautan reset password sudah dikirim ke email Anda."
 

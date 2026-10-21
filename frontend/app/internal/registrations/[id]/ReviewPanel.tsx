@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
-import { adminFetch, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
+import { adminFetch, hasAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
@@ -51,8 +51,9 @@ export default function ReviewPanel({
   const [token, setToken] = useState("");
 
   useEffect(() => {
+    // Hanya penanda "sudah masuk"; tautan dokumen membawa sesinya lewat cookie.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setToken(getAdminToken() ?? "");
+    setToken(hasAdminSession() ? "session" : "");
   }, []);
 
   // Isi awal dari keputusan role ini yang sudah tersimpan.
@@ -337,7 +338,7 @@ export default function ReviewPanel({
                     onToggleAllColumns={() => toggleAllColumns(f.key)}
                     pendingEdit={pendingEdit.has(f.key)}
                     vendor={data.vendor}
-                    canFix={canSetValidity(data.my_role)}
+                    canFix={canSetValidity(data.my_role) && data.vendor.status !== "submitted"}
                     onFixed={(pesan) => {
                       if (pesan) setInfo(pesan);
                       onDecided();
@@ -692,7 +693,7 @@ function FieldRow({
           {field.file_name && token && (
             <DocumentPreview
               fileName={field.file_name}
-              url={staffFileUrl(field.file_name, token)}
+              url={staffFileUrl(field.file_name)}
               label={field.label}
               compact
             />

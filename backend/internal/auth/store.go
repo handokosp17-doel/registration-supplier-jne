@@ -35,9 +35,11 @@ const maxVerifyAttempts = 5
 // ================= Akun staf =================
 
 type staffCredentials struct {
-	PasswordHash string
-	Role         string
-	Active       bool
+	PasswordHash       string
+	Role               string
+	Active             bool
+	Activated          bool
+	MustChangePassword bool
 }
 
 // StaffEmailsByRole mengembalikan alamat email tiap role yang punya akun.
@@ -64,8 +66,9 @@ func StaffEmailsByRole() (map[string]string, error) {
 func findStaff(username string) (staffCredentials, error) {
 	var s staffCredentials
 	err := database.DB.QueryRow(
-		`SELECT password_hash, role, active FROM admin_users WHERE username = $1`, username,
-	).Scan(&s.PasswordHash, &s.Role, &s.Active)
+		`SELECT password_hash, role, active, activated, must_change_password
+		   FROM admin_users WHERE username = $1`, username,
+	).Scan(&s.PasswordHash, &s.Role, &s.Active, &s.Activated, &s.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}

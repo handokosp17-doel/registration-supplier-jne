@@ -53,8 +53,9 @@ const (
 // Email selain ini TIDAK diberi jenis, dan karena itu tidak pernah saling
 // membatalkan — dua pemberitahuan hasil verifikasi tetap dua kabar berbeda.
 const (
-	KindVerify = "verify"
-	KindReset  = "reset"
+	KindVerify          = "verify"
+	KindReset           = "reset"
+	KindStaffActivation = "staff_activation"
 )
 
 // backoff[i] = jeda sebelum percobaan ke-(i+2). Panjangnya sekaligus menentukan

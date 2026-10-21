@@ -135,7 +135,13 @@ export function currentValue(v: Vendor, fixKey: string): string {
     const m = v.mappings?.find((x) => String(x.id) === p[1]);
     if (!m) return "";
     const raw = (m as unknown as Record<string, unknown>)[p[2]];
-    return raw === null || raw === undefined ? "" : String(raw);
+    if (raw === null || raw === undefined) return "";
+    // Tarif khusus disimpan sebagai pecahan (0.015) tetapi diketik & dibaca
+    // dalam persen ("1,5") — sama dengan cara server membacanya kembali.
+    if (p[2] === "rate_override" && typeof raw === "number") {
+      return String(Math.round(raw * 100 * 10000) / 10000).replace(".", ",");
+    }
+    return String(raw);
   }
   return "";
 }

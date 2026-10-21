@@ -49,6 +49,10 @@ WORKDIR /app
 # membuat "mana yang harus di-backup" terjawab tanpa membaca konfigurasi:
 # semua yang tidak bisa dibuat ulang ada di satu tempat.
 ENV UPLOAD_DIR=/data/uploads
+# Zona waktu WIB. Tanpa ini container di Railway berjalan di UTC: ringkasan
+# harian 08:00 terkirim pukul 15:00 WIB, dan jam yang ditulis backend meleset
+# 7 jam. Bisa ditimpa variabel TZ di platform.
+ENV TZ=Asia/Jakarta
 RUN mkdir -p /data/uploads && chown -R app:app /data
 
 COPY --from=builder /out/server ./server

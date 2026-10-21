@@ -78,6 +78,12 @@ func Create(c *gin.Context) {
 		httpx.BadRequest(c, "Minimal satu objek pajak wajib diisi")
 		return
 	}
+	// Pembayaran hanya lewat transfer bank (tunai dicabut), jadi setiap
+	// registrasi wajib membawa minimal satu rekening.
+	if len(normalizeBankAccounts(in)) == 0 {
+		httpx.BadRequest(c, "Minimal satu rekening bank wajib diisi — pembayaran hanya lewat transfer bank")
+		return
+	}
 	ensureSingleDefault(in.Mappings)
 
 	tx, err := database.DB.Begin()

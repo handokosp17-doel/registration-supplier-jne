@@ -2,8 +2,9 @@
 
 // Halaman transit setelah login Google.
 //
-// Backend mengirim token lewat fragment URL (#token=...&email=...) supaya token
-// tidak ikut tercatat di access log server maupun header Referer.
+// Backend sudah memasang cookie sesi HttpOnly pada respons callback Google, lalu
+// mengirim profil singkat lewat fragment URL (#session=1&email=...). Token
+// sendiri tidak pernah lewat URL.
 //
 // Aktivasi akun email+password tidak lewat sini: kodenya diketik di halaman
 // masuk, dan setelah aktif pengguna login sendiri.
@@ -31,8 +32,7 @@ export default function VendorCallbackPage() {
       return;
     }
 
-    const token = params.get("token");
-    if (!token) {
+    if (params.get("session") !== "1") {
       // Disimpan mentah, diterjemahkan saat render: efek ini hanya boleh
       // berjalan sekali — fragment OAuth-nya dibersihkan setelah dibaca — jadi
       // penerjemah tidak boleh menjadi dependensinya.
@@ -40,11 +40,11 @@ export default function VendorCallbackPage() {
       return;
     }
 
-    saveVendorSession(token, {
+    saveVendorSession({
       email: params.get("email") ?? "",
       name: params.get("name") ?? "",
     });
-    // Bersihkan fragment supaya token tidak tertinggal di history browser.
+    // Bersihkan fragment supaya profil tidak tertinggal di history browser.
     window.history.replaceState(null, "", "/supplier/callback");
     router.replace("/supplier");
   }, [router]);

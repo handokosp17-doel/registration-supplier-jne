@@ -50,6 +50,13 @@ type Row struct {
 	// dengan aturan yang sedikit berbeda adalah cara paling halus untuk
 	// menyimpan tarif yang tidak pernah divalidasi.
 	TaxRefs []int
+
+	// TaxRates dan TaxCats = tarif & kategori PPh KHUSUS per objek pajak,
+	// sejajar dengan Taxes. nil / "" berarti ikut tabel — termasuk bila selnya
+	// diisi persis sama dengan tabel, supaya berkas hasil Export yang diunggah
+	// ulang tidak tiba-tiba membuat semua vendor punya "tarif khusus".
+	TaxRates []*float64
+	TaxCats  []string
 }
 
 // OK bila tidak ada satu pun keluhan.
@@ -97,6 +104,44 @@ type Reference struct {
 	// dashboard.
 	Npwp     map[string]string
 	VendorID map[string]string
+
+	// KategoriPph = kategori PPh di luar tabel objek pajak yang juga sah
+	// (mis. dari ketentuan khusus). Kategori yang ada di Pph selalu sah.
+	KategoriPph []string
+}
+
+// kategoriDikenal: kategori khusus hanya boleh salah satu yang sudah dikenal
+// sistem — sama dengan aturan saat Tim Tax mengubahnya dari panel.
+func kategoriDikenal(ref Reference, v string) bool {
+	for _, r := range ref.Pph {
+		if sama(r.PphCategory, v) {
+			return true
+		}
+	}
+	for _, k := range ref.KategoriPph {
+		if sama(k, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// bacaTarifKhusus membaca kolom PPh Rate. Kosong atau sama dengan tabel = ikut
+// tabel (nil). Teks yang bukan angka hanya diterima bila sama dengan keterangan
+// tarif di tabel (mis. "Tarif Pasal 17"), karena itulah yang ditulis Export.
+func bacaTarifKhusus(sel string, tabel model.PphReference) (*float64, string) {
+	sel = strings.TrimSpace(sel)
+	if sel == "" || (tabel.RateNote != "" && sama(sel, tabel.RateNote)) {
+		return nil, ""
+	}
+	nilai, err := vendor.ParseRatePercent(sel)
+	if err != nil {
+		return nil, "PPh Rate: " + err.Error()
+	}
+	if vendor.SameRate(nilai, tabel.Rate) {
+		return nil, ""
+	}
+	return nilai, ""
 }
 
 // kolomVendor memetakan judul kolom sheet Vendor Master ke key aturan.
@@ -190,6 +235,20 @@ func Check(f *File, ref Reference) Result {
 		// yang sama dengan nama berbeda.
 		periksaKembar(&row, "NPWP 16 / TIN", ref.Npwp, npwpSeen)
 		periksaKembar(&row, "Vendor ID", ref.VendorID, vendorIDSeen)
+
+		// Hubungan bisnis hanya boleh dua istilah vendor master ERP, atau kosong.
+		//
+		// Kolom ini masuk ke export ERP apa adanya, jadi nilai yang tidak dikenal
+		// ERP tidak berhenti di sini — ia berhenti di staging, berhari-hari
+		// kemudian, di tangan orang yang tidak tahu asalnya. Daftarnya dibaca dari
+		// tempat yang sama dengan kartu Hubungan Bisnis (vendor.RelationshipValues),
+		// supaya satu nilai tidak bisa sah lewat impor dan ditolak lewat kartu.
+		if rel := strings.TrimSpace(data["Business Relationship"]); rel != "" && !hubunganSah(rel) {
+			row.Errors = append(row.Errors, fmt.Sprintf(
+				"Business Relationship: %q tidak dikenal — pilihannya %s, atau kosongkan "+
+					"(ditetapkan Procurement setelah registrasi disetujui)",
+				rel, strings.Join(vendor.RelationshipValues(), " / ")))
+		}
 
 		// Subjek Pajak di tingkat vendor dikunci satu untuk seluruh registrasi,
 		// dan harus cocok dengan tipe suppliernya — sebuah PT tidak bisa
@@ -294,6 +353,8 @@ func periksaPajak(r *Row, ref Reference) {
 	}
 
 	r.TaxRefs = make([]int, len(r.Taxes))
+	r.TaxRates = make([]*float64, len(r.Taxes))
+	r.TaxCats = make([]string, len(r.Taxes))
 
 	recordType := r.Data["Record Type"]
 	for i, t := range r.Taxes {
@@ -332,6 +393,23 @@ func periksaPajak(r *Row, ref Reference) {
 			continue
 		}
 		r.TaxRefs[i] = row.ID
+
+		// Tarif & kategori khusus: opsional. Yang berbeda dari tabel disimpan
+		// sebagai tarif khusus dan ditandai di panel verifikasi, sehingga Tim
+		// Tax menilainya ulang seperti isian lain.
+		tarif, salah := bacaTarifKhusus(t["PPh Rate"], row)
+		if salah != "" {
+			r.Errors = append(r.Errors, nomor+": "+salah)
+		}
+		r.TaxRates[i] = tarif
+		if k := strings.TrimSpace(t["PPh Category"]); k != "" && !sama(k, row.PphCategory) {
+			if !kategoriDikenal(ref, k) {
+				r.Errors = append(r.Errors, fmt.Sprintf(
+					"%s: PPh Category %q tidak dikenal — pakai kategori yang ada di tabel Data Pajak", nomor, k))
+			} else {
+				r.TaxCats[i] = k
+			}
+		}
 
 		// Objek penampung ("Lain-lain") tidak memberi tahu verifikator apa pun.
 		// Yang menutup lubangnya kolom keterangan, dan aturannya sama persis
@@ -456,6 +534,28 @@ func periksaKontak(r *Row) {
 // sini hanya nomor dan masa berlakunya, dan barisnya ditandai "berkas belum
 // diunggah" supaya verifikator tidak mengira ada yang bisa dibuka.
 func periksaDokumen(r *Row) {
+	// Dokumen identitas wajib — aturan yang sama dengan formulir registrasi.
+	// Vendor yang mendaftar sendiri tidak bisa menekan Kirim tanpa NPWP dan
+	// KTP; vendor impor tidak boleh lahir tanpa keduanya hanya karena ia
+	// masuk lewat pintu lain.
+	ada := map[string]bool{}
+	for _, d := range r.Docs {
+		ada[strings.ToLower(strings.TrimSpace(d["Document Type"]))] = true
+	}
+	kurang := []string{}
+	for _, jenis := range vendor.MandatoryDocTypes(
+		countryOr(r.Data["Country"]), r.Data["Record Type"],
+		r.Data["Vendor Tax Category"], r.Data["PKP Status"]) {
+		if !ada[strings.ToLower(jenis)] {
+			kurang = append(kurang, jenis)
+		}
+	}
+	if len(kurang) > 0 {
+		r.Errors = append(r.Errors, fmt.Sprintf(
+			"Dokumen wajib belum ada: %s — tambahkan barisnya di sheet %s",
+			strings.Join(kurang, ", "), SheetDocument))
+	}
+
 	for i, d := range r.Docs {
 		nomor := fmt.Sprintf("Dokumen #%d", i+1)
 
@@ -516,4 +616,14 @@ func periksaKembar(row *Row, judul string, dipakai map[string]string, terlihat m
 		return
 	}
 	terlihat[kunci] = row.Line
+}
+
+// hubunganSah menjawab apakah nilai Business Relationship dikenal ERP.
+func hubunganSah(v string) bool {
+	for _, x := range vendor.RelationshipValues() {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

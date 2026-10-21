@@ -21,7 +21,7 @@ export default function DocumentPreview({
 }: {
   /** Nama berkas asli, dipakai untuk menebak jenisnya. */
   fileName: string;
-  /** URL berkas lengkap dengan token. */
+  /** URL berkas (sesi dibawa cookie; backend bisa mengalihkan ke signed URL). */
   url: string;
   /** Nama dokumen untuk teks alternatif gambar. */
   label: string;
@@ -31,8 +31,12 @@ export default function DocumentPreview({
   const { t } = useI18n();
   const kind: FileKind = kindOf(fileName);
 
-  if (kind === "image") return <ImagePreview url={url} label={label} compact={compact} />;
-  if (kind === "pdf") return <PdfPreview url={url} label={label} compact={compact} />;
+  // key={url}: setiap berkas punya state pratinjaunya sendiri. Tanpa ini React
+  // memakai ulang komponen yang sama saat dokumennya diganti (berkas baru,
+  // nama baru) — dan tanda "gagal dimuat" milik berkas lama ikut menempel,
+  // sehingga gambar yang sebenarnya ada tidak pernah dicoba dimuat lagi.
+  if (kind === "image") return <ImagePreview key={url} url={url} label={label} compact={compact} />;
+  if (kind === "pdf") return <PdfPreview key={url} url={url} label={label} compact={compact} />;
 
   return (
     <div className="mt-2 flex items-center gap-2">
@@ -49,18 +53,51 @@ export default function DocumentPreview({
 
 // ================= Gambar =================
 
+/** URL yang sama dengan penanda percobaan, supaya peramban tidak memakai
+ *  jawaban gagal yang tersimpan dari percobaan sebelumnya. */
+function withAttempt(url: string, attempt: number): string {
+  if (attempt === 0) return url;
+  return url + (url.includes("?") ? "&" : "?") + "r=" + attempt;
+}
+
+/** Jumlah percobaan ulang otomatis sebelum menyerah. */
+const AUTO_RETRY = 2;
+
 function ImagePreview({ url, label, compact }: { url: string; label: string; compact: boolean }) {
   const { t } = useI18n();
   const [zoomed, setZoomed] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  const src = withAttempt(url, attempt);
 
-  if (failed) {
+  // Kegagalan pertama sering hanya sesaat: penyimpanan berkas baru menyala,
+  // signed URL kedaluwarsa di tengah jalan, atau puluhan gambar dimuat
+  // bersamaan. Dicoba ulang dua kali dengan jeda sebelum menyatakan gagal.
+  const onError = () => {
+    if (attempt < AUTO_RETRY) {
+      setTimeout(() => setAttempt((n) => n + 1), 800 * (attempt + 1));
+      return;
+    }
+    setState("failed");
+  };
+
+  if (state === "failed") {
     return (
-      <div className="mt-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <a href={url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-jne-red hover:underline">
           {t("Buka gambar →")}
         </a>
-        <span className="ml-2 text-[11px] text-zinc-400">{t("(pratinjau gagal dimuat)")}</span>
+        <button
+          type="button"
+          onClick={() => {
+            setState("loading");
+            setAttempt((n) => n + 1);
+          }}
+          className="text-xs font-semibold text-jne-navy hover:underline"
+        >
+          {t("Coba muat ulang")}
+        </button>
+        <span className="text-[11px] text-zinc-400">{t("(pratinjau gagal dimuat)")}</span>
       </div>
     );
   }
@@ -70,25 +107,30 @@ function ImagePreview({ url, label, compact }: { url: string; label: string; com
       <button
         onClick={() => setZoomed(true)}
         title={t("Klik untuk memperbesar")}
-        className="group mt-2 block overflow-hidden rounded-lg border border-jne-border bg-jne-bg/40 transition-all hover:border-jne-red/40 hover:shadow-sm"
+        className="group mt-2 block w-full overflow-hidden rounded-lg border border-jne-border bg-jne-bg/40 transition-all hover:border-jne-red/40 hover:shadow-sm"
       >
-        {/* Memakai <img> biasa, bukan next/image: berkas ini butuh token pada
-            URL-nya dan tidak boleh lewat optimizer Next.js. */}
+        {state === "loading" && (
+          <span className={`block w-full animate-pulse bg-jne-bg ${compact ? "h-32" : "h-56"}`} aria-hidden />
+        )}
+        {/* Memakai <img> biasa, bukan next/image: berkas ini dibuka lewat
+            sesi (cookie) dan signed URL, dan tidak boleh lewat optimizer Next.js. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={url}
+          key={src}
+          src={src}
           alt={label}
-          onError={() => setFailed(true)}
+          onLoad={() => setState("ok")}
+          onError={onError}
           className={`w-full object-contain transition-transform group-hover:scale-[1.02] ${
             compact ? "max-h-32" : "max-h-56"
-          }`}
+          } ${state === "ok" ? "" : "h-0"}`}
         />
         <span className="block bg-white px-2 py-1 text-left text-[10px] font-semibold text-zinc-400">
           {t("Klik untuk memperbesar")}
         </span>
       </button>
 
-      {zoomed && <Lightbox url={url} label={label} onClose={() => setZoomed(false)} />}
+      {zoomed && <Lightbox url={src} label={label} onClose={() => setZoomed(false)} />}
     </>
   );
 }
@@ -153,13 +195,24 @@ function PdfPreview({ url, label, compact }: { url: string; label: string; compa
   // PDF tidak dimuat otomatis: satu halaman verifikasi bisa berisi banyak
   // dokumen, dan memuat semuanya sekaligus membuat halaman berat.
   const [open, setOpen] = useState(false);
+  // Dinaikkan setiap kali dibuka, supaya iframe meminta signed URL baru —
+  // URL lama bisa sudah kedaluwarsa bila halaman dibiarkan terbuka lama.
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const src = withAttempt(url, attempt);
 
   return (
     <div className="mt-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-jne-red">PDF</span>
         <button
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (!open) {
+              setLoaded(false);
+              setAttempt((n) => n + 1);
+            }
+            setOpen((v) => !v);
+          }}
           className="text-xs font-semibold text-jne-red hover:underline"
         >
           {open ? t("Sembunyikan isi") : t("Lihat isi dokumen")}
@@ -170,12 +223,20 @@ function PdfPreview({ url, label, compact }: { url: string; label: string; compa
       </div>
 
       {open && (
-        <div className="mt-2 overflow-hidden rounded-lg border border-jne-border bg-jne-bg/40">
+        <div className="relative mt-2 overflow-hidden rounded-lg border border-jne-border bg-jne-bg/40">
+          {!loaded && (
+            <p className="absolute inset-x-0 top-3 text-center text-[11px] text-zinc-400">{t("Memuat dokumen…")}</p>
+          )}
           <iframe
-            src={url}
+            key={src}
+            src={src}
             title={label}
-            className={`w-full ${compact ? "h-64" : "h-[32rem]"}`}
+            onLoad={() => setLoaded(true)}
+            className={`relative w-full ${compact ? "h-64" : "h-[32rem]"}`}
           />
+          <p className="border-t border-jne-border bg-white px-2 py-1 text-[10px] text-zinc-400">
+            {t("Isi tidak tampil? Gunakan \"Buka di tab baru\".")}
+          </p>
         </div>
       )}
     </div>

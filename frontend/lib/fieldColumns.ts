@@ -68,6 +68,29 @@ export const MAPPING_COLUMNS: { col: string; label: string }[] = [
   { col: "kode_boq", label: "Kode Pajak dalam BOQ" },
 ];
 
+/**
+ * Kolom objek pajak yang HANYA bisa diubah tim internal: tarif & kategori PPh
+ * khusus vendor ini. Kosong = ikut tabel objek pajaknya.
+ *
+ * Tidak ada di MAPPING_COLUMNS karena supplier tidak boleh menentukan
+ * potongan pajaknya sendiri — server juga menolaknya (vendor.IsStaffOnlyField).
+ */
+export const STAFF_MAPPING_COLUMNS: { col: string; label: string }[] = [
+  { col: "rate_override", label: "Tarif PPh Khusus (%)" },
+  { col: "pph_category_override", label: "Kategori PPh Khusus" },
+];
+
+/** Kolom yang boleh dikosongkan untuk kembali ke nilai tabel. */
+export function isOverrideColumn(fixKey: string): boolean {
+  return STAFF_MAPPING_COLUMNS.some((c) => fixKey.endsWith(`.${c.col}`));
+}
+
+/** columnsOf ditambah kolom khusus tim internal (koreksi dari panel verifikasi). */
+export function staffColumnsOf(reviewKey: string): { col: string; label: string }[] {
+  const cols = columnsOf(reviewKey);
+  return reviewKey.startsWith("mapping.") ? [...cols, ...STAFF_MAPPING_COLUMNS] : cols;
+}
+
 /** Kolom yang membentuk satu baris data majemuk; kosong untuk nilai tunggal. */
 export function columnsOf(reviewKey: string): { col: string; label: string }[] {
   if (reviewKey.startsWith("contact.")) return CONTACT_COLUMNS;

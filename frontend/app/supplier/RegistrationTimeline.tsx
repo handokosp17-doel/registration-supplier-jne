@@ -23,23 +23,18 @@ interface Step {
 }
 
 /**
- * Lima langkah, selalu kelimanya.
+ * Tiga langkah dasar (Terkirim → Diverifikasi → Disetujui), ditambah dua
+ * langkah perubahan data HANYA bila supplier pernah mengajukan ubah data.
  *
- * Dulu langkah keempat hanya muncul saat ada permintaan ubah data, dan hilang
- * lagi begitu diputuskan — jadi linimasanya MUNDUR: "Perubahan diajukan"
- * menghilang dan tampilannya kembali seperti sebelum pengajuan itu ada.
- * Padahal keputusannya justru peristiwa yang paling ingin diketahui
- * supplier, dan rel yang berubah panjang membuat perjalanannya sulit dibaca
- * sebagai satu garis.
- *
- * Sekarang keputusan mengisi langkah KELIMA. Pengajuan berikutnya
- * mengembalikannya ke langkah empat, lalu keputusannya mengisi kelima lagi —
- * berputar di dua langkah terakhir, tanpa pernah memendekkan relnya.
+ * Supplier yang belum pernah mengajukan perubahan tidak perlu melihat dua
+ * langkah abu-abu "Perubahan diajukan — Belum ada" yang tidak berarti apa pun
+ * baginya. Begitu ia mengajukan, langkah 4 & 5 muncul dan tetap ada: keputusan
+ * mengisi langkah kelima, pengajuan berikutnya kembali ke langkah empat —
+ * relnya tidak pernah memendek lagi.
  *
  * Tidak satu pun captionnya menyebut tim. Verifikasi paralel tiga tim adalah
  * cara JNE bekerja di dalam; dari luar yang bisa dijawab hanya "sudah sampai
- * mana", dan "2 dari 3 bagian selesai" hanya menimbulkan pertanyaan yang tidak
- * ada jawabannya di sisi supplier: bagian mana, oleh siapa, kenapa lama.
+ * mana".
  */
 function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: Record<string, string | number>) => string): Step[] {
   const status = v.status ?? "submitted";
@@ -48,6 +43,9 @@ function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: R
   const pending = v.edit_request_status === "pending";
   const lastChange = v.last_change_status ?? "";
   const lastChangeAt = v.last_change_at ?? "";
+  // Pernah mengajukan ubah data: sedang menunggu, sedang dibuka, atau sudah
+  // diputuskan. Hanya saat itu langkah 4 & 5 ditampilkan.
+  const adaAjuan = pending || v.edit_request_status === "approved" || lastChange !== "";
 
   // Langkah 4 & 5 sama untuk setiap cabang status di bawah, jadi disusun
   // sekali di sini.
@@ -67,13 +65,14 @@ function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: R
     return { label: t("Perubahan diterapkan"), caption: lastChangeAt || "—", state: "done" };
   })();
 
+  const lanjutan: Step[] = adaAjuan ? [ajuan, hasil] : [];
+
   if (status === "draft") {
     return [
       { label: t("Dibuat"), caption: v.created_at, state: "done" },
       { label: t("Dikirim"), caption: t("Belum dikirim"), state: "active" },
       { label: t("Diverifikasi"), caption: t("Menunggu giliran"), state: "todo" },
       { label: t("Disetujui"), caption: "—", state: "todo" },
-      { label: t("Perubahan selesai"), caption: "—", state: "todo" },
     ];
   }
 
@@ -88,8 +87,7 @@ function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: R
         state: "alert",
       },
       { label: t("Disetujui"), caption: "—", state: "todo" },
-      ajuan,
-      hasil,
+      ...lanjutan,
     ];
   }
 
@@ -98,8 +96,7 @@ function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: R
       terkirim,
       { label: t("Diverifikasi"), caption: t("Sedang diperiksa"), state: "active" },
       { label: t("Disetujui"), caption: "—", state: "todo" },
-      ajuan,
-      hasil,
+      ...lanjutan,
     ];
   }
 
@@ -108,8 +105,7 @@ function buildSteps(v: Vendor, t: (s: string) => string, tf: (s: string, vars: R
     terkirim,
     { label: t("Diverifikasi"), caption: t("Selesai"), state: "done" },
     { label: t("Disetujui"), caption: decided || "—", state: "done" },
-    ajuan,
-    hasil,
+    ...lanjutan,
   ];
 }
 

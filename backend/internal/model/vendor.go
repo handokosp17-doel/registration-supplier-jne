@@ -72,6 +72,13 @@ type TaxMapping struct {
 	// Kosong untuk objek pajak yang namanya sudah menjelaskan dirinya sendiri.
 	Note string `json:"note"`
 
+	// Tarif & Kategori PPh khusus untuk objek pajak vendor INI saja, diisi tim
+	// internal. nil / "" berarti ikut tabel referensi (Rate & PphCategory di
+	// atas). Rate & PphCategory tetap berisi nilai tabel supaya layar bisa
+	// menunjukkan "1,5% — tabel 2%".
+	RateOverride        *float64 `json:"rate_override"`
+	PphCategoryOverride string   `json:"pph_category_override"`
+
 	// Sertifikat Khusus yang dipilih supplier untuk objek pajak ini, bila ada.
 	// Tarifnya menggantikan Rate di atas — itulah gunanya Sertifikat Khusus.
 	ProvisionID       *int     `json:"special_provision_id"`
@@ -87,11 +94,34 @@ type TaxMapping struct {
 // tidak boleh dipakai begitu saja di mana pun. Fungsi ini satu-satunya jawaban
 // atas "berapa tarifnya" supaya panel verifikasi, export, dan ringkasan tidak
 // bisa berbeda.
+//
+// Urutannya: tarif khusus vendor → Sertifikat Khusus → tabel referensi. Tarif
+// khusus paling atas karena ia keputusan paling spesifik — ditetapkan tim
+// internal untuk objek pajak vendor ini saja, sesudah Sertifikat Khususnya pun
+// sudah terlihat.
 func (m TaxMapping) EffectiveRate() *float64 {
+	if m.RateOverride != nil {
+		return m.RateOverride
+	}
 	if m.ProvisionID != nil {
 		return m.ProvisionRate
 	}
 	return m.Rate
+}
+
+// EffectivePphCategory = kategori PPh yang benar-benar berlaku: khusus bila
+// ada, kalau tidak ikut tabel.
+func (m TaxMapping) EffectivePphCategory() string {
+	if m.PphCategoryOverride != "" {
+		return m.PphCategoryOverride
+	}
+	return m.PphCategory
+}
+
+// HasCustomTax menjawab apakah objek pajak ini menyimpang dari tabel — dipakai
+// panel verifikasi untuk menandainya, supaya tim pajak melihatnya.
+func (m TaxMapping) HasCustomTax() bool {
+	return m.RateOverride != nil || m.PphCategoryOverride != ""
 }
 
 // BankAccount = satu rekening bank milik vendor.
@@ -208,18 +238,6 @@ type Vendor struct {
 	// dan itu harus terbaca, bukan disamarkan.
 	ImportedBy string  `json:"imported_by"`
 	ImportedAt *string `json:"imported_at"`
-
-	// Registrasi yang dinonaktifkan tim internal: barisnya tetap ada dan tetap
-	// bisa dibaca, tetapi tidak lagi dipakai pengadaan. Ini tahap satu dari dua
-	// tahap penghapusan (lihat vendor/removal.go).
-	//
-	// String kosong berarti aktif. Dipakai apa adanya sebagai penanda, bukan
-	// pointer, karena satu-satunya pertanyaan yang ditanyakan kepadanya adalah
-	// "sudah dinonaktifkan atau belum" — dan dua cara menulis "belum" (nil dan
-	// "") hanya menghasilkan dua cara memeriksanya.
-	DeactivatedAt      string `json:"deactivated_at"`
-	DeactivatedBy      string `json:"deactivated_by"`
-	DeactivationReason string `json:"deactivation_reason"`
 
 	ValidUntil    *string `json:"valid_until"`
 	ValiditySetBy string  `json:"validity_set_by"`

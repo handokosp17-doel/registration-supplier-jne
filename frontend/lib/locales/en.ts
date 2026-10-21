@@ -18,6 +18,7 @@ export const en: Record<string, string> = {
   "Batal": "Cancel",
   "Simpan": "Save",
   "Tutup": "Close",
+  "Kebijakan Privasi": "Privacy Policy",
   "Beranda": "Home",
   "Masuk": "Sign in",
   "Daftar": "Register",
@@ -338,6 +339,16 @@ export const en: Record<string, string> = {
   "Klik untuk memperbesar": "Click to enlarge",
   "Klik di luar gambar atau tekan Esc untuk menutup":
     "Click outside the image or press Esc to close",
+  "Kirim data supplier ini?": "Submit this supplier's data?",
+  "Kirim pendaftaran?": "Submit registration?",
+  "Data akan masuk antrean verifikasi tim JNE, dan akun supplier dibuatkan bila emailnya belum terdaftar. Pastikan seluruh isian dan dokumen sudah benar.":
+    "The data will enter JNE's verification queue, and a supplier account is created if the email isn't registered yet. Make sure all fields and documents are correct.",
+  "Setelah dikirim, data tidak bisa diubah sampai selesai diverifikasi tim JNE. Pastikan seluruh isian dan dokumen sudah benar.":
+    "Once submitted, the data can't be changed until JNE has finished verifying it. Make sure all fields and documents are correct.",
+  "Ya, Kirim": "Yes, Submit",
+  "Coba muat ulang": "Try again",
+  "Memuat dokumen…": "Loading document…",
+  "Isi tidak tampil? Gunakan \"Buka di tab baru\".": "Content not showing? Use \"Open in new tab\".",
   "(pratinjau gagal dimuat)": "(preview failed to load)",
   "(tidak bisa dipratinjau di browser)": "(cannot be previewed in the browser)",
   "Tutup ✕": "Close ✕",
@@ -550,7 +561,6 @@ export const en: Record<string, string> = {
   "Hapus objek pajak": "Remove tax object",
   "Pilih Metode Pembayaran": "Select a payment method",
   "Transfer Bank": "Bank Transfer",
-  "Tunai": "Cash",
   "Nomor Rekening Bank": "Bank Account Number",
   "Sesuai buku tabungan": "As printed in the bank book",
   "Nama Bank (otomatis)": "Bank Name (automatic)",
@@ -646,7 +656,10 @@ export const en: Record<string, string> = {
   "KTP": "ID Card (KTP)",
   "NIB": "Business ID (NIB)",
   "Akta Pendirian": "Deed of Establishment",
+  "Surat Pernyataan Rekening dari Bank (Bermaterai)": "Bank Account Statement Letter (with duty stamp)",
   "Buku Rekening / Rekening Koran": "Bank Book / Statement",
+  "Surat pernyataan/keterangan rekening yang diterbitkan bank untuk {rekening}, atas nama pemilik rekening, dan bermaterai.":
+    "Account statement/reference letter issued by the bank for {rekening}, in the account holder's name, with a duty stamp (meterai).",
   "Surat Keterangan Non PKP": "Non-PKP Statement Letter",
   "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)":
     "Business Entity / Competency Certificate (SBU)",
@@ -708,7 +721,6 @@ export const en: Record<string, string> = {
   // tampil apa adanya karena tidak ada di kamus.
   "Head Office": "Head Office",
   "Bank Transfer": "Bank Transfer",
-  "Cash": "Cash",
   "IDR": "IDR",
   "(kosong)": "(empty)",
   "revisi {n}": "revision {n}",
@@ -738,9 +750,6 @@ export const en: Record<string, string> = {
   "Santoso": "Smith",
   "Kosongkan bila hanya punya satu nama": "Leave blank if they have only one name",
   "Nama depan{suffix} wajib diisi.": "First name{suffix} is required.",
-  // ---------- Pembayaran tunai ----------
-  "Pembayaran tunai tidak memerlukan rekening bank. Kolom Bank Grup, nama pemilik, dan nomor rekening ditiadakan, dan Buku Rekening tidak perlu diunggah di langkah Dokumen.":
-    "Cash payments don't need a bank account. The Bank Group, account holder and account number fields are removed, and no bank book is required at the Documents step.",
 
   // ---------- Desain baru: beranda, autentikasi, dashboard ----------
   // ---------- Beranda ----------

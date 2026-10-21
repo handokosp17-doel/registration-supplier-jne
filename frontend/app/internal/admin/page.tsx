@@ -23,7 +23,6 @@
 // admin aktif yang terakhir.
 
 import { useCallback, useEffect, useState } from "react";
-import PasswordField from "@/components/PasswordField";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,8 +31,9 @@ import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth"
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
 import TaxPanel from "./TaxPanel";
+import AuditPanel from "./AuditPanel";
 
-type Tab = "users" | "tax";
+type Tab = "users" | "tax" | "audit";
 
 export default function AdminSettingsPage() {
   const guard = useAdminGuard();
@@ -81,9 +81,16 @@ function Settings() {
       <div className="mb-4 flex flex-wrap gap-2">
         <TabButton label="Pengguna" active={tab === "users"} onClick={() => setTab("users")} />
         <TabButton label="Data Pajak" active={tab === "tax"} onClick={() => setTab("tax")} />
+        <TabButton label="Audit Log" active={tab === "audit"} onClick={() => setTab("audit")} />
       </div>
 
-      {tab === "users" ? <UsersPanel onExpired={onExpired} /> : <TaxPanel onExpired={onExpired} />}
+      {tab === "users" ? (
+        <UsersPanel onExpired={onExpired} />
+      ) : tab === "tax" ? (
+        <TaxPanel onExpired={onExpired} />
+      ) : (
+        <AuditPanel onExpired={onExpired} />
+      )}
     </Shell>
   );
 }
@@ -98,7 +105,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <div className="hidden sm:block h-8 w-px bg-jne-border" />
             <div className="hidden min-w-0 sm:block">
               <h1 className="text-sm font-bold text-jne-navy">Pengaturan</h1>
-              <p className="truncate text-[11px] text-zinc-400">Akun internal & data pajak</p>
+              <p className="truncate text-[11px] text-zinc-400">Akun internal, data pajak & audit log</p>
             </div>
           </div>
           <Link
@@ -175,6 +182,17 @@ function UsersPanel({ onExpired }: { onExpired: () => void }) {
     }
   };
 
+  const kirimAktivasi = async (u: StaffUser) => {
+    setNote(null);
+    try {
+      const d = await adminJson<{ message: string }>(`/api/admin/users/${u.id}/activation`, { method: "POST" });
+      setNote({ ok: true, text: d.message });
+    } catch (e) {
+      if (isSessionExpired(e)) return onExpired();
+      setNote({ ok: false, text: e instanceof Error ? e.message : "Gagal mengirim ulang aktivasi" });
+    }
+  };
+
   const hapus = async (u: StaffUser) => {
     setNote(null);
     try {
@@ -225,7 +243,7 @@ function UsersPanel({ onExpired }: { onExpired: () => void }) {
             <tr>
               <th className="px-4 py-3 font-bold">Username</th>
               <th className="px-4 py-3 font-bold">Role</th>
-              <th className="px-4 py-3 font-bold">Email ringkasan</th>
+              <th className="px-4 py-3 font-bold">Email</th>
               <th className="px-4 py-3 font-bold">Status</th>
               <th className="px-4 py-3 font-bold"></th>
             </tr>
@@ -238,7 +256,16 @@ function UsersPanel({ onExpired }: { onExpired: () => void }) {
                 </td>
               </tr>
             ) : (
-              users.map((u) => <UserRow key={u.id} u={u} roles={roles} onSave={save} onDelete={hapus} />)
+              users.map((u) => (
+                <UserRow
+                  key={u.id}
+                  u={u}
+                  roles={roles}
+                  onSave={save}
+                  onDelete={hapus}
+                  onResendActivation={kirimAktivasi}
+                />
+              ))
             )}
           </tbody>
         </table>
@@ -252,11 +279,13 @@ function UserRow({
   roles,
   onSave,
   onDelete,
+  onResendActivation,
 }: {
   u: StaffUser;
   roles: AssignableRole[];
   onSave: (u: StaffUser, patch: Partial<StaffUser>) => void;
   onDelete: (u: StaffUser) => void;
+  onResendActivation: (u: StaffUser) => void;
 }) {
   const [username, setUsername] = useState(u.username);
   const [role, setRole] = useState(u.role);
@@ -285,15 +314,32 @@ function UserRow({
         <input className={cellCls} value={email} placeholder="—" onChange={(e) => setEmail(e.target.value)} />
       </td>
       <td className="px-4 py-2.5">
+        {/* Nonaktif menang atas belum aktivasi: akun yang dimatikan superadmin
+            tetap tidak bisa masuk sekalipun tautannya dibuka. */}
         <span
-          className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${
-            u.active ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"
+          className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${
+            !u.active
+              ? "bg-zinc-100 text-zinc-500"
+              : u.activated
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-amber-50 text-amber-700"
           }`}
         >
-          {u.active ? "Aktif" : "Nonaktif"}
+          {!u.active ? "Nonaktif" : u.activated ? "Aktif" : "Menunggu aktivasi"}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-2.5 text-right">
+        {!u.activated && (
+          <button
+            type="button"
+            disabled={changed}
+            title={changed ? "Simpan perubahan email lebih dulu" : "Kirim tautan aktivasi baru ke email akun ini"}
+            onClick={() => onResendActivation(u)}
+            className="mr-2 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-all hover:bg-amber-50 disabled:opacity-30"
+          >
+            Kirim ulang aktivasi
+          </button>
+        )}
         <button
           type="button"
           disabled={!changed}
@@ -355,7 +401,6 @@ function AddUserForm({
   onExpired: () => void;
 }) {
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [role, setRole] = useState(roles[0]?.role ?? "admin");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -368,7 +413,7 @@ function AddUserForm({
       const d = await adminJson<{ message: string }>("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password, role, email }),
+        body: JSON.stringify({ username, role, email }),
       });
       onDone(d.message);
     } catch (e) {
@@ -381,26 +426,14 @@ function AddUserForm({
 
   return (
     <div className="mb-4 rounded-2xl border border-jne-border bg-white p-4 shadow-sm">
-      <p className="mb-3 text-sm font-bold text-jne-navy">Akun Baru</p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <p className="text-sm font-bold text-jne-navy">Akun Baru</p>
+      <p className="mb-3 mt-1 text-xs leading-relaxed text-zinc-500">
+        Password awal diisi otomatis dengan password default. Tautan aktivasi dan password tersebut dikirim ke email
+        di bawah; pemiliknya baru bisa masuk setelah aktivasi, lalu wajib membuat password sendiri.
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Username">
           <input className={cellCls} value={username} onChange={(e) => setUsername(e.target.value)} />
-        </Field>
-        <Field label="Password awal">
-          {/* Password hanya ditetapkan di sini, sekali. Superadmin tidak bisa
-              membacanya kembali dan tidak bisa menggantinya nanti — sesudah
-              akunnya jadi, password adalah urusan pemiliknya. */}
-          {/* Bisa dilihat sebelum disimpan. Password ini hanya ditetapkan
-              sekali dan tidak bisa dibaca kembali sesudahnya — salah ketik di
-              sini berarti akun yang baru dibuat langsung tidak bisa dipakai,
-              dan pemiliknya harus dibuatkan ulang. */}
-          <PasswordField
-            value={password}
-            onChange={setPassword}
-            className={cellCls}
-            placeholder="minimal 8 karakter"
-            autoComplete="new-password"
-          />
         </Field>
         <Field label="Role">
           <select className={cellCls} value={role} onChange={(e) => setRole(e.target.value)}>
@@ -411,8 +444,14 @@ function AddUserForm({
             ))}
           </select>
         </Field>
-        <Field label="Email ringkasan">
-          <input className={cellCls} value={email} placeholder="opsional" onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Email">
+          <input
+            type="email"
+            className={cellCls}
+            value={email}
+            placeholder="nama@jne.co.id"
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </Field>
       </div>
 
@@ -428,11 +467,11 @@ function AddUserForm({
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !username.trim() || !email.trim()}
           onClick={() => void submit()}
           className="rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
         >
-          {busy ? "Menyimpan…" : "Buat Akun"}
+          {busy ? "Menyimpan…" : "Buat Akun & Kirim Aktivasi"}
         </button>
       </div>
     </div>

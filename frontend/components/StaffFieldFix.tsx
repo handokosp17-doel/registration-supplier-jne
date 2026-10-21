@@ -26,7 +26,7 @@
 import { useState } from "react";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
-import { columnsOf, fixKeysOf } from "@/lib/fieldColumns";
+import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
 import { currentValue, ADDRESS_KEYS } from "../app/supplier/registrations/[id]/fieldKeys";
 import { FieldRef, Vendor } from "@/lib/types";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
@@ -71,7 +71,7 @@ export default function StaffFieldFix({
   const { ruleFor } = useFieldRules(vendor.country);
   const { refs: taxRefs, provisions: taxProvisions } = useTaxReference();
 
-  const columns = columnsOf(field.key);
+  const columns = staffColumnsOf(field.key);
   const keys = fixKeysOf(field.key);
   const valueOf = (fk: string) => draft[fk] ?? currentValue(vendor, fk);
   const write = (fk: string, val: string) => setDraft((d) => ({ ...d, [fk]: val }));
@@ -97,7 +97,11 @@ export default function StaffFieldFix({
 
   const simpan = async () => {
     const berubah = Object.fromEntries(
-      Object.entries(draft).filter(([fk, val]) => val.trim() !== "" && val !== currentValue(vendor, fk)),
+      // Kolom tarif/kategori khusus boleh dikosongkan: artinya kembali ikut
+      // tabel. Kolom lain yang dikosongkan dianggap tidak diubah.
+      Object.entries(draft).filter(
+        ([fk, val]) => (val.trim() !== "" || isOverrideColumn(fk)) && val.trim() !== currentValue(vendor, fk).trim(),
+      ),
     );
     if (Object.keys(berubah).length === 0) {
       tutup();
@@ -165,6 +169,16 @@ export default function StaffFieldFix({
                 ) : (
                   <FieldEditor rule={rule} value={valueOf(fk)} onChange={(val) => write(fk, val)} />
                 )}
+                {col === "rate_override" && mappingRow && (
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Tarif tabel: {tarifTabel(mappingRow.rate, mappingRow.rate_note)} — kosongkan untuk ikut tabel.
+                  </p>
+                )}
+                {col === "pph_category_override" && mappingRow && (
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Kategori tabel: {mappingRow.pph_category || "-"} — kosongkan untuk ikut tabel.
+                  </p>
+                )}
                 {err && <p className="mt-1 text-[11px] font-medium text-jne-red">{err}</p>}
               </label>
             );
@@ -207,4 +221,10 @@ export default function StaffFieldFix({
       </div>
     </div>
   );
+}
+
+/** Tarif tabel dalam persen, untuk petunjuk di bawah kolom tarif khusus. */
+function tarifTabel(rate: number | null, note: string): string {
+  if (rate === null || rate === undefined) return note || "-";
+  return `${String(Math.round(rate * 100 * 10000) / 10000).replace(".", ",")}%`;
 }

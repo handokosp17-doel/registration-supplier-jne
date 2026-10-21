@@ -16,8 +16,8 @@ services:
     image: axllent/mailpit:latest
     container_name: mailpit
     ports:
-      - "1025:1025" # SMTP — tujuan pengiriman dari backend
-      - "8025:8025" # Web UI — buka http://localhost:8025 untuk membaca emailnya
+      - "127.0.0.1:1025:1025" # SMTP — tujuan pengiriman dari backend
+      - "127.0.0.1:8025:8025" # Web UI — buka http://localhost:8025 untuk membaca emailnya
     environment:
       # Simpan maksimal 500 email terakhir, sisanya dibuang otomatis.
       MP_MAX_MESSAGES: 500

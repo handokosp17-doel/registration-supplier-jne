@@ -8,9 +8,9 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
 import PasswordField from "@/components/PasswordField";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getAdminToken, saveAdminToken } from "@/lib/adminAuth";
+import { hasAdminSession, markAdminSession } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
-import { apiUrl } from "@/lib/apiBase";
+import { apiFetch } from "@/lib/apiBase";
 
 export default function AdminLoginPage() {
   return (
@@ -25,20 +25,27 @@ function LoginForm() {
   const params = useSearchParams();
 
   const { t } = useI18n();
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(params.get("username") ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   // ?expired=1 dipasang oleh guard saat sesi ditolak server.
-  const expired = params.get("expired") === "1" && !getAdminToken();
+  const expired = params.get("expired") === "1" && !hasAdminSession();
+  // Dipasang halaman aktivasi dan halaman ganti password sesudah berhasil.
+  const notice =
+    params.get("activated") === "1"
+      ? t("Akun Anda sudah aktif. Masuk dengan password dari email, lalu buat password Anda sendiri.")
+      : params.get("changed") === "1"
+        ? t("Password Anda sudah diganti. Silakan masuk dengan password baru.")
+        : "";
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const res = await fetch(apiUrl("/api/auth/login"), {
+      const res = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
@@ -46,8 +53,8 @@ function LoginForm() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || t("Login gagal"));
 
-      saveAdminToken(data.token);
-      router.replace(staffUrl());
+      markAdminSession();
+      router.replace(staffUrl(data.must_change_password ? "/change-password" : ""));
       return;
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Login gagal. Pastikan backend berjalan."));
@@ -75,6 +82,12 @@ function LoginForm() {
             </div>
           )}
 
+          {notice && !error && (
+            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800">
+              {notice}
+            </div>
+          )}
+
           {error && (
             <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-jne-red">
               {error}
@@ -90,7 +103,7 @@ function LoginForm() {
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
                 placeholder="jne_procurement"
-                autoFocus
+                autoFocus={!username}
               />
             </label>
 
@@ -101,6 +114,7 @@ function LoginForm() {
                 onChange={setPassword}
                 className={inputCls}
                 autoComplete="current-password"
+                autoFocus={!!username}
               />
             </label>
 

@@ -16,7 +16,7 @@ import { COUNTRIES } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/currencies";
 import { blockOwns, FieldBlock, FieldRule } from "@/lib/types";
 import { Translate, useI18n } from "@/lib/i18n";
-import { apiUrl } from "@/lib/apiBase";
+import { apiFetch } from "@/lib/apiBase";
 
 export const fixInputCls =
   "w-full rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";
@@ -45,7 +45,7 @@ export function useFieldRules(country?: string) {
   useEffect(() => {
     let alive = true;
     const q = country ? `?country=${encodeURIComponent(country)}` : "";
-    fetch(apiUrl(`/api/reference/field-rules${q}`))
+    apiFetch(`/api/reference/field-rules${q}`)
       .then((r) => r.json())
       .then((d: RulesResponse) => {
         if (alive) setData(d);

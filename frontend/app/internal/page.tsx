@@ -319,6 +319,13 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 harian verifikator, tetapi menempati sudut yang paling sering
                 dilihat. EmailQueuePanel-nya sendiri masih ada di repo dan bisa
                 dipasang kembali di halaman khusus admin bila dibutuhkan. */}
+            <Link
+              href={staffUrl("/change-password")}
+              title="Ganti password akun Anda"
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-500 transition-all duration-200 hover:bg-jne-bg hover:text-jne-navy"
+            >
+              {t("Ganti Password")}
+            </Link>
             <button
               onClick={onLogout}
               title={t("Keluar dari dashboard")}
@@ -1108,24 +1115,6 @@ function RelationshipCell({
  * berarti "tiga tim sudah mencentang bagiannya", dan dua hal berbeda yang
  * tampil sama adalah cara paling rapi untuk menyesatkan orang.
  */
-/**
- * Lencana registrasi yang dinonaktifkan tim internal.
- *
- * Barisnya tetap ada di daftar, karena "pernah ada vendor ini" adalah jawaban
- * yang masih dicari orang. Yang harus terbaca sekilas adalah bahwa ia tidak
- * boleh dipakai lagi — tanpa ini, satu-satunya cara mengetahuinya adalah
- * membuka halaman detailnya satu per satu.
- */
-function DeactivatedTag({ v }: { v: Vendor }) {
-  const { t } = useI18n();
-  if (!v.deactivated_at) return null;
-  return (
-    <span className="mt-1 inline-flex rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-700">
-      {t("Nonaktif")}
-    </span>
-  );
-}
-
 function ImportedTag({ v }: { v: Vendor }) {
   const { t, tf } = useI18n();
   if (!v.imported_by) return null;
@@ -1237,7 +1226,6 @@ function VendorRow({
       <td className="px-5 py-3.5">
         <p className="font-semibold text-jne-navy">{v.vendor_name}</p>
         <RegNo v={v} />
-        <DeactivatedTag v={v} />
         <ImportedTag v={v} />
       </td>
 

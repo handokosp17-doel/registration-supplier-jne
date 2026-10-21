@@ -123,6 +123,42 @@ Kalau Anda tidak meminta ini, abaikan email ini — password lama Anda tetap ber
 	SendAsyncKind(to, KindReset, "[JNE] Atur Ulang Password Portal Supplier", body)
 }
 
+// ================= Akun staf JNE =================
+
+// StaffActivationEmail dikirim saat superadmin menambahkan akun staf baru, dan
+// lagi setiap kali ia menekan "Kirim ulang aktivasi".
+//
+// Password defaultnya ikut ditulis karena memang itu yang dipakai untuk login
+// pertama. Yang membuatnya aman dikirim: akun belum bisa dipakai sebelum
+// tautan aktivasinya dibuka — dan tautan itu hanya ada di inbox ini — lalu
+// pada login pertama pemiliknya wajib mengganti password tersebut.
+func StaffActivationEmail(to, username, roleLabel, password, link string) {
+	hours := int(config.Get().Accounts.ActivationTTL.Hours())
+
+	body := fmt.Sprintf(`Halo,
+
+Admin sudah membuatkan akun Dashboard Staf JNE untuk Anda.
+
+        Username : %s
+        Role     : %s
+        Password : %s
+
+Langkah berikutnya:
+
+1. Aktifkan akun lewat tautan ini (berlaku %d jam, sekali pakai):
+
+%s
+
+2. Masuk dengan username dan password di atas.
+3. Anda akan langsung diminta membuat password sendiri.
+
+Kalau Anda merasa tidak seharusnya menerima email ini, abaikan saja dan beri
+tahu admin — akun yang tidak diaktivasi tidak bisa dipakai masuk.%s`,
+		username, roleLabel, password, hours, link, signature)
+
+	SendAsyncKind(to, KindStaffActivation, "[JNE] Aktivasi akun Dashboard Staf", body)
+}
+
 // ================= Status registrasi =================
 
 // RegistrationSubmitted = konfirmasi registrasi masuk antrean verifikasi.
@@ -334,6 +370,40 @@ Pantau statusnya di:
 		changeList(fields), portalURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] Perubahan Data %s Disetujui", v.RegistrationNo), body)
+}
+
+// DataCorrectedByStaff mengabari supplier bahwa datanya dikoreksi tim internal.
+//
+// Isinya apa yang berubah, sebelum dan sesudah — memakai changeList yang sama
+// dengan email "permintaan perubahan disetujui", supaya dua email tentang
+// perubahan data terbaca dengan bentuk yang sama. Nama petugasnya TIDAK ikut:
+// supplier berhak tahu apa yang berubah pada datanya, bukan siapa di dalam JNE
+// yang mengetiknya.
+//
+// Diakhiri dengan jalan keluar yang konkret. Koreksi yang keliru hanya bisa
+// ditangkap oleh pemilik datanya sendiri, dan ia perlu tahu harus berbuat apa
+// kalau menemukannya.
+func DataCorrectedByStaff(to string, v *model.Vendor, fields []model.EditRequestField) {
+	body := fmt.Sprintf(`Halo %s,
+
+Sebagai informasi, tim JNE baru saja memperbarui sebagian data registrasi Anda.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang diperbarui (%d):
+
+%s
+Biasanya ini perbaikan kecil, seperti salah ketik, yang ditemukan saat
+pemeriksaan. Anda tidak perlu melakukan apa pun kalau datanya sudah benar.
+
+Kalau ada yang TIDAK sesuai dengan data Anda, ajukan permintaan ubah data lewat
+portal supplier — tim JNE akan meninjaunya:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, len(fields),
+		changeList(fields), portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Data %s diperbarui oleh tim JNE", v.RegistrationNo), body)
 }
 
 // EditRequestRejected dikirim ke supplier saat Procurement menolak permintaan.

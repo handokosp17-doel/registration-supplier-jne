@@ -212,8 +212,8 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 	details.add("Jenis Transaksi Pajak", m.ObjectCategory)
 	details.add("Objek Pajak Supplier", m.ObjectType)
 	details.add("Kualifikasi / Kondisi", m.Qualification)
-	details.add("Tarif PPh", FormatRate(m.EffectiveRate(), m.RateNote))
-	details.add("Kategori PPh", m.PphCategory)
+	details.add("Tarif PPh", tarifTampil(m))
+	details.add("Kategori PPh", kategoriTampil(m))
 	details.add("Keterangan Objek Pajak", m.Note)
 	details.add("Kode Pajak dalam BOQ", m.KodeBoq)
 	details.add("Sertifikat Khusus", m.ProvisionLabel)
@@ -223,9 +223,38 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 		Key:   fmt.Sprintf("mapping.%d", m.ID),
 		Label: label,
 		Value: join(m.TaxCategory, m.ObjectCategory, m.ObjectType, m.Qualification,
-			FormatRate(m.EffectiveRate(), m.RateNote)),
+			tarifTampil(m)),
 		Details: details,
 	}
+}
+
+// tarifTampil menulis tarif yang berlaku, dan bila ia tarif khusus, tarif
+// tabelnya ikut disebut: "1,5% (khusus · tabel 2%)".
+//
+// Tarif khusus yang tampil sendirian terlihat persis seperti tarif biasa, dan
+// verifikator pajak tidak punya cara tahu bahwa angka itu menyimpang dari
+// tabel — padahal justru itu yang harus ia nilai.
+func tarifTampil(m model.TaxMapping) string {
+	berlaku := FormatRate(m.EffectiveRate(), m.RateNote)
+	if m.RateOverride == nil {
+		return berlaku
+	}
+	return berlaku + " (khusus · tabel " + FormatRate(m.Rate, m.RateNote) + ")"
+}
+
+// kategoriTampil sama untuk kategori PPh.
+func kategoriTampil(m model.TaxMapping) string {
+	if m.PphCategoryOverride == "" {
+		return m.PphCategory
+	}
+	return m.PphCategoryOverride + " (khusus · tabel " + orStrip(m.PphCategory) + ")"
+}
+
+func orStrip(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 // requiredDocOf menggabungkan dokumen wajib objek pajaknya dengan dokumen
@@ -351,6 +380,7 @@ var taxDocumentTypes = map[string]bool{
 
 // bankDocumentTypes adalah dokumen yang menjadi urusan Treasury.
 var bankDocumentTypes = map[string]bool{
+	"Surat Pernyataan Rekening dari Bank (Bermaterai)": true,
 	"Buku Rekening / Rekening Koran": true,
 }
 

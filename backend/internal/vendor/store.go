@@ -32,16 +32,14 @@ SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_categ
        v.validity_set_by,
        to_char(v.validity_set_at, 'YYYY-MM-DD HH24:MI'),
        v.imported_by,
-       to_char(v.imported_at, 'YYYY-MM-DD HH24:MI'),
-       COALESCE(to_char(v.deactivated_at, 'YYYY-MM-DD HH24:MI'), ''),
-       COALESCE(v.deactivated_by, ''), COALESCE(v.deactivation_reason, '')
+       to_char(v.imported_at, 'YYYY-MM-DD HH24:MI')
 FROM vendors v
 LEFT JOIN vendor_users u ON u.id = v.owner_user_id`
 
 const selectMappings = `
 SELECT m.vendor_id, m.id, m.pph_reference_id, r.tax_category, r.object_category,
        r.object_type, r.qualification, r.rate, r.rate_note, r.pph_category, r.required_doc,
-       m.kode_boq, m.is_default, m.note,
+       m.kode_boq, m.is_default, m.note, m.rate_override, m.pph_category_override,
        m.special_provision_id, COALESCE(sp.label, ''), sp.rate,
        COALESCE(sp.required_doc, ''), COALESCE(sp.requires_validity, FALSE)
 FROM vendor_tax_mappings m
@@ -395,7 +393,6 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
 		&v.ValidUntil, &v.ValiditySetBy, &v.ValiditySetAt,
 		&v.ImportedBy, &v.ImportedAt,
-		&v.DeactivatedAt, &v.DeactivatedBy, &v.DeactivationReason,
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.
 	v.Contacts = []model.Contact{}
@@ -429,7 +426,7 @@ func attachMappings(index map[int]*model.Vendor) error {
 		var m model.TaxMapping
 		if err := rows.Scan(&vendorID, &m.ID, &m.PphReferenceID, &m.TaxCategory, &m.ObjectCategory,
 			&m.ObjectType, &m.Qualification, &m.Rate, &m.RateNote, &m.PphCategory, &m.RequiredDoc,
-			&m.KodeBoq, &m.IsDefault, &m.Note,
+			&m.KodeBoq, &m.IsDefault, &m.Note, &m.RateOverride, &m.PphCategoryOverride,
 			&m.ProvisionID, &m.ProvisionLabel, &m.ProvisionRate,
 			&m.ProvisionDoc, &m.ProvisionValidity); err != nil {
 			return err

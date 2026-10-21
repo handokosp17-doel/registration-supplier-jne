@@ -270,7 +270,7 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) {
 			w.writeRow(sheet, row, []any{
 				v.RegistrationNo, v.VendorName, m.TaxCategory,
 				m.ObjectCategory, m.ObjectType, m.Qualification,
-				review.FormatRate(m.EffectiveRate(), m.RateNote), m.PphCategory,
+				review.FormatRate(m.EffectiveRate(), m.RateNote), m.EffectivePphCategory(),
 				// Keterangan bebas supplier; terisi untuk objek pajak "Lain-lain",
 				// yang tanpa kalimat ini tidak bisa dibedakan satu sama lain.
 				m.Note, m.KodeBoq,

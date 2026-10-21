@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -63,7 +64,7 @@ var contactEditableColumns = map[string]bool{
 // tetap memegang persetujuannya, sehingga reviewer hanya perlu memeriksa yang
 // benar-benar berubah.
 func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string) error {
-	if err := writeField(tx, vendorID, revision, key, value, label, ActorSupplier); err != nil {
+	if _, err := writeField(tx, vendorID, revision, key, value, label, ActorSupplier); err != nil {
 		return err
 	}
 
@@ -98,11 +99,22 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 // Yang TETAP sama untuk keduanya: aturan pengisian, penulis kolomnya, dan
 // pencatatan riwayat. Itu yang membuat satu nilai tidak bisa sah lewat satu
 // pintu dan ditolak lewat pintu lainnya.
-func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor string) error {
+//
+// Mengembalikan isi SEBELUMNYA, dalam bentuk yang sama dengan yang tercatat di
+// riwayat. Koreksi tim internal memakainya untuk memberi tahu supplier apa yang
+// berubah pada datanya — "sebelum → sesudah", bukan cuma "ada yang diubah".
+func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor string) (string, error) {
 	// Aturan pengisian dipakai bersama form registrasi, jadi nilai yang lolos di
 	// sini pasti juga lolos kalau diketik saat mendaftar (lihat rules.go).
 	if err := ValidateFieldValue(key, value); err != nil {
-		return err
+		return "", err
+	}
+	// Tarif & kategori PPh khusus hanya boleh ditulis tim internal. Penjaganya
+	// di sini, di satu-satunya penulis kolom, supaya jalur mana pun yang
+	// bertindak atas nama supplier — perbaikan data, permintaan ubah data —
+	// ditolak di tempat yang sama.
+	if actor == ActorSupplier && IsStaffOnlyField(key) {
+		return "", fmt.Errorf("Kolom ini hanya bisa diubah tim JNE")
 	}
 	value = strings.TrimSpace(value)
 
@@ -138,10 +150,10 @@ func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor str
 		err = fixMappingColumn(tx, vendorID, parts[1], parts[2], value)
 
 	default:
-		return fmt.Errorf("Field tidak dikenal: %s", key)
+		return "", fmt.Errorf("Field tidak dikenal: %s", key)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	// Hanya nilai yang benar-benar berubah yang masuk riwayat — menekan
@@ -152,7 +164,7 @@ func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor str
 	// dan riwayat memang dibuat untuk dibaca belakangan.
 	LogFieldChange(tx, vendorID, revision, key, label, before,
 		describeProposedValue(key, value), actor)
-	return nil
+	return before, nil
 }
 
 func fixVendorColumn(tx *sql.Tx, vendorID int, column, value string) error {
@@ -255,6 +267,8 @@ func fixBankColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error 
 // registrasi punya dua subjek pajak. Penjaganya ada di fixMappingReference.
 var mappingEditableColumns = map[string]bool{
 	"pph_reference_id": true, "special_provision_id": true, "kode_boq": true, "note": true,
+	// Khusus tim internal — gerbangnya di writeField (IsStaffOnlyField).
+	"rate_override": true, "pph_category_override": true,
 }
 
 // mappingFieldBefore membaca nilai lama untuk riwayat.
@@ -288,6 +302,15 @@ func mappingFieldBefore(tx *sql.Tx, column string, mappingID, vendorID int) stri
 		return s
 	case "note":
 		return currentFieldValue(tx, "vendor_tax_mappings", "note", "id", mappingID, vendorID)
+	case "rate_override":
+		var r *float64
+		if err := tx.QueryRow(`SELECT rate_override FROM vendor_tax_mappings WHERE id = $1 AND vendor_id = $2`,
+			mappingID, vendorID).Scan(&r); err != nil || r == nil {
+			return ""
+		}
+		return formatPercent(*r)
+	case "pph_category_override":
+		return currentFieldValue(tx, "vendor_tax_mappings", "pph_category_override", "id", mappingID, vendorID)
 	default:
 		return currentFieldValue(tx, "vendor_tax_mappings", "kode_boq", "id", mappingID, vendorID)
 	}
@@ -307,6 +330,10 @@ func fixMappingColumn(tx *sql.Tx, vendorID int, rawID, column, value string) err
 		return fixMappingReference(tx, vendorID, mappingID, value)
 	case "special_provision_id":
 		return fixMappingProvision(tx, vendorID, mappingID, value)
+	case "rate_override":
+		return fixMappingRate(tx, vendorID, mappingID, value)
+	case "pph_category_override":
+		return fixMappingCategory(tx, vendorID, mappingID, value)
 	case "note":
 		res, err := tx.Exec(`UPDATE vendor_tax_mappings SET note = $1 WHERE id = $2 AND vendor_id = $3`,
 			value, mappingID, vendorID)
@@ -384,9 +411,14 @@ func fixMappingReference(tx *sql.Tx, vendorID, mappingID int, value string) erro
 	// dan tarif penggantinya belum tentu berlaku untuk yang baru. Dibiarkan
 	// menempel, tarif efektifnya akan diam-diam datang dari sertifikat yang
 	// tidak ada hubungannya dengan objek pajak yang sekarang.
+	//
+	// Tarif & kategori khusus ikut dilepas dengan alasan yang sama: keduanya
+	// ditetapkan untuk objek pajak yang lama. Tarif 1,5% yang disepakati untuk
+	// Jasa Teknik tidak otomatis berlaku untuk Sewa Kendaraan.
 	res, err := tx.Exec(`
 		UPDATE vendor_tax_mappings
-		SET pph_reference_id = $1, special_provision_id = NULL
+		SET pph_reference_id = $1, special_provision_id = NULL,
+		    rate_override = NULL, pph_category_override = ''
 		WHERE id = $2 AND vendor_id = $3`, refID, mappingID, vendorID)
 	if err != nil {
 		return errors.New("Gagal menyimpan perubahan objek pajak")
@@ -479,4 +511,71 @@ func syncPrimaryContactFromContacts(tx *sql.Tx, vendorID int) error {
 		  AND c.id = (SELECT id FROM vendor_contacts WHERE vendor_id = $1 ORDER BY sort_order, id LIMIT 1)`,
 		vendorID)
 	return err
+}
+
+// fixMappingRate menetapkan (atau mencabut) tarif PPh khusus satu objek pajak.
+//
+// Nilai yang SAMA dengan tarif tabel disimpan sebagai NULL. "Tarif khusus" di
+// layar harus selalu berarti ada yang berbeda; menyimpan tarif tabel sebagai
+// tarif khusus membuat penandanya menyala untuk hal yang tidak menyimpang, dan
+// tanda yang menyala tanpa alasan adalah tanda yang berhenti dibaca.
+func fixMappingRate(tx *sql.Tx, vendorID, mappingID int, value string) error {
+	rate, err := ParseRatePercent(value)
+	if err != nil {
+		return err
+	}
+	var tabel *float64
+	if err := tx.QueryRow(`
+		SELECT r.rate FROM vendor_tax_mappings m
+		JOIN pph_reference r ON r.id = m.pph_reference_id
+		WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&tabel); err != nil {
+		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+	}
+	if SameRate(rate, tabel) {
+		rate = nil
+	}
+	if _, err := tx.Exec(`UPDATE vendor_tax_mappings SET rate_override = $1 WHERE id = $2 AND vendor_id = $3`,
+		rate, mappingID, vendorID); err != nil {
+		return errors.New("Gagal menyimpan tarif PPh khusus")
+	}
+	return nil
+}
+
+// fixMappingCategory menetapkan (atau mencabut) kategori PPh khusus.
+//
+// Nilainya harus kategori yang SUDAH dikenal — yang dipakai tabel objek pajak
+// atau Sertifikat Khusus. Kategori PPh adalah istilah pajak yang dibaca ERP
+// dan laporan potong-pungut; salah ketik "PPh23" tanpa spasi akan terlihat
+// benar di layar dan tidak cocok dengan apa pun di laporan.
+func fixMappingCategory(tx *sql.Tx, vendorID, mappingID int, value string) error {
+	value = strings.TrimSpace(value)
+	var tabel string
+	if err := tx.QueryRow(`
+		SELECT r.pph_category FROM vendor_tax_mappings m
+		JOIN pph_reference r ON r.id = m.pph_reference_id
+		WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&tabel); err != nil {
+		return errors.New("Objek pajak tidak ditemukan pada registrasi ini")
+	}
+	if value != "" && value != tabel {
+		var dikenal bool
+		if err := tx.QueryRow(`
+			SELECT EXISTS (SELECT 1 FROM pph_reference WHERE pph_category = $1)
+			    OR EXISTS (SELECT 1 FROM special_provisions WHERE pph_category = $1)`,
+			value).Scan(&dikenal); err != nil || !dikenal {
+			return fmt.Errorf("Kategori PPh %q tidak dikenal — pakai kategori yang ada di tabel Data Pajak", value)
+		}
+	}
+	if value == tabel {
+		value = ""
+	}
+	if _, err := tx.Exec(`UPDATE vendor_tax_mappings SET pph_category_override = $1 WHERE id = $2 AND vendor_id = $3`,
+		value, mappingID, vendorID); err != nil {
+		return errors.New("Gagal menyimpan kategori PPh khusus")
+	}
+	return nil
+}
+
+// formatPercent menulis tarif pecahan sebagai persen yang dibaca orang.
+func formatPercent(r float64) string {
+	return strconv.FormatFloat(math.Round(r*100*10000)/10000, 'f', -1, 64) + "%"
 }

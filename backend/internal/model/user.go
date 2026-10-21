@@ -32,5 +32,8 @@ type StaffUser struct {
 	RoleLabel string `json:"role_label"`
 	Email     string `json:"email"`
 	Active    bool   `json:"active"`
+	// Activated: pemiliknya sudah membuka tautan aktivasi di emailnya. Akun
+	// buatan superadmin baru bisa dipakai masuk setelah ini.
+	Activated bool   `json:"activated"`
 	CreatedAt string `json:"created_at"`
 }

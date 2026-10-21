@@ -90,6 +90,14 @@ export default function HomeContent() {
           </div>
         </section>
       </main>
+
+      {/* Tautan ke kebijakan privasi juga syarat Google untuk aplikasi OAuth
+          (login Google dan Gmail API): halaman depan harus menautkannya. */}
+      <footer className="border-t border-jne-border/60 py-5 text-center text-xs text-zinc-400">
+        <Link href="/privasi" className="font-semibold text-zinc-500 transition-colors hover:text-jne-navy">
+          {t("Kebijakan Privasi")}
+        </Link>
+      </footer>
     </div>
   );
 }

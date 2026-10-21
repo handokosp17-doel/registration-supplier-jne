@@ -23,6 +23,10 @@ import (
 	"backend/internal/vendor"
 )
 
+// WajibKondisional menandai kolom yang wajib hanya pada keadaan tertentu —
+// keadaannya disebut di kolom Keterangan pada baris yang sama.
+const WajibKondisional = "kondisional"
+
 // SheetPetunjuk berisi keterangan tiap kolom. Namanya tidak dikenali pembaca
 // berkas, jadi ia diabaikan saat berkasnya diunggah kembali — templat yang
 // sudah diisi bisa langsung dipakai tanpa menghapus sheet ini lebih dulu.
@@ -34,10 +38,14 @@ const SheetPetunjuk = "Petunjuk"
 // tetap sama: berkas hasil Export memang dimaksudkan bisa disunting lalu
 // diunggah kembali, dan templat yang berbeda judul akan memecah keduanya jadi
 // dua bentuk yang harus dirawat sejajar.
+//
+// Contohnya boleh lebih dari satu baris per sheet: vendor contoh di bawah
+// adalah badan usaha PKP, jadi sheet dokumennya memuat keempat dokumen yang
+// wajib untuknya — satu baris per dokumen.
 var kolomTemplat = []struct {
 	sheet  string
 	header []string
-	contoh []string
+	contoh [][]string
 }{
 	{
 		sheet: SheetVendor,
@@ -53,9 +61,9 @@ var kolomTemplat = []struct {
 			"Bank Account Name", "Bank Account Number", "Bank Currency", "Bank Country",
 			"Status", "Submitted At", "Registered At",
 		},
-		contoh: []string{
+		contoh: [][]string{{
 			"1", "", "PT Contoh Sejahtera", "",
-			"Corporate", "Rekanan", "Badan", "",
+			"Corporate", "", "Badan", "",
 			"PT Contoh Sejahtera", "0912345678901234", "0912345678901234000000",
 			"Jl. Contoh No. 1, Jakarta Timur", "PKP",
 			"Head Office", "Jl. Contoh No. 1", "ID", "DKI Jakarta", "Kota Jakarta Timur",
@@ -65,7 +73,7 @@ var kolomTemplat = []struct {
 			"", "", "", "",
 			"", "", "", "",
 			"", "", "",
-		},
+		}},
 	},
 	{
 		sheet: SheetTax,
@@ -74,11 +82,11 @@ var kolomTemplat = []struct {
 			"Tax Object Category", "PPh Object Type", KolomKualifikasi,
 			"PPh Rate", "PPh Category", "Keterangan", "Kode Pajak BOQ", "Special Provision",
 		},
-		contoh: []string{
+		contoh: [][]string{{
 			"1", "PT Contoh Sejahtera", "Badan",
 			"Jasa", "Jasa Teknik", "",
 			"", "", "", "BOQ-JT-01", "",
-		},
+		}},
 	},
 	{
 		sheet: SheetContact,
@@ -86,10 +94,10 @@ var kolomTemplat = []struct {
 			KolomKunci, "Vendor Name", "No", "Contact Name", "First Name", "Last Name",
 			"Contact Type", "Email", "Phone", "Phone 2", "Fax",
 		},
-		contoh: []string{
+		contoh: [][]string{{
 			"1", "PT Contoh Sejahtera", "1", "Rina Wijaya", "Rina", "Wijaya",
 			"Finance", "finance@contoh.co.id", "081234567890", "", "",
-		},
+		}},
 	},
 	{
 		sheet: SheetBank,
@@ -99,12 +107,12 @@ var kolomTemplat = []struct {
 			"Bank Currency", "Bank Country",
 			"Passbook Document", "Uploaded At", "Document Link",
 		},
-		contoh: []string{
+		contoh: [][]string{{
 			"1", "PT Contoh Sejahtera", "1", "Ya",
 			"Bank Central Asia (BCA)", "", "PT Contoh Sejahtera", "1234554321",
 			"IDR", "ID",
 			"", "", "",
-		},
+		}},
 	},
 	{
 		sheet: SheetDocument,
@@ -112,10 +120,19 @@ var kolomTemplat = []struct {
 			KolomKunci, "Vendor Name", "Document Type", "Document Number", "File Name",
 			"Kode Pajak BOQ", "Bank Account", "Valid From / Issued", "Valid To", "Uploaded At", "File Link",
 		},
-		contoh: []string{
+		contoh: [][]string{{
 			"1", "PT Contoh Sejahtera", "NPWP", "0912345678901234", "",
 			"", "", "2019-03-11", "", "", "",
-		},
+		}, {
+			"1", "PT Contoh Sejahtera", "KTP", "3174012345678901", "",
+			"", "", "", "", "", "",
+		}, {
+			"1", "PT Contoh Sejahtera", "NIB", "1234567890123", "",
+			"", "", "2021-07-02", "", "", "",
+		}, {
+			"1", "PT Contoh Sejahtera", "Surat Pengukuhan PKP (SPPKP)", "S-123/PKP/WPJ.20/2020", "",
+			"", "", "2020-05-15", "", "", "",
+		}},
 	},
 }
 
@@ -128,7 +145,7 @@ func BuildTemplate() ([]byte, error) {
 		return nil, err
 	}
 	for _, s := range kolomTemplat {
-		if err := tulisSheet(wb, s.sheet, s.header, [][]string{s.contoh}); err != nil {
+		if err := tulisSheet(wb, s.sheet, s.header, s.contoh); err != nil {
 			return nil, err
 		}
 	}
@@ -165,6 +182,9 @@ func tulisPetunjuk(wb *excelize.File) error {
 		"Badan · Orang Pribadi · " + vendor.SpecialTaxCategory +
 			". Harus cocok dengan Record Type: Corporate → Badan, Individual → Orang Pribadi. " +
 			vendor.SpecialTaxCategory + " boleh untuk keduanya."})
+	rows = append(rows, []string{SheetVendor, "Business Relationship", "opsional", "",
+		"Pilihan: " + strings.Join(vendor.RelationshipValues(), " · ") +
+			". Biasanya dikosongkan — ditetapkan Procurement setelah registrasi disetujui."})
 	rows = append(rows, []string{SheetVendor, "Vendor ID", "opsional", "",
 		"Kode vendor di ERP. Kalau diisi, tidak boleh sama dengan vendor lain."})
 
@@ -178,15 +198,26 @@ func tulisPetunjuk(wb *excelize.File) error {
 	rows = append(rows,
 		[]string{SheetTax, "Tax Object Category / PPh Object Type", "wajib", "",
 			"Harus ada di tabel objek pajak. Salin persis dari halaman Data Pajak."},
-		[]string{SheetTax, KolomKualifikasi, "kadang wajib", "",
+		[]string{SheetTax, KolomKualifikasi, WajibKondisional, "",
 			"Wajib bila satu objek punya beberapa kualifikasi dengan tarif berbeda " +
 				"(mis. Pekerjaan Kontruksi: 1,75% / 2,65% / 4%)."},
-		[]string{SheetTax, "Keterangan", "kadang wajib", "",
+		[]string{SheetTax, "Keterangan", WajibKondisional, "",
 			"Wajib bila objek pajaknya bersifat \"Lain-lain\" — tuliskan biaya apa yang dimaksud."},
-		[]string{SheetTax, "PPh Rate / PPh Category", "diabaikan", "",
-			"Dihitung sistem dari objek pajaknya. Diisi atau tidak, hasilnya sama."},
-		[]string{SheetDocument, "Document Type", "wajib bila ada barisnya", "",
-			"Mis. NPWP, KTP, NIB, Akta."},
+		[]string{SheetTax, "PPh Rate", "opsional", "persen, mis. 1,5%",
+			"Kosongkan untuk memakai tarif tabel objek pajaknya. Isi dalam persen (0–100) " +
+				"hanya bila vendor ini punya tarif khusus; nilai yang sama dengan tabel dianggap ikut tabel. " +
+				"Tarif khusus ditandai dan wajib dicek ulang Tim Tax."},
+		[]string{SheetTax, "PPh Category", "opsional", "",
+			"Kosongkan untuk memakai kategori tabel. Bila diisi berbeda, harus kategori yang " +
+				"sudah ada di Data Pajak, dan ikut dicek ulang Tim Tax."},
+		[]string{SheetDocument, "Document Type", "wajib", "",
+			"Setiap baris harus menyebut jenisnya, mis. NPWP, KTP, NIB, Akta. Tulis persis seperti di formulir."},
+		[]string{SheetDocument, "Dokumen wajib per vendor", WajibKondisional, "",
+			"Setiap vendor Indonesia WAJIB punya baris " + vendor.DocNPWP + " dan " + vendor.DocKTP + ". " +
+				"Badan usaha ditambah " + vendor.DocNIB + ". " +
+				"Badan usaha non-PKP ditambah " + vendor.DocNonPKP + ". " +
+				"Yang berstatus PKP ditambah " + vendor.DocSPPKP + ". " +
+				"Vendor luar negeri tidak dituntut dokumen Indonesia."},
 		[]string{SheetDocument, "Document Number", "opsional", "",
 			"NIK harus 16 angka, NIB 13 angka. Jenis lain bebas."},
 		[]string{SheetDocument, "Valid From / Issued · Valid To", "opsional", "YYYY-MM-DD",

@@ -21,9 +21,16 @@
 export type Realm = "staff" | "supplier";
 
 /** Kunci penyimpanan milik tiap jenis sesi. */
+//
+// Yang disimpan hanya PENANDA "sudah masuk" dan profil tampilan — bukan token.
+// Tokennya ada di cookie HttpOnly yang tidak bisa dibaca JavaScript; penanda
+// ini sekadar mencegah halaman berkedip sebelum server menjawab. Server tetap
+// hakimnya: 401 dari API mana pun menghapus penanda dan mengembalikan pengguna
+// ke halaman masuk. Kunci *_token lama ikut dibersihkan dari peramban yang
+// masih menyimpannya dari versi sebelumnya.
 const KEYS: Record<Realm, string[]> = {
-  staff: ["jne_admin_token"],
-  supplier: ["jne_vendor_token", "jne_vendor_profile"],
+  staff: ["jne_admin_session", "jne_admin_token"],
+  supplier: ["jne_vendor_session", "jne_vendor_profile", "jne_vendor_token"],
 };
 
 const other = (realm: Realm): Realm => (realm === "staff" ? "supplier" : "staff");

@@ -31,6 +31,7 @@ func StaffLogin(c *gin.Context) {
 		httpx.BadRequest(c, "Username dan password wajib diisi")
 		return
 	}
+	httpx.AuditActor(c, strings.TrimSpace(in.Username))
 	if len(in.Username) > 100 || len(in.Password) > 200 {
 		httpx.BadRequest(c, "Input terlalu panjang")
 		return
@@ -40,6 +41,7 @@ func StaffLogin(c *gin.Context) {
 	if wait := BlockedFor(ip, in.Username); wait > 0 {
 		c.Header("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())+1))
 		log.Printf("login staf dibatasi: ip=%s user=%q", ip, in.Username)
+		httpx.AuditNote(c, "alasan", "terlalu banyak percobaan")
 		httpx.TooManyRequests(c, fmt.Sprintf(
 			"Terlalu banyak percobaan login. Coba lagi dalam %d menit.", int(wait.Minutes())+1))
 		return
@@ -54,6 +56,7 @@ func StaffLogin(c *gin.Context) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(in.Password))
 		RecordFailure(ip, in.Username)
 		log.Printf("login staf gagal (user tidak dikenal): ip=%s user=%q", ip, in.Username)
+		httpx.AuditNote(c, "alasan", "username tidak dikenal")
 		httpx.Unauthorized(c, "Username atau password salah")
 		return
 	}
@@ -61,6 +64,7 @@ func StaffLogin(c *gin.Context) {
 	if bcrypt.CompareHashAndPassword([]byte(staff.PasswordHash), []byte(in.Password)) != nil {
 		RecordFailure(ip, in.Username)
 		log.Printf("login staf gagal (password salah): ip=%s user=%q", ip, in.Username)
+		httpx.AuditNote(c, "alasan", "password salah")
 		httpx.Unauthorized(c, "Username atau password salah")
 		return
 	}
@@ -73,24 +77,46 @@ func StaffLogin(c *gin.Context) {
 	if !staff.Active {
 		RecordFailure(ip, in.Username)
 		log.Printf("login staf ditolak (akun nonaktif): ip=%s user=%q", ip, in.Username)
+		httpx.AuditNote(c, "alasan", "akun nonaktif")
 		httpx.Unauthorized(c, "Username atau password salah")
+		return
+	}
+
+	// Belum diaktivasi dijawab dengan kalimatnya sendiri, tidak seperti akun
+	// nonaktif: yang sampai di sini sudah memegang password yang benar, dan
+	// tanpa petunjuk ini pemiliknya hanya akan mengira passwordnya salah.
+	if !staff.Activated {
+		log.Printf("login staf ditolak (belum aktivasi): ip=%s user=%q", ip, in.Username)
+		httpx.AuditNote(c, "alasan", "belum aktivasi")
+		httpx.Forbidden(c, "Akun Anda belum diaktivasi. Buka tautan aktivasi yang dikirim ke email Anda, "+
+			"atau minta admin mengirim ulang.")
 		return
 	}
 
 	ClearFailures(ip, in.Username)
 	log.Printf("login staf berhasil: ip=%s user=%q role=%s", ip, in.Username, staff.Role)
 
-	httpx.OK(c, identity(in.Username, staff.Role, IssueStaffToken(in.Username, staff.Role)))
+	setSession(c, KindStaff, IssueStaffToken(in.Username, staff.Role))
+	body := identity(in.Username, staff.Role)
+	body["must_change_password"] = staff.MustChangePassword
+	httpx.OK(c, body)
 }
 
 // GET /api/auth/me — identitas staf yang sedang login.
 func StaffMe(c *gin.Context) {
-	httpx.OK(c, identity(Username(c), Role(c), ""))
+	body := identity(Username(c), Role(c))
+	wajib, err := staffMustChangePassword(Username(c))
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		httpx.Internal(c, "auth.StaffMe", err)
+		return
+	}
+	body["must_change_password"] = wajib
+	httpx.OK(c, body)
 }
 
 // identity menyusun profil staf: role, label, dan bagian data yang jadi
-// tanggung jawabnya. Token hanya disertakan saat login.
-func identity(username, role, token string) gin.H {
+// tanggung jawabnya. Tokennya tidak ikut — ia dibawa cookie HttpOnly.
+func identity(username, role string) gin.H {
 	scopes := workflow.ScopesOf(role)
 
 	body := gin.H{
@@ -101,9 +127,6 @@ func identity(username, role, token string) gin.H {
 		"roles":       workflow.Roles(),
 		"scopes":      scopes,
 		"scope_label": scopeSummary(scopes),
-	}
-	if token != "" {
-		body["token"] = token
 	}
 	return body
 }

@@ -5,10 +5,10 @@ package main
 
 import (
 	"log"
-	"os"
 
 	"github.com/gin-gonic/gin"
 
+	"backend/internal/audit"
 	"backend/internal/auth"
 	"backend/internal/config"
 	"backend/internal/database"
@@ -16,6 +16,7 @@ import (
 	"backend/internal/mailer"
 	"backend/internal/router"
 	"backend/internal/scanner"
+	"backend/internal/storage"
 	"backend/internal/validity"
 	"backend/internal/vendor"
 	"backend/internal/workflow"
@@ -24,9 +25,10 @@ import (
 func main() {
 	cfg := config.Load()
 
-	if err := os.MkdirAll(cfg.Server.UploadDir, 0o755); err != nil {
-		log.Fatalf("tidak bisa membuat folder upload %q: %v", cfg.Server.UploadDir, err)
-	}
+	// Tempat berkas dokumen: folder lokal atau S3/MinIO. Berkas lama di
+	// UPLOAD_DIR ikut dipindah ke S3 di sini, sebelum server menerima
+	// permintaan, supaya tidak ada tautan dokumen yang sempat menunjuk kosong.
+	storage.Init(cfg)
 
 	database.Connect(cfg.Database.URL)
 	defer database.Close()
@@ -64,6 +66,9 @@ func main() {
 	// config.Validity) supaya mematikan ringkasan harian tidak ikut mematikan
 	// satu-satunya peringatan bahwa sebuah data akan berhenti berlaku.
 	validity.Start()
+
+	// Pembersihan audit log yang melewati AUDIT_RETENTION_YEARS, tiap 24 jam.
+	audit.StartPurger()
 
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)

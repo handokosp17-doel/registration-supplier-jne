@@ -4,7 +4,11 @@ package database
 // Setiap statement ditulis idempotent (IF NOT EXISTS / IF EXISTS) supaya aman
 // dijalankan berulang pada database yang sudah berisi data.
 
-import "log"
+import (
+	"fmt"
+	"log"
+	"regexp"
+)
 
 // Migrate menjalankan seluruh migrasi secara berurutan.
 func Migrate() {
@@ -21,6 +25,7 @@ func Migrate() {
 		{"ringkasan harian", schemaDigest},
 		{"antrean email", schemaEmailOutbox},
 		{"masa berlaku data vendor", schemaValidity},
+		{"audit log", schemaAudit},
 		// Selalu TERAKHIR: ia bekerja atas tabel yang sudah ada, jadi tabel apa
 		// pun yang ditambahkan di langkah sebelumnya ikut tertutup.
 		{"kunci akses tabel (RLS)", schemaRowLevelSecurity},
@@ -30,6 +35,7 @@ func Migrate() {
 			log.Fatalf("migrasi %q gagal: %v", s.name, err)
 		}
 	}
+	setDefaultTimeZone()
 	backfill()
 	log.Println("database: migrasi selesai")
 }
@@ -55,6 +61,15 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 -- keputusan yang tercatat atas nama seseorang harus tetap bisa ditelusuri
 -- sesudah orangnya pindah tim atau keluar.
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- Akun yang dibuat superadmin memakai password default, lalu menunggu
+-- pemiliknya membuka tautan aktivasi di emailnya. DEFAULT TRUE untuk activated:
+-- akun yang sudah ada sebelum kolom ini lahir sudah dipakai, jadi tidak boleh
+-- tiba-tiba terkunci menunggu email yang tidak pernah dikirim.
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activated BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_token TEXT;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Akun supplier. Bisa dibuat lewat pendaftaran email+password maupun login Google.
 CREATE TABLE IF NOT EXISTS vendor_users (
@@ -262,7 +277,22 @@ ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS special_provision_id IN
 -- di tabel master, tetapi tidak berarti apa-apa di sebuah registrasi. Tanpa
 -- kolom ini, verifikator melihat "Lain-lain" dan harus bertanya balik ke
 -- supplier apa yang sebenarnya dimaksud.
-ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';`
+ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+
+-- Tarif & Kategori PPh khusus per objek pajak SATU vendor.
+--
+-- Tabel referensi menyimpan tarif yang berlaku umum. Sebagian vendor punya
+-- kesepakatan atau ketetapan pajaknya sendiri, dan menampungnya dengan mengubah
+-- tabel referensi akan mengubah tarif SEMUA vendor lain yang memakai baris itu.
+--
+-- NULL / kosong berarti "ikut tabel". Yang terisi hanya yang benar-benar
+-- menyimpang — nilai yang sama dengan tabel disimpan sebagai NULL, supaya
+-- "tarif khusus" di layar selalu berarti ada yang berbeda.
+--
+-- Hanya tim internal yang bisa mengisinya, dan setiap perubahannya membatalkan
+-- keputusan Tax atas objek pajak itu: tarif pajak dinilai tim pajak.
+ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS rate_override NUMERIC;
+ALTER TABLE vendor_tax_mappings ADD COLUMN IF NOT EXISTS pph_category_override TEXT NOT NULL DEFAULT '';`
 
 // ---------- Dokumen & kontak ----------
 
@@ -380,11 +410,9 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ;
 
--- Tahap satu dari dua tahap penghapusan (lihat vendor/removal.go).
---
--- Registrasi yang nonaktif tetap punya baris, riwayat, dan dokumennya: ia
--- hilang dari daftar kerja, bukan dari sistem. Yang benar-benar menghapus
--- adalah tahap dua, dan tahap dua menolak baris yang kolom ini masih NULL.
+-- Sisa fitur nonaktifkan/hapus registrasi yang sudah dicabut: registrasi
+-- tidak bisa dinonaktifkan maupun dihapus. Kolomnya dibiarkan (tidak dibaca
+-- lagi) supaya database yang sudah berjalan tidak perlu diubah.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ;
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivation_reason TEXT NOT NULL DEFAULT '';
@@ -636,6 +664,51 @@ BEGIN
 	RAISE NOTICE 'RLS aktif untuk % tabel di schema %', n, current_schema();
 END $$;`
 
+// ---------- Audit log ----------
+
+const schemaAudit = `
+-- Jejak siapa melakukan apa, kapan, dari mana (lihat internal/audit).
+CREATE TABLE IF NOT EXISTS audit_log (
+	id BIGSERIAL PRIMARY KEY,
+	at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	actor TEXT NOT NULL DEFAULT '',
+	actor_kind TEXT NOT NULL DEFAULT '',
+	role TEXT NOT NULL DEFAULT '',
+	ip TEXT NOT NULL DEFAULT '',
+	user_agent TEXT NOT NULL DEFAULT '',
+	action TEXT NOT NULL,
+	method TEXT NOT NULL DEFAULT '',
+	route TEXT NOT NULL DEFAULT '',
+	target_type TEXT NOT NULL DEFAULT '',
+	target_id TEXT NOT NULL DEFAULT '',
+	status INT NOT NULL DEFAULT 0,
+	outcome TEXT NOT NULL DEFAULT 'ok',
+	detail JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_actor_idx ON audit_log (actor);
+CREATE INDEX IF NOT EXISTS audit_log_action_idx ON audit_log (action);
+CREATE INDEX IF NOT EXISTS audit_log_target_idx ON audit_log (target_type, target_id);
+
+-- Kunci: catatan tidak bisa diubah, dihapus, atau dikosongkan — juga oleh
+-- backend ini. Pengecualian satu-satunya: DELETE di dalam transaksi yang
+-- menyalakan set_config('audit.purge', 'on', true), yaitu pembersihan masa
+-- simpan (audit.Purge).
+CREATE OR REPLACE FUNCTION audit_log_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	IF TG_OP = 'DELETE' AND current_setting('audit.purge', true) = 'on' THEN
+		RETURN OLD;
+	END IF;
+	RAISE EXCEPTION 'audit_log tidak boleh diubah atau dihapus (%)', TG_OP;
+END
+$$;
+DROP TRIGGER IF EXISTS audit_log_lock_row ON audit_log;
+CREATE TRIGGER audit_log_lock_row BEFORE UPDATE OR DELETE ON audit_log
+	FOR EACH ROW EXECUTE FUNCTION audit_log_lock();
+DROP TRIGGER IF EXISTS audit_log_lock_truncate ON audit_log;
+CREATE TRIGGER audit_log_lock_truncate BEFORE TRUNCATE ON audit_log
+	FOR EACH STATEMENT EXECUTE FUNCTION audit_log_lock();`
+
 // ---------- Antrean email ----------
 
 const schemaEmailOutbox = `
@@ -736,5 +809,35 @@ func backfill() {
 		if _, err := DB.Exec(s.sql); err != nil {
 			log.Printf("database: backfill %q dilewati: %v", s.desc, err)
 		}
+	}
+}
+
+const (
+	tzDatabaseSQL = `DO $$ BEGIN EXECUTE format('ALTER DATABASE %%I SET timezone TO %%L', current_database(), '%s'); END $$`
+	tzRoleSQL     = `DO $$ BEGIN EXECUTE format('ALTER ROLE %%I SET timezone TO %%L', current_user, '%s'); END $$`
+)
+
+// setDefaultTimeZone menjadikan zona waktu WIB bawaan database & role ini,
+// lapis kedua di samping parameter DSN (database.withTimeZone): connection
+// pooler seperti Supabase/Supavisor tidak selalu meneruskan parameter sesi.
+// Berlaku untuk koneksi BARU. Kegagalan (hak akses kurang) hanya dicatat.
+func setDefaultTimeZone() {
+	// Hanya huruf, angka, dan / _ + - : nama zona dari env ditempel ke SQL.
+	tz := TimeZone()
+	if !regexp.MustCompile(`^[A-Za-z0-9/_+-]+$`).MatchString(tz) {
+		log.Printf("database: DB_TIMEZONE %q tidak sah, diabaikan", tz)
+		return
+	}
+	for _, q := range []string{
+		fmt.Sprintf(tzDatabaseSQL, tz),
+		fmt.Sprintf(tzRoleSQL, tz),
+	} {
+		if _, err := DB.Exec(q); err != nil {
+			log.Printf("database: zona waktu bawaan tidak bisa diatur (%v) — mengandalkan parameter koneksi", err)
+		}
+	}
+	var now string
+	if err := DB.QueryRow(`SELECT current_setting('TimeZone')`).Scan(&now); err == nil {
+		log.Printf("database: zona waktu sesi %s", now)
 	}
 }

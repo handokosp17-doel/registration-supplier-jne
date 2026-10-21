@@ -14,7 +14,7 @@
 // periodik seperti "semua vendor yang disetujui bulan Juli".
 
 import { useCallback, useEffect, useState } from "react";
-import { adminJson, getAdminToken, isSessionExpired } from "@/lib/adminAuth";
+import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { apiUrl } from "@/lib/apiBase";
 import { useI18n } from "@/lib/i18n";
 
@@ -105,11 +105,9 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
   }, [open, refreshPreview]);
 
   const nothingToExport = preview !== null && preview.count === 0;
-  // Token ikut lewat query karena unduhan adalah navigasi biasa, bukan fetch —
-  // browser tidak mengirim header Authorization saat mengikuti sebuah href.
-  const downloadHref = apiUrl(
-    `/api/export?${queryString ? `${queryString}&` : ""}token=${encodeURIComponent(getAdminToken() ?? "")}`
-  );
+  // Unduhan adalah navigasi biasa; sesinya ikut lewat cookie HttpOnly, jadi
+  // URL-nya tidak lagi membawa token.
+  const downloadHref = apiUrl(`/api/export${queryString ? `?${queryString}` : ""}`);
 
   return (
     <div className="relative">

@@ -112,6 +112,7 @@ func GoogleCallback(c *gin.Context) {
 	}
 
 	log.Printf("login Google berhasil: %s (id=%d)", account.Email, account.ID)
+	httpx.AuditActor(c, account.Email)
 	redirectWithSession(c, account)
 }
 

@@ -7,7 +7,8 @@ acuan bentuk berkas yang diterima. Judul kolomnya diambil dari Export
 Export memang dimaksudkan bisa disunting lalu diunggah kembali.
 
 Kelima sheetnya sama dengan Export: Vendor Master, Vendor Tax, Contact Person,
-Bank Account, dan Vendor Documents. Sheet dokumen tidak membawa berkasnya —
+Bank Account, dan Vendor Documents. Tiap vendor membawa dokumen wajibnya
+(NPWP & KTP, + NIB / Non PKP / SPPKP sesuai jenisnya). Sheet dokumen tidak membawa berkasnya —
 berkas tidak muat di dalam sel — yang diambil darinya nomor dan masa
 berlakunya; berkasnya diunggah belakangan lewat kartu Dokumen.
 
@@ -74,7 +75,10 @@ TAX_HEADER = [
 def vendor(**kolom):
     """Satu baris Vendor Master dengan nilai bawaan yang sudah sah."""
     baris = {
-        "Vendor ID": "", "Vendor Group": "", "Business Relationship": "Rekanan",
+        # Business Relationship dikosongkan: nilainya ditetapkan Procurement
+        # setelah registrasi disetujui, dan yang sah cuma "Prospective" atau
+        # "Spend Authorized" (istilah vendor master ERP).
+        "Vendor ID": "", "Vendor Group": "", "Business Relationship": "",
         "Sales Tax Group": "", "Country": "ID", "Address Type": "Head Office",
         "Contact Type": "Finance", "Fax": "",
         "Business Unit / Operating Unit": "", "Payment Method": "Bank Transfer",
@@ -239,9 +243,11 @@ BANK = [
 ]
 
 TAX = [
-    # Benar: objek tunggal, kualifikasinya tidak wajib.
+    # Benar: objek tunggal, kualifikasinya tidak wajib. PPh Rate diisi 1,5%
+    # (tabel 2%) — contoh tarif khusus vendor; masuk, lalu ditandai untuk
+    # dicek ulang Tim Tax. Kosongkan kolomnya untuk ikut tabel.
     ["1", "PT Sinar Logistik Nusantara", "Badan",
-     "Jasa", "Jasa Teknik", "", "", "", "", "BOQ-JT-01", ""],
+     "Jasa", "Jasa Teknik", "", "1,5%", "", "", "BOQ-JT-01", ""],
     # Benar: dua objek, salah satunya Supplier Khusus — boleh untuk tipe mana pun.
     ["2", "CV Karya Abadi Mandiri", "Badan",
      "Jasa", "Jasa Konsultan", "", "", "", "", "BOQ-KS-02", ""],
@@ -281,17 +287,51 @@ CONTACT = [
 DOCUMENT = [
     # Kolom File Name, Uploaded At, dan File Link sengaja kosong: berkasnya
     # tidak ikut, dan mengisinya hanya membuat orang mengira ia sudah masuk.
+    #
+    # Setiap vendor membawa dokumen WAJIB-nya (vendor.MandatoryDocTypes):
+    # NPWP & KTP untuk semua, + NIB untuk badan usaha, + Surat Keterangan Non
+    # PKP untuk badan usaha non-PKP, + SPPKP untuk yang PKP.
+
+    # 1 — badan usaha PKP: NPWP, KTP, NIB, SPPKP
     ["1", "PT Sinar Logistik Nusantara", "NPWP", "0912345678901234", "",
      "", "", "2019-03-11", "", "", ""],
+    ["1", "PT Sinar Logistik Nusantara", "KTP", "3175011203850004", "",
+     "", "", "", "", "", ""],
     ["1", "PT Sinar Logistik Nusantara", "NIB", "1234567890123", "",
      "", "", "2021-07-02", "", "", ""],
+    ["1", "PT Sinar Logistik Nusantara", "Surat Pengukuhan PKP (SPPKP)", "S-101/PKP/WPJ.20/2019", "",
+     "", "", "2019-04-01", "", "", ""],
+
+    # 2 — badan usaha non-PKP: NPWP, KTP, NIB, Surat Keterangan Non PKP
     ["2", "CV Karya Abadi Mandiri", "NPWP", "0887654321098765", "",
      "", "", "2020-01-20", "", "", ""],
+    ["2", "CV Karya Abadi Mandiri", "KTP", "3273020506800002", "",
+     "", "", "", "", "", ""],
+    ["2", "CV Karya Abadi Mandiri", "NIB", "9876543210987", "",
+     "", "", "2020-02-10", "", "", ""],
+    ["2", "CV Karya Abadi Mandiri", "Surat Keterangan Non PKP", "SKT-045/NPKP/2020", "",
+     "", "", "2020-02-15", "", "", ""],
+
+    # 3 — perorangan non-PKP: NPWP, KTP
+    ["3", "Budi Santoso", "NPWP", "3174012345678901", "",
+     "", "", "2018-05-04", "", "", ""],
     ["3", "Budi Santoso", "KTP", "3174012345678901", "",
      "", "", "2018-05-04", "", "", ""],
-    # Salah pada baris keempat: NIB 12 angka, bakunya 13.
+
+    # 4 — salah: NIB 12 angka, bakunya 13. Dokumen wajib lainnya lengkap,
+    # supaya kesalahan dokumennya hanya yang memang disengaja.
+    ["4", "PT Harapan Jaya Sentosa", "NPWP", "0911112222333344", "",
+     "", "", "2022-09-30", "", "", ""],
+    ["4", "PT Harapan Jaya Sentosa", "KTP", "3171010101800001", "",
+     "", "", "", "", "", ""],
     ["4", "PT Harapan Jaya Sentosa", "NIB", "123456789012", "",
      "", "", "2022-09-30", "", "", ""],
+    ["4", "PT Harapan Jaya Sentosa", "Surat Pengukuhan PKP (SPPKP)", "S-200/PKP/WPJ.04/2022", "",
+     "", "", "2022-10-01", "", "", ""],
+
+    # 5 — perorangan: NPWP, KTP (kesalahannya ada di sheet lain)
+    ["5", "UD Tiga Saudara", "NPWP", "0912345678901234", "",
+     "", "", "2017-11-15", "", "", ""],
     ["5", "UD Tiga Saudara", "KTP", "3273099988776655", "",
      "", "", "2017-11-15", "", "", ""],
 ]

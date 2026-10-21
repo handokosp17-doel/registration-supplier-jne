@@ -7,7 +7,6 @@ package auth
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -80,7 +79,7 @@ func requireKind(kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Kunci penandatangan berbeda per jenis sesi, jadi token supplier
 		// ditolak di jalur staf pada tahap tanda tangan — bukan setelahnya.
-		claims, ok := Verify(tokenFrom(c), kind)
+		claims, ok := Verify(tokenFrom(c, kind), kind)
 		if !ok {
 			httpx.AbortUnauthorized(c)
 			return
@@ -97,22 +96,8 @@ func requireKind(kind string) gin.HandlerFunc {
 	}
 }
 
-// tokenFrom mengambil token dari header Authorization, atau dari query ?token=
-// untuk tautan langsung (export Excel & pratinjau dokumen).
-//
-// Jalur query dibatasi ke GET. Token di URL ikut tercatat di log akses dan
-// riwayat peramban, jadi ia hanya boleh dipakai untuk hal yang memang harus
-// berupa navigasi biasa — mengunduh berkas — bukan untuk perintah yang mengubah
-// data, yang selalu bisa mengirim header.
-func tokenFrom(c *gin.Context) string {
-	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	if c.Request.Method == http.MethodGet {
-		return c.Query("token")
-	}
-	return ""
-}
+// Kind = jenis sesi pemanggil: KindStaff, KindVendor, atau "" bila belum masuk.
+func Kind(c *gin.Context) string { return c.GetString(ctxKind) }
 
 // Username = username staf, atau email supplier.
 func Username(c *gin.Context) string { return c.GetString(ctxUser) }

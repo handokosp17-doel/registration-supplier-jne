@@ -67,3 +67,24 @@ export function apiUrl(path: string): string {
 
 /** true bila frontend dan backend berada di origin berbeda. */
 export const isCrossOrigin = BASE !== "";
+
+/**
+ * Header penanda permintaan dari portal ini. Backend menolak POST/PUT/DELETE
+ * tanpanya (router.csrfGuard): sesi dibawa cookie yang ikut otomatis, dan
+ * header khusus inilah yang tidak bisa dipalsukan form di situs lain.
+ */
+export const CSRF_HEADER = "X-Requested-With";
+export const CSRF_VALUE = "jne-portal";
+
+/**
+ * fetch ke API dengan cookie sesi dan header CSRF.
+ *
+ * credentials: "include" supaya cookie HttpOnly ikut juga saat backend berada
+ * di origin lain (NEXT_PUBLIC_API_URL diisi). Pada satu asal nilainya sama
+ * saja dengan bawaan peramban.
+ */
+export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set(CSRF_HEADER, CSRF_VALUE);
+  return fetch(apiUrl(path), { ...init, headers, credentials: "include" });
+}

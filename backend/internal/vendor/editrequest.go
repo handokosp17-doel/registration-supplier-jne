@@ -29,7 +29,6 @@ import (
 	"fmt"
 	"log"
 	"mime/multipart"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,12 +37,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"backend/internal/auth"
-	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/httpx"
 	"backend/internal/mailer"
 	"backend/internal/model"
 	"backend/internal/scanner"
+	"backend/internal/storage"
 	"backend/internal/workflow"
 )
 
@@ -187,6 +186,14 @@ func describeProposedValue(key, value string) string {
 	if len(p) != 3 || p[0] != "mapping" {
 		return value
 	}
+	// Tarif khusus diketik dalam persen; riwayat & email menulisnya dengan
+	// tanda %, sama seperti yang dibaca dari mappingFieldBefore.
+	if p[2] == "rate_override" {
+		if r, err := ParseRatePercent(value); err == nil && r != nil {
+			return formatPercent(*r)
+		}
+		return value
+	}
 	id, err := strconv.Atoi(value)
 	if err != nil {
 		return value
@@ -280,9 +287,6 @@ func CreateEditRequest(c *gin.Context) {
 
 	v := loadOwned(c, id)
 	if v == nil {
-		return
-	}
-	if deactivated(c, v) {
 		return
 	}
 	if v.Status != workflow.StatusApproved {
@@ -589,6 +593,11 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 			if value == "" {
 				return nil, fmt.Errorf("Isi baru untuk %s belum diisi", p.Label)
 			}
+			// Ditolak sejak diajukan, bukan baru saat disetujui: permintaan yang
+			// pasti tidak bisa diterapkan hanya membuang waktu Procurement.
+			if IsStaffOnlyField(key) {
+				return nil, fmt.Errorf("%s hanya bisa diubah tim JNE", p.Label)
+			}
 			if err := ValidateFieldValue(key, value); err != nil {
 				return nil, err
 			}
@@ -744,7 +753,7 @@ func saveProposedFile(c *gin.Context, vendorID int, key string) (fileName, store
 	}
 
 	stored := fmt.Sprintf("usul_%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
-	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, stored)); err != nil {
+	if err := storage.SaveUpload(file, stored); err != nil {
 		return "", "", errors.New("Gagal menyimpan berkas pengganti")
 	}
 	return file.Filename, stored, nil
@@ -1214,7 +1223,7 @@ func replaceDocumentFile(tx *sql.Tx, vendorID int, reviewKey, fileName, storedNa
 	}
 
 	if oldStored != "" && oldStored != storedName {
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStored))
+		storage.Remove(oldStored)
 	}
 	return nil
 }
@@ -1235,7 +1244,7 @@ func discardProposedFiles(requestID int) {
 		if err := rows.Scan(&stored); err != nil {
 			continue
 		}
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, stored))
+		storage.Remove(stored)
 	}
 }
 

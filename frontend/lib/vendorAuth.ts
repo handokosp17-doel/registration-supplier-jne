@@ -1,12 +1,13 @@
-// Helper token supplier (hasil login Google) untuk dipakai di halaman /vendor dan form registrasi.
+// Helper sesi supplier untuk halaman /supplier dan form registrasi.
 //
-// Tempat penyimpanannya diatur lib/session.ts — sesi supplier tinggal di
-// localStorage, terpisah dari sesi staf.
+// Sesinya dibawa cookie HttpOnly jne_vendor yang dipasang backend saat login.
+// Yang disimpan di sini (localStorage, lewat lib/session.ts) hanya penanda
+// "sudah masuk" dan profil tampilan — bukan tokennya.
 
 import { claimBrowser, clearSession, readSession, writeSession } from "./session";
-import { apiUrl } from "./apiBase";
+import { apiFetch } from "./apiBase";
 
-export const VENDOR_TOKEN_KEY = "jne_vendor_token";
+const VENDOR_SESSION_KEY = "jne_vendor_session";
 export const VENDOR_PROFILE_KEY = "jne_vendor_profile";
 
 export interface VendorProfile {
@@ -14,8 +15,9 @@ export interface VendorProfile {
   name: string;
 }
 
-export function getVendorToken(): string | null {
-  return readSession("supplier", VENDOR_TOKEN_KEY);
+/** Apakah peramban ini sedang masuk sebagai supplier (menurut penandanya). */
+export function hasVendorSession(): boolean {
+  return readSession("supplier", VENDOR_SESSION_KEY) === "1";
 }
 
 export function getVendorProfile(): VendorProfile | null {
@@ -28,29 +30,29 @@ export function getVendorProfile(): VendorProfile | null {
   }
 }
 
-export function saveVendorSession(token: string, profile: VendorProfile) {
+/** Dipanggil setelah login supplier berhasil — cookie-nya sudah dipasang server. */
+export function saveVendorSession(profile: VendorProfile) {
   // Masuk sebagai supplier mengakhiri sesi staf di peramban ini.
   claimBrowser("supplier");
-  writeSession("supplier", VENDOR_TOKEN_KEY, token);
+  writeSession("supplier", VENDOR_SESSION_KEY, "1");
   writeSession("supplier", VENDOR_PROFILE_KEY, JSON.stringify(profile));
 }
 
+/** Keluar: hapus penanda, dan minta server menghapus cookie sesinya. */
 export function clearVendorSession() {
   clearSession("supplier");
+  void apiFetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
 }
 
 /**
- * fetch dengan Authorization header supplier.
- * Melempar Error("SESSION_EXPIRED") saat token ditolak, supaya pemanggil
+ * fetch dengan cookie sesi supplier.
+ * Melempar Error("SESSION_EXPIRED") saat sesi ditolak, supaya pemanggil
  * bisa langsung mengarahkan user ke halaman login.
  */
 export async function vendorFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const token = getVendorToken();
-  const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(apiUrl(input), { ...init, headers });
+  const res = await apiFetch(input, init);
   if (res.status === 401) {
-    clearVendorSession();
+    clearSession("supplier");
     throw new Error("SESSION_EXPIRED");
   }
   // Akun yang passwordnya dibuatkan tim internal ditolak backend di mana pun
@@ -111,7 +113,7 @@ export class AuthError extends Error {
 
 /** postJson memanggil endpoint publik dan melempar pesan error dari backend apa adanya. */
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(apiUrl(url), {
+  const res = await apiFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -142,12 +144,11 @@ export interface AuthOptions {
 }
 
 export function fetchAuthOptions(): Promise<AuthOptions> {
-  return fetch(apiUrl("/api/auth/vendor/options")).then((r) => r.json());
+  return apiFetch("/api/auth/vendor/options").then((r) => r.json());
 }
 
-/** Respons login/reset yang langsung memberi sesi. */
+/** Respons login yang memberi sesi (cookie-nya dipasang server). */
 interface SessionResponse {
-  token: string;
   email: string;
   name: string;
   /** Akun yang passwordnya dibuatkan tim internal — wajib diganti dulu. */
@@ -161,7 +162,7 @@ export interface LoginResult extends VendorProfile {
 export async function loginWithPassword(email: string, password: string): Promise<LoginResult> {
   const data = await postJson<SessionResponse>("/api/auth/vendor/login", { email, password });
   const profile = { email: data.email, name: data.name };
-  saveVendorSession(data.token, profile);
+  saveVendorSession(profile);
   return { ...profile, mustChangePassword: data.must_change_password === true };
 }
 
@@ -219,7 +220,7 @@ export function requestPasswordReset(email: string): Promise<{ message: string }
 
 /** Akun mana yang akan diubah oleh sebuah tautan reset. */
 export async function resetTokenInfo(token: string): Promise<{ email: string; name: string }> {
-  const res = await fetch(apiUrl(`/api/auth/vendor/reset-info?token=${encodeURIComponent(token)}`));
+  const res = await apiFetch(`/api/auth/vendor/reset-info?token=${encodeURIComponent(token)}`);
   const data = (await res.json().catch(() => ({}))) as { error?: string; email?: string; name?: string };
   if (!res.ok) throw new AuthError(data.error || "Tautan reset tidak berlaku atau sudah kedaluwarsa.");
   return { email: data.email ?? "", name: data.name ?? "" };

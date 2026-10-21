@@ -193,7 +193,7 @@ function DocRow({
             onClick={() => fileRef.current?.click()}
             className="shrink-0 rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg disabled:opacity-40"
           >
-            Ganti berkas
+            Unggah berkas
           </button>
 
           {confirming ? (

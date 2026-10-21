@@ -15,11 +15,11 @@ export { kindOf, extensionLabel } from "./fileKind";
 export type { FileKind } from "./fileKind";
 
 /** URL dokumen untuk staf JNE. */
-export function staffFileUrl(storedName: string, token: string): string {
-  return apiUrl(`/api/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`);
+export function staffFileUrl(storedName: string): string {
+  return apiUrl(`/api/files/${encodeURIComponent(storedName)}`);
 }
 
 /** URL dokumen untuk supplier — server memeriksa kepemilikannya. */
-export function vendorFileUrl(storedName: string, token: string): string {
-  return apiUrl(`/api/vendor/files/${encodeURIComponent(storedName)}?token=${encodeURIComponent(token)}`);
+export function vendorFileUrl(storedName: string): string {
+  return apiUrl(`/api/vendor/files/${encodeURIComponent(storedName)}`);
 }

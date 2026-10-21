@@ -1,44 +1,73 @@
 // Helper sesi staf JNE (admin & reviewer), dipakai halaman di bawah /admin.
 // Bentuknya sengaja dibuat mirip vendorAuth.ts supaya keduanya mudah dibaca berdampingan.
 //
-// Tempat penyimpanannya diatur lib/session.ts — sesi staf tinggal di
-// sessionStorage, terpisah dari sesi supplier.
+// Sesinya dibawa cookie HttpOnly jne_staff yang dipasang backend saat login.
+// Yang disimpan di sini (sessionStorage, lewat lib/session.ts) hanya penanda
+// bahwa peramban ini sedang masuk sebagai staf — bukan tokennya.
 
 import { claimBrowser, clearSession, readSession, writeSession } from "./session";
-import { apiUrl } from "./apiBase";
+import { apiFetch } from "./apiBase";
+import { staffUrl } from "./staffPath";
 
-export const ADMIN_TOKEN_KEY = "jne_admin_token";
+const ADMIN_SESSION_KEY = "jne_admin_session";
 
-export function getAdminToken(): string | null {
-  return readSession("staff", ADMIN_TOKEN_KEY);
+/** Apakah peramban ini sedang masuk sebagai staf (menurut penandanya). */
+export function hasAdminSession(): boolean {
+  return readSession("staff", ADMIN_SESSION_KEY) === "1";
 }
 
-export function saveAdminToken(token: string) {
+/** Dipanggil setelah login staf berhasil — cookie-nya sudah dipasang server. */
+export function markAdminSession() {
   // Masuk sebagai staf mengakhiri sesi supplier di peramban ini.
   claimBrowser("staff");
-  writeSession("staff", ADMIN_TOKEN_KEY, token);
+  writeSession("staff", ADMIN_SESSION_KEY, "1");
 }
 
+/** Keluar: hapus penanda, dan minta server menghapus cookie sesinya. */
 export function clearAdminSession() {
   clearSession("staff");
+  void apiFetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
 }
 
 /**
- * fetch dengan Authorization header staf.
- * Melempar Error("SESSION_EXPIRED") saat token ditolak, supaya pemanggil bisa
+ * fetch dengan cookie sesi staf.
+ * Melempar Error("SESSION_EXPIRED") saat sesi ditolak, supaya pemanggil bisa
  * langsung mengembalikan pengguna ke layar login.
  */
 export async function adminFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const token = getAdminToken();
-  const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-
-  const res = await fetch(apiUrl(input), { ...init, headers });
+  const res = await apiFetch(input, init);
   if (res.status === 401) {
-    clearAdminSession();
+    clearSession("staff");
     throw new Error("SESSION_EXPIRED");
   }
+  // Sama seperti vendorFetch: akun yang masih memakai password default ditolak
+  // backend di semua rute sampai passwordnya diganti, jadi pengalihannya
+  // cukup di satu tempat ini.
+  if (res.status === 403 && (await peekAction(res)) === "change_password") {
+    if (typeof window !== "undefined") window.location.replace(staffUrl("/change-password"));
+    throw new Error("MUST_CHANGE_PASSWORD");
+  }
   return res;
+}
+
+/** Membaca field "action" dari jawaban error tanpa menghabiskan body aslinya. */
+async function peekAction(res: Response): Promise<string | undefined> {
+  try {
+    const data = (await res.clone().json()) as { action?: string };
+    return data.action;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Staf mengganti passwordnya sendiri. Sesinya diakhiri server sesudahnya. */
+export async function changeStaffPassword(currentPassword: string, newPassword: string): Promise<void> {
+  await adminJson("/api/auth/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  clearSession("staff");
 }
 
 /** adminFetch + parsing JSON + pesan error dari backend. */

@@ -13,12 +13,15 @@ package admin
 //   - Menghapus akun. Keputusan verifikasi tercatat atas nama seseorang;
 //     menghapus barisnya membuat jejak itu menunjuk ke ketiadaan. Yang ada
 //     adalah menonaktifkan — akunnya tidak bisa login, riwayatnya tetap utuh.
-//   - Mengubah password orang lain. Superadmin menetapkan password AWAL saat
-//     membuat akun; sesudah itu password adalah urusan pemiliknya.
+//   - Menetapkan atau mengubah password orang lain. Akun baru selalu lahir
+//     dengan password default (STAFF_DEFAULT_PASSWORD) dan tautan aktivasi
+//     ke emailnya; pemiliknya wajib mengganti password itu saat pertama
+//     masuk. Sesudah itu password sepenuhnya urusan pemiliknya.
 
 import (
 	"database/sql"
 	"errors"
+	"net/mail"
 	"strconv"
 	"strings"
 
@@ -27,24 +30,22 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"backend/internal/auth"
+	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/httpx"
+	"backend/internal/mailer"
 	"backend/internal/model"
 	"backend/internal/workflow"
 )
 
-// Batas panjang username & password. Sama dengan yang dipakai jalur login,
-// supaya akun yang bisa dibuat di sini pasti bisa dipakai masuk di sana.
-const (
-	maxUsernameLen = 100
-	minPasswordLen = 8
-	maxPasswordLen = 200
-)
+// Batas panjang username. Sama dengan yang dipakai jalur login, supaya akun
+// yang bisa dibuat di sini pasti bisa dipakai masuk di sana.
+const maxUsernameLen = 100
 
 // ListUsers — GET /api/admin/users
 func ListUsers(c *gin.Context) {
 	rows, err := database.DB.Query(`
-		SELECT id, username, role, email, active, to_char(created_at, 'YYYY-MM-DD HH24:MI')
+		SELECT id, username, role, email, active, activated, to_char(created_at, 'YYYY-MM-DD HH24:MI')
 		FROM admin_users ORDER BY active DESC, username`)
 	if err != nil {
 		httpx.Internal(c, "admin.ListUsers", err)
@@ -55,7 +56,7 @@ func ListUsers(c *gin.Context) {
 	out := []model.StaffUser{}
 	for rows.Next() {
 		var u model.StaffUser
-		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Email, &u.Active, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Email, &u.Active, &u.Activated, &u.CreatedAt); err != nil {
 			httpx.Internal(c, "admin.ListUsers/scan", err)
 			return
 		}
@@ -67,12 +68,16 @@ func ListUsers(c *gin.Context) {
 
 type createUserInput struct {
 	Username string `json:"username"`
-	Password string `json:"password"`
 	Role     string `json:"role"`
 	Email    string `json:"email"`
 }
 
 // CreateUser — POST /api/admin/users
+//
+// Password tidak diterima dari superadmin: akun selalu lahir dengan password
+// default, belum aktif, dan wajib ganti password. Tautan aktivasinya dikirim
+// ke email akun, karena itu email di sini wajib — tanpa alamat, akunnya tidak
+// akan pernah bisa diaktifkan.
 func CreateUser(c *gin.Context) {
 	var in createUserInput
 	if err := c.ShouldBindJSON(&in); err != nil {
@@ -85,7 +90,8 @@ func CreateUser(c *gin.Context) {
 		httpx.BadRequest(c, msg)
 		return
 	}
-	if msg := checkPassword(in.Password); msg != "" {
+	email := strings.TrimSpace(in.Email)
+	if msg := checkEmail(email); msg != "" {
 		httpx.BadRequest(c, msg)
 		return
 	}
@@ -94,7 +100,8 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	password := config.Get().Accounts.DefaultPassword
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		httpx.Internal(c, "admin.CreateUser/hash", err)
 		return
@@ -102,9 +109,9 @@ func CreateUser(c *gin.Context) {
 
 	var id int
 	err = database.DB.QueryRow(`
-		INSERT INTO admin_users (username, password_hash, role, email)
-		VALUES ($1, $2, $3, $4) RETURNING id`,
-		username, string(hash), in.Role, strings.TrimSpace(in.Email)).Scan(&id)
+		INSERT INTO admin_users (username, password_hash, role, email, activated, must_change_password)
+		VALUES ($1, $2, $3, $4, FALSE, TRUE) RETURNING id`,
+		username, string(hash), in.Role, email).Scan(&id)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Username \""+username+"\" sudah dipakai akun lain.")
 		return
@@ -114,7 +121,61 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 
-	httpx.OK(c, gin.H{"id": id, "message": "Akun " + username + " dibuat."})
+	if err := sendActivation(id, username, in.Role, email); err != nil {
+		httpx.Internal(c, "admin.CreateUser/activation", err)
+		return
+	}
+
+	httpx.OK(c, gin.H{"id": id, "message": "Akun " + username + " dibuat. " +
+		"Tautan aktivasi dan password default sudah dikirim ke " + email + "."})
+}
+
+// ResendActivation — POST /api/admin/users/:id/activation
+//
+// Untuk akun yang tautannya kedaluwarsa, hilang, atau emailnya baru dibetulkan.
+// Tautan lama langsung hangus begitu yang baru terbit.
+func ResendActivation(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+
+	u, err := findUser(id)
+	if errors.Is(err, errNoUser) {
+		httpx.NotFound(c, "Akun tidak ditemukan")
+		return
+	}
+	if err != nil {
+		httpx.Internal(c, "admin.ResendActivation/find", err)
+		return
+	}
+	if msg := checkEmail(u.Email); msg != "" {
+		httpx.BadRequest(c, "Isi email akun ini lebih dulu. "+msg)
+		return
+	}
+
+	err = sendActivation(id, u.Username, u.Role, u.Email)
+	if errors.Is(err, auth.ErrAlreadyActivated) {
+		httpx.BadRequest(c, "Akun "+u.Username+" sudah aktif — tidak perlu aktivasi lagi.")
+		return
+	}
+	if err != nil {
+		httpx.Internal(c, "admin.ResendActivation", err)
+		return
+	}
+	httpx.OK(c, gin.H{"message": "Tautan aktivasi baru dikirim ke " + u.Email + "."})
+}
+
+// sendActivation menerbitkan tautan aktivasi dan mengantrekan emailnya.
+func sendActivation(id int, username, role, email string) error {
+	token, err := auth.IssueStaffActivation(id)
+	if err != nil {
+		return err
+	}
+	cfg := config.Get()
+	mailer.StaffActivationEmail(email, username, workflow.RoleLabel(role),
+		cfg.Accounts.DefaultPassword, cfg.StaffActivationURL(token))
+	return nil
 }
 
 type updateUserInput struct {
@@ -334,12 +395,12 @@ func checkUsername(username string) string {
 	return ""
 }
 
-func checkPassword(password string) string {
-	if len(password) < minPasswordLen {
-		return "Password minimal 8 karakter."
+func checkEmail(email string) string {
+	if email == "" {
+		return "Email wajib diisi — tautan aktivasi dikirim ke alamat ini."
 	}
-	if len(password) > maxPasswordLen {
-		return "Password terlalu panjang."
+	if _, err := mail.ParseAddress(email); err != nil || strings.ContainsAny(email, " <>") {
+		return "Format email tidak valid."
 	}
 	return ""
 }

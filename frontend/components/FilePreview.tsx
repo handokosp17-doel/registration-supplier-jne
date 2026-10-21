@@ -17,7 +17,13 @@ import { useI18n } from "@/lib/i18n";
 // harus menyebut angka yang sama untuk berkas yang sama.
 import { humanSize } from "@/lib/uploadLimit";
 
-const isImage = (file: File) => file.type.startsWith("image/");
+// Tipe MIME tidak selalu diisi peramban — sebagian berkas dari galeri ponsel,
+// Google Drive, atau hasil unduhan datang dengan type kosong, dan pratinjaunya
+// lalu tidak pernah muncul. Ekstensinya dipakai sebagai cadangan. HEIC tidak
+// ikut: kebanyakan peramban tidak bisa menampilkannya.
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i;
+const isImage = (file: File) =>
+  file.type ? file.type.startsWith("image/") && file.type !== "image/heic" : IMAGE_EXT.test(file.name);
 
 export default function FilePreview({ file }: { file: File | null }) {
   const { t } = useI18n();

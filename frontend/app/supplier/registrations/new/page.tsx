@@ -12,6 +12,7 @@ import { taxObjectHint } from "@/lib/taxObjects";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import FilePreview from "@/components/FilePreview";
 import FilePicker from "@/components/FilePicker";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { BANKS, makeNamaBank } from "@/lib/banks";
 import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
@@ -22,7 +23,7 @@ import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
 import { BOQ_DOC_TYPES, DOC_TYPES } from "@/lib/documentTypes";
-import { apiUrl } from "@/lib/apiBase";
+import { apiFetch } from "@/lib/apiBase";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
 
@@ -142,6 +143,8 @@ interface BankAccount {
   currency: string;
   country: string;
   passbook: File | null;
+  /** Surat pernyataan rekening dari bank, bermaterai — wajib di samping buku rekening. */
+  statement: File | null;
 }
 
 const emptyBankAccount = (): BankAccount => ({
@@ -152,6 +155,7 @@ const emptyBankAccount = (): BankAccount => ({
   currency: "IDR",
   country: INDONESIA,
   passbook: null,
+  statement: null,
 });
 
 // Nilai sentinel untuk opsi "Lainnya (ketik manual)" pada dropdown.
@@ -335,7 +339,7 @@ type FormState = typeof INITIAL_FORM;
 
 type DraftRow = Omit<MappingRow, "docFile" | "doc2File">;
 type DraftDoc = Omit<DocEntry, "file">;
-type DraftBank = Omit<BankAccount, "passbook">;
+type DraftBank = Omit<BankAccount, "passbook" | "statement">;
 
 interface DraftData {
   step: number;
@@ -456,6 +460,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const [provisions, setProvisions] = useState<SpecialProvision[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  /** Dialog "yakin kirim?" — terbuka setelah seluruh isian lolos pemeriksaan. */
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Navigasi wizard (1..6)
@@ -573,7 +579,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     isLockedDocNumber(t) ? autofillDocNumber(t) : getDoc(t).documentNumber || autofillDocNumber(t);
 
   useEffect(() => {
-    fetch(apiUrl("/api/reference/pph"))
+    apiFetch("/api/reference/pph")
       .then((r) => r.json())
       .then((data: PphReference[]) => setRefs(data))
       .catch(() => setMessage({ ok: false, text: "Gagal memuat referensi PPh. Pastikan backend berjalan." }))
@@ -582,7 +588,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // Sertifikat Khusus dimuat terpisah. Kegagalannya tidak menghentikan
     // formulir: tanpa daftar ini supplier tetap bisa mendaftar dengan tarif
     // normal, dan itu jauh lebih baik daripada halaman yang tidak bisa dipakai.
-    fetch(apiUrl("/api/reference/special-provisions"))
+    apiFetch("/api/reference/special-provisions")
       .then((r) => r.json())
       .then((data: SpecialProvision[]) => setProvisions(Array.isArray(data) ? data : []))
       .catch(() => setProvisions([]));
@@ -798,10 +804,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const anyOrangPribadi = form.record_type === "Individual" || lockedTaxCategory === "Orang Pribadi";
   const anyBadan = form.record_type === "Corporate" || lockedTaxCategory === "Badan";
 
-  // Tunai berarti tidak ada rekening yang dituju: tidak ada Bank Grup, tidak
-  // ada nomor rekening, dan tidak ada buku rekening untuk dibuktikan. Satu
-  // penanda ini yang menyalakan atau memadamkan seluruh bagian bank.
-  const isCash = form.payment_method === "Cash";
+  // Pembayaran selalu lewat transfer bank — opsi Tunai dicabut. Setiap
+  // supplier wajib punya minimal satu rekening beserta surat pernyataan
+  // rekening dari bank yang bermaterai.
 
   // Dokumen wajib bergantung pada negara supplier.
   //
@@ -1042,7 +1047,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
    * mengunggah satu berkas. Rekeningnya cukup disebut di keterangan.
    */
   const renderBankDocRow = (b: BankAccount, i: number) => {
-    const adaBerkas = Boolean(b.passbook);
     const rekening = [
       i === 0 ? t("Rekening Utama") : tf("Rekening #{n}", { n: i + 1 }),
       b.bankGroup,
@@ -1051,31 +1055,48 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       .filter(Boolean)
       .join(" · ");
 
-    return (
-      <div key={`bank-doc-${i}`} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+    const kartu = (key: string, judul: string, keterangan: string, file: File | null, onPick: (f: File | null) => void) => (
+      <div key={key} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
-          {t("Buku Rekening / Rekening Koran")}
+          {judul}
           <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
-          {adaBerkas && (
+          {file && (
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
               {t("Terpilih")}
             </span>
           )}
         </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">{tf("Bukti kepemilikan {rekening}.", { rekening })}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">{keterangan}</p>
 
         <div className="mt-3">
           <Field label={t("Berkas")} required>
             <FilePicker
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-              onPick={(f) => setBank(i, { passbook: f })}
+              onPick={onPick}
             />
-            <FilePreview file={b.passbook} />
+            <FilePreview file={file} />
           </Field>
         </div>
       </div>
     );
+
+    return [
+      kartu(
+        `bank-doc-${i}`,
+        t("Buku Rekening / Rekening Koran"),
+        tf("Bukti kepemilikan {rekening}.", { rekening }),
+        b.passbook,
+        (f) => setBank(i, { passbook: f }),
+      ),
+      kartu(
+        `bank-statement-${i}`,
+        t("Surat Pernyataan Rekening dari Bank (Bermaterai)"),
+        tf("Surat pernyataan/keterangan rekening yang diterbitkan bank untuk {rekening}, atas nama pemilik rekening, dan bermaterai.", { rekening }),
+        b.statement,
+        (f) => setBank(i, { statement: f }),
+      ),
+    ];
   };
 
   /**
@@ -1192,15 +1213,17 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
    * ditemukan di layar tempat ia dibuat.
    */
   const documentIssue = (): string | null => {
-    // Tiap rekening punya buku rekeningnya sendiri.
-    if (!isCash) {
+    // Tiap rekening wajib dua berkas: buku rekening, dan surat pernyataan
+    // rekening dari bank yang bermaterai.
+    {
       for (let i = 0; i < banks.length; i++) {
-        if (banks[i].passbook) continue;
-        return tf('Dokumen "{doc}" wajib diupload.', {
-          doc:
-            t("Buku Rekening / Rekening Koran") +
-            (banks.length === 1 ? "" : " " + tf("(rekening #{n})", { n: i + 1 })),
-        });
+        const lbl = banks.length === 1 ? "" : " " + tf("(rekening #{n})", { n: i + 1 });
+        if (!banks[i].passbook) {
+          return tf('Dokumen "{doc}" wajib diupload.', { doc: t("Buku Rekening / Rekening Koran") + lbl });
+        }
+        if (!banks[i].statement) {
+          return tf('Dokumen "{doc}" wajib diupload.', { doc: t("Surat Pernyataan Rekening dari Bank (Bermaterai)") + lbl });
+        }
       }
     }
 
@@ -1347,8 +1370,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     }
     if (s === 4) {
       if (!form.payment_method) return tf("{label} wajib dipilih.", { label: t("Metode Pembayaran") });
-      // Pembayaran tunai berhenti di sini — sisanya soal rekening.
-      if (isCash) return null;
       for (let i = 0; i < banks.length; i++) {
         const b = banks[i];
         // Nomor rekening ikut ke dalam pesan: dengan beberapa rekening, "Bank
@@ -1495,7 +1516,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const submit = async () => {
+  /**
+   * Kirim pendaftaran.
+   *
+   * Dipanggil dua kali: pertama dari tombol (confirmed=false) — seluruh isian
+   * diperiksa, dan bila lolos, dialog konfirmasi dibuka; kedua dari tombol
+   * dialog (confirmed=true) — barulah data dikirim. Pemeriksaan dijalankan
+   * SEBELUM dialog supaya kesalahan isian muncul langsung, bukan setelah
+   * pengguna menyatakan yakin.
+   */
+  const submit = async (confirmed = false) => {
     setMessage(null);
 
     // Validasi ulang seluruh langkah wajib (semua kecuali Dokumen)
@@ -1534,6 +1564,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       return;
     }
 
+    if (!confirmed) {
+      setConfirmOpen(true);
+      return;
+    }
+    setConfirmOpen(false);
+
     setSubmitting(true);
     try {
       const payload = {
@@ -1542,12 +1578,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         body: JSON.stringify({
           ...form,
           vendor_name: fullVendorName,
-          // Rekening dikirim sebagai daftar. Kalau supplier sempat mengisinya
-          // lalu berpindah ke Tunai, isian itu masih tertinggal di state — yang
-          // dikirim harus mewakili pilihan terakhirnya, bukan jejak percobaan.
-          bank_accounts: isCash
-            ? []
-            : banks.map((b) => ({
+          // Rekening dikirim sebagai daftar.
+          bank_accounts: banks.map((b) => ({
                 bank_group: b.bankGroup,
                 bank_code3: b.code3,
                 bank_account_name: b.accountName,
@@ -1605,20 +1637,27 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       const bankIds: number[] = data.bank_account_ids ?? [];
       for (let i = 0; i < banks.length; i++) {
         const b = banks[i];
-        if (!b.passbook) continue;
-        const fd = new FormData();
-        fd.append("doc_type", "Buku Rekening / Rekening Koran");
-        fd.append("doc_number", b.accountNumber);
-        fd.append("valid_from", "");
-        fd.append("valid_to", "");
-        fd.append("file", b.passbook);
-        if (bankIds[i]) fd.append("bank_account_id", String(bankIds[i]));
-        try {
-          const up = await uploadDoc(data.id, fd);
-          if (up.ok) uploaded++;
-          else failed++;
-        } catch {
-          failed++;
+        // Dua berkas per rekening: buku rekening & surat pernyataan bank.
+        const berkasBank: [string, File | null][] = [
+          ["Buku Rekening / Rekening Koran", b.passbook],
+          ["Surat Pernyataan Rekening dari Bank (Bermaterai)", b.statement],
+        ];
+        for (const [docType, file] of berkasBank) {
+          if (!file) continue;
+          const fd = new FormData();
+          fd.append("doc_type", docType);
+          fd.append("doc_number", b.accountNumber);
+          fd.append("valid_from", "");
+          fd.append("valid_to", "");
+          fd.append("file", file);
+          if (bankIds[i]) fd.append("bank_account_id", String(bankIds[i]));
+          try {
+            const up = await uploadDoc(data.id, fd);
+            if (up.ok) uploaded++;
+            else failed++;
+          } catch {
+            failed++;
+          }
         }
       }
 
@@ -1702,7 +1741,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const takeSnapshot = (): { data: DraftData; hadFiles: boolean } => {
     const hadFiles =
       rows.some((r) => r.docFile || (r.hasDoc2 && r.doc2File)) ||
-      banks.some((b) => b.passbook) ||
+      banks.some((b) => b.passbook || b.statement) ||
       Object.values(docs).some((d) => d.file);
 
     return {
@@ -1802,11 +1841,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
       const d = saved.data;
       setStep(d.step);
-      setForm(d.form);
+      // Draf lama bisa masih memilih Tunai, yang sudah tidak tersedia.
+      setForm({ ...d.form, payment_method: "Bank Transfer" });
       setContacts(d.contacts);
       // Draf lama (sebelum rekening boleh lebih dari satu) tidak punya kolom
       // ini. Dibaca sebagai satu rekening kosong, bukan dibiarkan undefined.
-      setBanks((d.banks ?? [stripBank(emptyBankAccount())]).map((b) => ({ ...b, passbook: null })));
+      setBanks((d.banks ?? [stripBank(emptyBankAccount())]).map((b) => ({ ...b, passbook: null, statement: null })));
       setRows(d.rows.map((r) => ({ ...r, docFile: null, doc2File: null })));
       setDocs(Object.fromEntries(Object.entries(d.docs).map(([k, v]) => [k, { ...v, file: null }])));
       setProvinceCode(d.provinceCode);
@@ -2723,7 +2763,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   <SearchableSelect
                     options={[
                       { value: "Bank Transfer", label: t("Transfer Bank") },
-                      { value: "Cash", label: t("Tunai") },
                     ]}
                     selected={form.payment_method}
                     onSelect={(v) => set("payment_method", v)}
@@ -2731,17 +2770,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   />
                 </Field>
 
-                {/* Tunai: tidak ada rekening yang dituju, jadi seluruh kolom
-                    bank ditiadakan — bukan sekadar dinonaktifkan. Kolom mati
-                    yang tetap terlihat hanya mengundang pertanyaan "ini harus
-                    diisi tidak?". */}
-                {isCash ? (
-                  <div className="sm:col-span-2">
-                    <p className="rounded-xl border border-jne-border bg-jne-bg/60 px-4 py-3 text-xs leading-relaxed text-zinc-600">
-                      {t("Pembayaran tunai tidak memerlukan rekening bank. Kolom Bank Grup, nama pemilik, dan nomor rekening ditiadakan, dan Buku Rekening tidak perlu diunggah di langkah Dokumen.")}
-                    </p>
-                  </div>
-                ) : (
                   <div className="space-y-3 sm:col-span-2">
                     <p className="text-xs leading-relaxed text-zinc-500">
                       {t("Rekening boleh lebih dari satu. Rekening pertama menjadi rekening utama.")}
@@ -2882,7 +2910,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                       {t("Tambah Rekening")}
                     </button>
                   </div>
-                )}
               </div>
             </section>
           )}
@@ -2904,7 +2931,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   dokumen umum, lalu per rekening, lalu per objek pajak. */}
               <div className="flex flex-col gap-2">
                 {visibleDocs.map(renderDocRow)}
-                {!isCash && banks.map(renderBankDocRow)}
+                {banks.map(renderBankDocRow)}
                 {boqRows.map(renderBoqDocRow)}
               </div>
             </section>
@@ -3009,9 +3036,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
                 {/* 4. Data Bank */}
                 <SummaryGroup title={t("4. Data Bank")}>
-                  <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? t("Transfer Bank") : form.payment_method === "Cash" ? t("Tunai") : form.payment_method} />
-                  {!isCash &&
-                    banks.map((b, i) => (
+                  <SummaryItem label={t("Metode Pembayaran")} value={form.payment_method === "Bank Transfer" ? t("Transfer Bank") : form.payment_method} />
+                  {banks.map((b, i) => (
                       <div key={i} className="sm:col-span-2">
                         <p className="mb-1 mt-2 text-xs font-semibold uppercase tracking-wide text-jne-navy/70">
                           {i === 0 ? t("Rekening Utama") : tf("Rekening #{n}", { n: i + 1 })}
@@ -3028,6 +3054,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           <SummaryItem
                             label={t("Buku Rekening / Rekening Koran")}
                             value={b.passbook ? t("Terlampir") : ""}
+                          />
+                          <SummaryItem
+                            label={t("Surat Pernyataan Rekening dari Bank (Bermaterai)")}
+                            value={b.statement ? t("Terlampir") : ""}
                           />
                         </div>
                       </div>
@@ -3047,9 +3077,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                     // jadi di sinilah gambarnya paling perlu terlihat.
                     const attached = visibleDocs.filter((t) => getDoc(t).file);
                     const boqAttached = boqRows.filter(({ row }) => row.docFile);
-                    const passbooks = isCash ? [] : banks.filter((b) => b.passbook);
+                    const passbooks = banks.filter((b) => b.passbook);
+                    const statements = banks.filter((b) => b.statement);
 
-                    if (attached.length === 0 && boqAttached.length === 0 && passbooks.length === 0)
+                    if (attached.length === 0 && boqAttached.length === 0 && passbooks.length === 0 && statements.length === 0)
                       return <p className="text-sm text-zinc-400">{t("Belum ada dokumen dilampirkan.")}</p>;
 
                     return (
@@ -3063,6 +3094,17 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                               </span>
                             </div>
                             <FilePreview file={b.passbook} />
+                          </li>
+                        ))}
+                        {statements.map((b, i) => (
+                          <li key={`bank-statement-${i}`} className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                              <span className="font-medium text-jne-navy">{t("Surat Pernyataan Rekening dari Bank (Bermaterai)")}</span>
+                              <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">
+                                {b.bankGroup || t("Rekening")} · {b.accountNumber}
+                              </span>
+                            </div>
+                            <FilePreview file={b.statement} />
                           </li>
                         ))}
 
@@ -3115,6 +3157,27 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             </section>
           )}
 
+          <ConfirmDialog
+            open={confirmOpen}
+            title={internal ? t("Kirim data supplier ini?") : t("Kirim pendaftaran?")}
+            description={
+              internal
+                ? t("Data akan masuk antrean verifikasi tim JNE, dan akun supplier dibuatkan bila emailnya belum terdaftar. Pastikan seluruh isian dan dokumen sudah benar.")
+                : t("Setelah dikirim, data tidak bisa diubah sampai selesai diverifikasi tim JNE. Pastikan seluruh isian dan dokumen sudah benar.")
+            }
+            highlight={
+              <>
+                <span className="font-semibold text-jne-navy">{fullVendorName || "—"}</span>
+                {form.email ? <span className="block text-[11px] text-zinc-500">{form.email}</span> : null}
+              </>
+            }
+            confirmLabel={t("Ya, Kirim")}
+            cancelLabel={t("Periksa Lagi")}
+            busy={submitting}
+            onConfirm={() => void submit(true)}
+            onCancel={() => setConfirmOpen(false)}
+          />
+
           {/* ===== Navigasi ===== */}
           <div className="flex items-center justify-between gap-3">
             <button
@@ -3136,7 +3199,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             ) : (
               <button
                 type="button"
-                onClick={submit}
+                onClick={() => submit()}
                 disabled={submitting || loading}
                 className="shrink-0 rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-red-dark hover:shadow disabled:opacity-50 sm:px-6"
               >

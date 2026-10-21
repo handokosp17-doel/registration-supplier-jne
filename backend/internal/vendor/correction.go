@@ -39,6 +39,7 @@ import (
 	"backend/internal/auth"
 	"backend/internal/database"
 	"backend/internal/httpx"
+	"backend/internal/mailer"
 	"backend/internal/model"
 	"backend/internal/workflow"
 )
@@ -81,6 +82,13 @@ func Correct(c *gin.Context) {
 		httpx.NotFound(c, "Registrasi tidak ditemukan")
 		return
 	}
+	// Selama verifikasi berjalan datanya dikunci, juga untuk tim internal: nilai
+	// yang berganti di tengah pemeriksaan membuat tim yang sedang mencentang
+	// menilai sesuatu yang sudah tidak ada.
+	if v.Status == workflow.StatusSubmitted {
+		httpx.Conflict(c, "Registrasi ini sedang dalam proses verifikasi, jadi datanya tidak bisa dikoreksi sekarang.")
+		return
+	}
 
 	var in correctionInput
 	if err := c.ShouldBindJSON(&in); err != nil || len(in.Fields) == 0 {
@@ -96,11 +104,31 @@ func Correct(c *gin.Context) {
 	defer tx.Rollback()
 
 	staf := auth.Username(c)
+	// Yang berubah, untuk email pemberitahuan ke supplier sesudah commit.
+	berubah := make([]model.EditRequestField, 0, len(in.Fields))
 	for key, value := range in.Fields {
 		label := labelOfFix(v, key)
-		if err := writeField(tx, id, v.Revision, key, value, label, staf+" ("+ActorStaff+")"); err != nil {
+		before, err := writeField(tx, id, v.Revision, key, value, label, staf+" ("+ActorStaff+")")
+		if err != nil {
 			httpx.BadRequest(c, err.Error())
 			return
+		}
+		sesudah := describeProposedValue(key, value)
+		if IsStaffOnlyField(key) {
+			// Tarif/kategori khusus yang kosong berarti ikut tabel — ditulis
+			// begitu, bukan "(kosong)", supaya supplier tidak mengira tarifnya
+			// dihapus.
+			if strings.TrimSpace(before) == "" {
+				before = "(ikut tabel)"
+			}
+			if strings.TrimSpace(sesudah) == "" {
+				sesudah = "(ikut tabel)"
+			}
+		}
+		if strings.TrimSpace(before) != strings.TrimSpace(sesudah) {
+			berubah = append(berubah, model.EditRequestField{
+				FieldKey: key, Label: label, OldValue: before, NewValue: sesudah, Requested: true,
+			})
 		}
 		// Keputusan SELURUH tim atas field ini dibatalkan — invalidateFieldReview
 		// menghapus barisnya tanpa memandang role, dan itu memang yang
@@ -156,6 +184,21 @@ func Correct(c *gin.Context) {
 	// kembali ke antrean mereka hanya terlihat oleh yang kebetulan membuka
 	// dashboard.
 	notifyReviewers(fresh, rolesToRedo, editFieldsOf(fresh, in.Fields), staf+" ("+ActorStaff+")")
+
+	// Supplier diberi tahu bahwa datanya diubah dari dalam.
+	//
+	// Itu datanya sendiri: ia yang menandatangani kebenarannya, ia yang akan
+	// ditagih bila rekeningnya salah, dan tanpa kabar ini perubahan itu baru
+	// ketahuan saat pembayaran mendarat di rekening yang tidak ia kenali. Emailnya
+	// menyebut apa yang berubah — sebelum dan sesudah — tetapi tidak menyebut
+	// siapa di dalam JNE yang mengubahnya.
+	//
+	// Hanya bila ada yang BENAR-BENAR berubah: menyimpan nilai yang sama tidak
+	// mengubah apa pun, dan email tentang "perubahan" yang tidak ada hanya
+	// mengajari orang untuk mengabaikan email berikutnya.
+	if len(berubah) > 0 {
+		mailer.DataCorrectedByStaff(NotifyEmail(fresh), fresh, berubah)
+	}
 
 	httpx.OK(c, gin.H{
 		"ok":            true,
@@ -215,11 +258,6 @@ func reopenForCorrection(v *model.Vendor) ([]string, error) {
 		if _, err := database.DB.Exec(`UPDATE vendors
 			SET status = $1, review_stage = $2, reviewed_at = NULL
 			WHERE id = $3`, workflow.StatusSubmitted, kept, v.ID); err != nil {
-			return nil, err
-		}
-	} else if v.Status == workflow.StatusSubmitted {
-		if _, err := database.DB.Exec(
-			`UPDATE vendors SET review_stage = $1 WHERE id = $2`, kept, v.ID); err != nil {
 			return nil, err
 		}
 	}

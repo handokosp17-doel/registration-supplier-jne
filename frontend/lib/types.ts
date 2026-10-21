@@ -52,6 +52,10 @@ export interface TaxMapping {
   special_provision_rate: number | null;
   special_provision_doc: string;
   special_provision_requires_validity: boolean;
+  /** Tarif PPh khusus vendor ini (pecahan, 0.015 = 1,5%); null = ikut tabel. */
+  rate_override: number | null;
+  /** Kategori PPh khusus vendor ini; "" = ikut tabel. */
+  pph_category_override: string;
 }
 
 // Contact person (mapping): 1-3 kontak per vendor. Kontak pertama = kontak utama.
@@ -145,10 +149,6 @@ export interface Vendor {
   /** Terisi bila vendor masuk lewat impor massal, bukan pendaftaran supplier. */
   imported_by: string;
   imported_at: string | null;
-  /** Kosong = aktif. Terisi = sudah melewati tahap satu penghapusan. */
-  deactivated_at: string;
-  deactivated_by: string;
-  deactivation_reason: string;
   business_unit: string;
   sales_tax_group: string;
   payment_terms: string;
@@ -299,13 +299,15 @@ export interface StaffIdentity {
   roles: string[];
   scopes: Scope[];
   scope_label: string;
+  /** Masih memakai password default — harus diganti sebelum bisa bekerja. */
+  must_change_password?: boolean;
 }
 
 /**
  * Akun internal JNE, seperti dilihat layar superadmin.
  *
- * Tidak ada password di sini dan tidak akan pernah ada: backend hanya menerima
- * password saat akunnya dibuat, dan tidak pernah mengirimkannya kembali.
+ * Tidak ada password di sini dan tidak akan pernah ada: akun baru selalu lahir
+ * dengan password default dari backend, dan pemiliknya menggantinya sendiri.
  */
 export interface StaffUser {
   id: number;
@@ -314,6 +316,8 @@ export interface StaffUser {
   role_label: string;
   email: string;
   active: boolean;
+  /** Pemiliknya sudah membuka tautan aktivasi di emailnya. */
+  activated: boolean;
   created_at: string;
 }
 

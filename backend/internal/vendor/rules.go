@@ -20,7 +20,9 @@ package vendor
 
 import (
 	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -88,7 +90,46 @@ var (
 	// Nomor rekening: angka untuk bank Indonesia, huruf+angka untuk IBAN.
 	reAccountNo = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 	reEmail     = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	// Angka persen, koma atau titik desimal, boleh diakhiri tanda %.
+	reRatePercent = regexp.MustCompile(`^\d{1,3}([.,]\d{1,4})?\s*%?$`)
 )
+
+// staffOnlyFields = kolom yang hanya boleh diubah tim internal.
+//
+// Tarif dan kategori PPh menentukan berapa pajak yang dipotong dari
+// pembayaran supplier itu sendiri. Membiarkan supplier mengisinya — lewat
+// perbaikan data maupun permintaan ubah data — berarti membiarkan pihak yang
+// dipotong menentukan potongannya.
+var staffOnlyFields = map[string]bool{
+	"mapping.rate_override":         true,
+	"mapping.pph_category_override": true,
+}
+
+// IsStaffOnlyField menjawab apakah key perbaikan ini hanya untuk tim internal.
+func IsStaffOnlyField(fixKey string) bool { return staffOnlyFields[ruleKeyOf(fixKey)] }
+
+// ParseRatePercent membaca tarif yang diketik dalam persen ("1,5", "2%") dan
+// mengembalikannya sebagai pecahan (0.015). String kosong = nil = ikut tabel.
+func ParseRatePercent(s string) (*float64, error) {
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
+	if s == "" {
+		return nil, nil
+	}
+	f, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", "."), 64)
+	if err != nil || f < 0 || f > 100 {
+		return nil, fmt.Errorf("Tarif PPh %q tidak sah — tulis angka persen antara 0 dan 100, mis. 1,5", s)
+	}
+	pecahan := math.Round(f*10000) / 1000000 // persen → pecahan, 4 desimal persen
+	return &pecahan, nil
+}
+
+// SameRate membandingkan dua tarif pecahan tanpa tertipu galat floating point.
+func SameRate(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return math.Abs(*a-*b) < 1e-9
+}
 
 // rules dikunci pada key kanonik:
 //
@@ -179,7 +220,8 @@ var rules = map[string]*FieldRule{
 	// dengan awalan "bank." dan berlaku untuk tiap rekening.
 	"vendor.payment_method": {
 		Label: "Metode Pembayaran", Input: InputSelect, Required: true,
-		Options: []string{"Bank Transfer", "Cash"},
+		// Hanya transfer bank — pembayaran tunai tidak lagi diterima JNE.
+		Options: []string{"Bank Transfer"},
 	},
 
 	// ---------- Rekening bank (per rekening) ----------
@@ -260,6 +302,18 @@ var rules = map[string]*FieldRule{
 	"mapping.note": {
 		Label: "Keterangan Objek Pajak", Input: InputText, MaxLen: 200,
 		Hint: "Wajib bila objek pajaknya \"Lain-lain\" — tuliskan biaya apa yang dimaksud.",
+	},
+	// Tarif & Kategori PPh khusus — HANYA tim internal (lihat staffOnlyFields).
+	// Diketik dalam persen karena begitulah tarif dibaca orang ("1,5"), tetapi
+	// disimpan sebagai pecahan (0.015) seperti kolom rate di tabel referensi.
+	"mapping.rate_override": {
+		Label: "Tarif PPh Khusus (%)", Input: InputText, MaxLen: 10,
+		pattern: reRatePercent, patErr: "Tarif PPh ditulis sebagai angka persen, mis. 1,5 atau 2%",
+		Hint: "Kosongkan untuk ikut tarif tabel. Diisi hanya bila vendor ini punya tarif yang berbeda.",
+	},
+	"mapping.pph_category_override": {
+		Label: "Kategori PPh Khusus", Input: InputText, MaxLen: 40,
+		Hint: "Kosongkan untuk ikut kategori tabel, mis. PPh 23 atau PPh 4 (2).",
 	},
 	"mapping.kode_boq": {
 		Label: "Kode Pajak dalam BOQ", Input: InputText, MaxLen: 40,
@@ -480,6 +534,58 @@ func ValidateDocNumber(docType, number string) error {
 		return fmt.Errorf("Nomor %s harus %d angka, tanpa spasi atau tanda baca", docType, n)
 	}
 	return nil
+}
+
+// Nama jenis dokumen identitas, persis seperti di daftar dokumen formulir
+// (frontend/lib/documentTypes.ts). Nama inilah yang tersimpan di kolom
+// doc_type, jadi harus sama huruf demi huruf.
+const (
+	DocNPWP   = "NPWP"
+	DocKTP    = "KTP"
+	DocNIB    = "NIB"
+	DocNonPKP = "Surat Keterangan Non PKP"
+	DocSPPKP  = "Surat Pengukuhan PKP (SPPKP)"
+)
+
+// MandatoryDocTypes menyebut dokumen identitas yang WAJIB dimiliki satu vendor.
+//
+// Cerminan aturan formulir registrasi (app/supplier/registrations/new, bagian
+// requiredDocs). Sebelumnya aturan ini hanya hidup di layar, sehingga vendor
+// yang masuk lewat impor bisa lahir tanpa NPWP maupun KTP sama sekali —
+// padahal supplier yang mendaftar sendiri tidak akan pernah bisa menekan Kirim
+// tanpa keduanya.
+//
+//	NPWP      — selalu (supplier Indonesia)
+//	KTP       — selalu: identitas perorangan, atau KTP PIC/direksi badan usaha
+//	NIB       — badan usaha
+//	Non PKP   — badan usaha yang bukan PKP
+//	SPPKP     — siapa pun yang berstatus PKP; surat itulah yang MENJADIKANNYA PKP
+//
+// Supplier luar negeri tidak punya satu pun dokumen Indonesia di atas.
+// Dokumen mereka (Form DGT, SKD/COR) bergantung pada jawaban ya/tidak di
+// formulir yang tidak ada padanannya di berkas impor, jadi tidak dituntut.
+//
+// Dokumen yang dituntut objek pajak (SBU, SKB, dan sejenisnya) tidak ikut di
+// sini: itu urusan objek pajaknya, bukan identitas vendornya.
+func MandatoryDocTypes(country, recordType, taxCategory, pkpStatus string) []string {
+	if model.IsForeign(strings.TrimSpace(country)) {
+		return nil
+	}
+	corporate := strings.EqualFold(strings.TrimSpace(recordType), "Corporate")
+	badan := corporate || strings.TrimSpace(taxCategory) == "Badan"
+	pkp := strings.TrimSpace(pkpStatus) == "PKP"
+
+	out := []string{DocNPWP, DocKTP}
+	if badan {
+		out = append(out, DocNIB)
+	}
+	if corporate && !pkp {
+		out = append(out, DocNonPKP)
+	}
+	if pkp {
+		out = append(out, DocSPPKP)
+	}
+	return out
 }
 
 // SpecialTaxCategory berlaku untuk tipe supplier mana pun.

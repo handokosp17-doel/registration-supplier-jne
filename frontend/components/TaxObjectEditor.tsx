@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
 import { useI18n } from "@/lib/i18n";
-import { apiUrl } from "@/lib/apiBase";
+import { apiFetch } from "@/lib/apiBase";
 import { PphReference, SpecialProvision, formatRate } from "@/lib/types";
 
 const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
@@ -39,13 +39,13 @@ export function useTaxReference() {
 
   useEffect(() => {
     let alive = true;
-    fetch(apiUrl("/api/reference/pph"))
+    apiFetch("/api/reference/pph")
       .then((r) => r.json())
       .then((d: PphReference[]) => alive && Array.isArray(d) && setRefs(d))
       .catch(() => {
         /* daftarnya kosong; kontrolnya menjelaskan sendiri */
       });
-    fetch(apiUrl("/api/reference/special-provisions"))
+    apiFetch("/api/reference/special-provisions")
       .then((r) => r.json())
       .then((d: SpecialProvision[]) => alive && Array.isArray(d) && setProvisions(d))
       .catch(() => {});

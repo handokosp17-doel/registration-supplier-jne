@@ -522,9 +522,9 @@ console.log("\nRingkasan dokumen:");
 cek("buku rekening dipratinjau", ringkasan.includes("<FilePreview file={b.passbook} />"), true);
 cek("dokumen vendor dipratinjau", ringkasan.includes("<FilePreview file={getDoc(docType).file} />"), true);
 cek("surat BOQ dipratinjau", ringkasan.includes("<FilePreview file={rd.file} />"), true);
-cek("ketiganya hadir", (ringkasan.match(/<FilePreview /g) ?? []).length, 3);
+cek("keempatnya hadir (buku rekening, surat bank, dokumen, BOQ)", (ringkasan.match(/<FilePreview /g) ?? []).length, 4);
 cek("buku rekening ikut terdaftar di ringkasan dokumen", ringkasan.includes("const passbooks ="), true);
-cek("tunai tidak menampilkan buku rekening", ringkasan.includes("isCash ? [] : banks.filter"), true);
+cek("surat pernyataan bank selalu ikut ringkasan (tunai dicabut)", ringkasan.includes("const passbooks = banks.filter((b) => b.passbook);"), true);
 
 // ── Aging & masa berlaku data ─────────────────────────────────────────
 //
@@ -719,7 +719,7 @@ SCAN.forEach(walk);
 // `unduhXlsx` ikut di daftar ini: ia pembungkus tipis di layar impor yang
 // meneruskan path-nya ke adminFetch. Diperiksa, bukan diasumsikan — lihat cek
 // "unduhXlsx meneruskan path ke adminFetch" di bawah.
-const PEMBUNGKUS = /(apiUrl|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx)\s*(<[^>]*>)?\s*\($/;
+const PEMBUNGKUS = /(apiUrl|apiFetch|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx)\s*(<[^>]*>)?\s*\($/;
 const liar = [];
 for (const f of semuaBerkas) {
   if (f.endsWith("lib/apiBase.ts")) continue;
@@ -755,11 +755,13 @@ cek("ChangeHistory tidak memanggil fetch sendiri", /[^r]\bfetch\(/.test(ch), fal
 
 const va = fs.readFileSync("lib/vendorAuth.ts", "utf8");
 const aa = fs.readFileSync("lib/adminAuth.ts", "utf8");
-cek("vendorFetch memakai apiUrl", /fetch\(apiUrl\(input\)/.test(va), true);
-cek("adminFetch memakai apiUrl", /fetch\(apiUrl\(input\)/.test(aa), true);
+const apiBaseSrc = fs.readFileSync("lib/apiBase.ts", "utf8");
+cek("apiFetch memakai apiUrl", /return fetch\(apiUrl\(path\), \{ \.\.\.init, headers, credentials: "include" \}\)/.test(apiBaseSrc), true);
+cek("vendorFetch memakai apiFetch", /const res = await apiFetch\(input, init\)/.test(va), true);
+cek("adminFetch memakai apiFetch", /const res = await apiFetch\(input, init\)/.test(aa), true);
 // postJson dipakai login, daftar, aktivasi, lupa & reset password — seluruh
 // jalur masuk supplier. Tertinggal di sini berarti tidak ada yang bisa login.
-cek("postJson memakai apiUrl", /const res = await fetch\(apiUrl\(url\)/.test(va), true);
+cek("postJson memakai apiFetch", /const res = await apiFetch\(url, \{/.test(va), true);
 cek("URL dokumen memakai apiUrl",
     (fs.readFileSync("lib/documents.ts", "utf8").match(/return apiUrl\(/g) ?? []).length, 2);
 
@@ -773,7 +775,7 @@ cek("Vary: Origin dipasang", /c\.Header\("Vary", "Origin"\)/.test(mw), true);
 cek("preflight tidak diulang tiap permintaan", /Access-Control-Max-Age/.test(mw), true);
 cek("garis miring di ujung dimaafkan", /TrimRight\(strings\.TrimSpace\(part\), "\/"\)/.test(mw), true);
 cek("daftar kosong jatuh ke bintang", /out\["\*"\] = struct\{\}\{\}/.test(mw), true);
-cek("Authorization tetap diizinkan", /Content-Type, Authorization/.test(mw), true);
+cek("header CSRF diizinkan CORS", /"Content-Type, "\+csrfHeader/.test(mw), true);
 
 // ── Image Docker backend ──────────────────────────────────────────────
 //
@@ -1267,7 +1269,7 @@ cek("keterangan buku rekening dicabut dari Data Bank",
 // pekerjaannya identik dengan dokumen biasa: mengunggah satu berkas. Aturan di
 // bawah menjaga agar ketiganya tetap satu bentuk.
 cek("ketiga jenis kartu berbagi satu daftar",
-    /\{visibleDocs\.map\(renderDocRow\)\}\s*\n\s*\{!isCash && banks\.map\(renderBankDocRow\)\}\s*\n\s*\{boqRows\.map\(renderBoqDocRow\)\}/.test(frm),
+    /\{visibleDocs\.map\(renderDocRow\)\}\s*\n\s*\{banks\.map\(renderBankDocRow\)\}\s*\n\s*\{boqRows\.map\(renderBoqDocRow\)\}/.test(frm),
     true);
 // Judul kapital mini yang dulu memisahkan blok bank & objek pajak. Judul
 // kapital di langkah Ringkasan memakai kelas lain dan tetap boleh ada.
@@ -1284,7 +1286,7 @@ cek("label Upload {doc} tidak dipakai lagi", /Upload \{doc\}/.test(frm), false);
 const lencanaTerpilih = frm.match(/bg-emerald-100 px-2 py-0\.5 text-\[10px\] font-bold uppercase text-emerald-800/g) ?? [];
 cek("lencana Terpilih ada di ketiga kartu", lencanaTerpilih.length >= 3, true);
 // Identitas rekening/objek pindah ke keterangan, bukan judul kartu.
-cek("rekening disebut di keterangan", /Bukti kepemilikan \{rekening\}\./.test(frm), true);
+cek("rekening disebut di keterangan", /diterbitkan bank untuk \{rekening\}/.test(frm), true);
 cek("objek pajak disebut di keterangan", /Surat untuk \{objek\}\./.test(frm), true);
 
 // ─── Nomor dokumen tidak boleh disembunyikan ───────────────────────────────
@@ -1865,6 +1867,23 @@ cek("kolom Excel dipetakan ke key aturan",
 cek("pesannya menyebut kolom Excelnya, bukan hanya nama field",
     /fmt\.Sprintf\("%s: %s", judul, err\.Error\(\)\)/.test(impCheck), true);
 // NITKU tidak ada di negara mana pun selain Indonesia.
+// Business Relationship masuk ke export ERP apa adanya. Nilai yang tidak
+// dikenal ERP tidak berhenti di impor — ia berhenti di staging, berhari-hari
+// kemudian. Berkas contoh pernah membawa "Rekanan", nilai karangan yang lolos
+// begitu saja karena kolom ini tidak diperiksa sama sekali.
+cek("Business Relationship diperiksa terhadap nilai ERP",
+    /if rel := strings\.TrimSpace\(data\["Business Relationship"\]\); rel != "" && !hubunganSah\(rel\) \{/.test(impCheck), true);
+cek("daftarnya dibaca dari tempat yang sama dengan kartu Hubungan Bisnis",
+    /for _, x := range vendor\.RelationshipValues\(\) \{/.test(impCheck), true);
+cek("berkas contoh tidak mengarang nilai hubungan bisnis",
+    /Rekanan/.test(fs.readFileSync("../backend/scripts/contoh_impor.py", "utf8")) ||
+    /Rekanan/.test(fs.readFileSync("../backend/internal/importer/template.go", "utf8")), false);
+cek("pengawas contoh ikut memeriksanya, dari relationship.go",
+    /def baca_hubungan\(\):/.test(fs.readFileSync("../backend/scripts/periksa_contoh.py", "utf8")) &&
+    /HUBUNGAN = baca_hubungan\(\)/.test(fs.readFileSync("../backend/scripts/periksa_contoh.py", "utf8")), true);
+cek("petunjuk templat menyebut pilihannya",
+    /"Business Relationship", "opsional"/.test(fs.readFileSync("../backend/internal/importer/template.go", "utf8")), true);
+
 cek("NITKU hanya dituntut untuk supplier Indonesia",
     /if !model\.IsForeign\(countryOr\(data\["Country"\]\)\) \{/.test(impCheck), true);
 // Subjek pajak yang salah menghasilkan SELURUH tarif PPh yang salah, dan tidak
@@ -2138,7 +2157,7 @@ cek("ganti berkas tidak membuat baris baru",
     /UPDATE vendor_documents SET file_name = \$1, stored_name = \$2/.test(sd), true);
 // Berkas lama dibuang SETELAH barisnya menunjuk yang baru.
 cek("berkas lama dibuang setelah baris diperbarui",
-    /if oldStored != "" && oldStored != storedName \{\n\t\t_ = os\.Remove/.test(sd), true);
+    /if oldStored != "" && oldStored != storedName \{\n\t\tstorage\.Remove\(oldStored\)/.test(sd), true);
 // Kartunya menutup diri untuk vendor biasa; backend menjaga batas yang sama.
 cek("kartu menutup diri untuk vendor biasa", /if \(!importedBy\) return null;/.test(sdCard), true);
 cek("jenis dokumen dipilih dari daftar bersama",
@@ -2282,6 +2301,7 @@ const turunanWording = new Set([
   "Tarif PPh", "Kategori PPh", "Dokumen Wajib", // dihitung dari objek pajaknya
   "Nama Bank", "Singkatan Bank", // dirakit server dari bank grup + nomor
   "Nama Berkas", "Diunggah", "Rekening", // keterangan berkas, bukan isian
+  "Tarif PPh Khusus (%)", "Kategori PPh Khusus", // hanya tim internal, tidak ada di formulir
 ]);
 const nyasarWording = [...labelLihat].filter((l) => !labelIsian.has(l) && !turunanWording.has(l));
 cek(`tidak ada label yang tidak dikenal formulir${nyasarWording.length ? ": " + nyasarWording.join(", ") : ""}`,
@@ -2467,7 +2487,7 @@ cek("izinnya dihitung dari role, bukan dari asal data",
 cek("kotak isiannya dirender di luar kolom kanan",
     /\{canFix && fixing && \(\n\s*<StaffFieldFix/.test(reviewKoreksi), true);
 cek("hanya yang benar-benar berubah yang dikirim",
-    /val\.trim\(\) !== "" && val !== currentValue\(vendor, fk\)/.test(fixTsx), true);
+    /\(val\.trim\(\) !== "" \|\| isOverrideColumn\(fk\)\) && val\.trim\(\) !== currentValue\(vendor, fk\)\.trim\(\)/.test(fixTsx), true);
 cek("kontrol isiannya sama dengan layar supplier",
     /rule\?\.source === "pph"/.test(fixTsx) && /rule\?\.source === "provision"/.test(fixTsx) &&
     /<AddressEditor/.test(fixTsx), true);
@@ -2674,7 +2694,7 @@ const docsLibBerkas = fs.readFileSync("lib/documents.ts", "utf8");
 // Dua pintu, dua pemeriksaan berbeda. Satu pintu untuk keduanya berarti satu
 // kekeliruan izin membocorkan seluruh dokumen setiap supplier.
 cek("pintu staf di balik StaffOnly",
-    /g := r\.Group\("\/api", auth\.StaffOnly\(\)\)[\s\S]*g\.StaticFS\("\/files", http\.Dir\(cfg\.Server\.UploadDir\)\)/.test(routerBerkas), true);
+    /g := r\.Group\("\/api", auth\.StaffOnly\(\)\)[\s\S]*g\.GET\("\/files\/:name", func\(c \*gin\.Context\) \{ storage\.Serve\(c, c\.Param\("name"\)\) \}\)/.test(routerBerkas), true);
 cek("pintu supplier di balik VendorOnly",
     /g := r\.Group\("\/api", auth\.VendorOnly\(\)[\s\S]*g\.GET\("\/vendor\/files\/:name", vendor\.ServeOwnedFile\)/.test(routerBerkas), true);
 cek("supplier hanya boleh berkas miliknya",
@@ -3158,8 +3178,8 @@ const rulesObjek = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8"
 
 // Tiga kolom, dan hanya tiga. Menambah kolom lain di sini berarti menulis ke
 // kolom yang tidak ada di tabelnya.
-cek("kolom objek pajak yang bisa diubah ada empat",
-    /var mappingEditableColumns = map\[string\]bool\{\n\t"pph_reference_id": true, "special_provision_id": true, "kode_boq": true, "note": true,\n\}/.test(fixTax), true);
+cek("kolom objek pajak yang bisa diubah ada empat (+2 khusus tim internal)",
+    /var mappingEditableColumns = map\[string\]bool\{\n\t"pph_reference_id": true, "special_provision_id": true, "kode_boq": true, "note": true,\n(?:\t\/\/[^\n]*\n)?\t"rate_override": true, "pph_category_override": true,\n\}/.test(fixTax), true);
 cek("Subjek Pajak tidak ikut dibuka", /"tax_category": true/.test(fixTax), false);
 
 // Penjaga yang membuat "satu registrasi, satu subjek pajak" tetap benar
@@ -3380,85 +3400,30 @@ cek("peringatan konfirmasi hanya saat tombol ditekan",
     /invalid=\{confirm/.test(gantiPw), false);
 
 
-// ─── Hapus dua tahap ───────────────────────────────────────────────────────
-console.log("\nNonaktifkan lalu hapus permanen:");
-const hapusGo = fs.readFileSync("../backend/internal/vendor/removal.go", "utf8");
-const routerHapus = fs.readFileSync("../backend/internal/router/router.go", "utf8");
-const migHapus = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
-const storeHapus = fs.readFileSync("../backend/internal/vendor/store.go", "utf8");
-const filterHapus = fs.readFileSync("../backend/internal/export/filter.go", "utf8");
-const regHapus = fs.readFileSync("../backend/internal/vendor/registration.go", "utf8");
-const editReqHapus = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
-const hapusTsx = fs.readFileSync("app/internal/registrations/[id]/RemovalCard.tsx", "utf8");
-const detailHapus = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
-const dashHapus = fs.readFileSync("app/internal/page.tsx", "utf8");
-
-cek("kolom penandanya ada",
-    /ALTER TABLE vendors ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ/.test(migHapus), true);
-cek("siapa & alasannya ikut tercatat",
-    /deactivated_by TEXT NOT NULL DEFAULT ''/.test(migHapus) &&
-    /deactivation_reason TEXT NOT NULL DEFAULT ''/.test(migHapus), true);
-cek("ikut terbaca di query registrasi",
-    /to_char\(v\.deactivated_at, 'YYYY-MM-DD HH24:MI'\)/.test(storeHapus), true);
-
-// Inti aturannya: tahap dua menolak yang belum melewati tahap satu.
-cek("hapus permanen menolak yang masih aktif",
-    /if v\.DeactivatedAt == "" \{\n\t\thttpx\.Conflict\(c,\n\t\t\t"Registrasi ini masih aktif\./.test(hapusGo), true);
-cek("menonaktifkan yang sudah nonaktif ditolak",
-    /if v\.DeactivatedAt != "" \{\n\t\thttpx\.Conflict\(c, "Registrasi ini sudah nonaktif\./.test(hapusGo), true);
-cek("tahap satu bisa dibatalkan", /func Reactivate\(c \*gin\.Context\)/.test(hapusGo), true);
-cek("ketiganya hanya untuk yang berhak",
-    (hapusGo.match(/if !CanRemove\(auth\.Role\(c\)\) \{/g) ?? []).length, 3);
-cek("izinnya sama dengan yang boleh mengoreksi",
-    /func CanRemove\(role string\) bool \{ return CanCorrect\(role\) \}/.test(hapusGo), true);
-
-// Berkas fisiknya ikut hilang — dan namanya dikumpulkan sebelum barisnya
-// terhapus, karena sesudah CASCADE tidak ada lagi yang tahu berkas mana
-// miliknya.
-const iBerkas = hapusGo.indexOf("berkas, err := storedNamesOf(id)");
-const iHapusBaris = hapusGo.indexOf("DELETE FROM vendors WHERE id = $1");
-cek("nama berkas dikumpulkan sebelum barisnya dihapus",
-    iBerkas >= 0 && iHapusBaris >= 0 && iBerkas < iHapusBaris, true);
-cek("berkasnya benar-benar dihapus dari disk",
-    /os\.Remove\(filepath\.Join\(dir, nama\)\)/.test(hapusGo), true);
-// Nama berkas dari database dipakai membentuk path yang dihapus. Satu "../"
-// yang pernah lolos ke kolom itu akan menghapus berkas di luar direktori.
-cek("nama berkas yang keluar direktori ditolak",
-    /if filepath\.Base\(s\) != s \{/.test(hapusGo), true);
-cek("penghapusannya tercatat di log", /dihapus permanen oleh %s/.test(hapusGo), true);
-cek("kedua tahap tercatat di riwayat",
-    /"Registrasi dinonaktifkan"/.test(hapusGo) && /"Registrasi diaktifkan kembali"/.test(hapusGo), true);
-
-cek("ketiga endpointnya terdaftar",
-    /g\.PUT\("\/vendors\/:id\/deactivate", vendor\.Deactivate\)/.test(routerHapus) &&
-    /g\.PUT\("\/vendors\/:id\/reactivate", vendor\.Reactivate\)/.test(routerHapus) &&
-    /g\.DELETE\("\/vendors\/:id", vendor\.Destroy\)/.test(routerHapus), true);
-
-// Akibat nonaktif di tempat lain: tidak ikut export, dan supplier tidak bisa
-// lagi mengirim pekerjaan yang tidak akan sampai ke mana-mana.
-cek("tidak ikut export", /if v\.DeactivatedAt != "" \{\n\t\treturn false\n\t\}/.test(filterHapus), true);
-cek("supplier tidak bisa kirim / simpan perbaikan",
-    (regHapus.match(/if deactivated\(c, v\) \{/g) ?? []).length, 2);
-cek("supplier tidak bisa ajukan ubah data", /if deactivated\(c, v\) \{/.test(editReqHapus), true);
-// Membaca tetap boleh: yang dihentikan pekerjaannya, bukan aksesnya.
-cek("penjaganya hanya di jalur yang mengubah",
-    /func GetMine\(c \*gin\.Context\) \{[\s\S]*?\n\}/.exec(regHapus)?.[0].includes("deactivated(c,"), false);
-
-// Layar: dua tombol yang berbeda, dan yang kedua baru ada setelah yang pertama.
-cek("tombol hapus hanya muncul setelah nonaktif",
-    /\{nonaktif && \(\n\s*<div className="rounded-lg border border-red-200/.test(hapusTsx), true);
-cek("penghapusan minta nomor registrasinya diketik",
-    /confirm\.trim\(\) !== registrationNo/.test(hapusTsx), true);
-cek("menyebut apa saja yang akan ikut hilang",
-    /seluruh kontak, rekening, objek pajak, riwayat/.test(hapusTsx), true);
-cek("kartunya menyembunyikan diri dari yang tidak berhak",
-    /if \(!canSetValidity\(myRole\)\) return null;/.test(hapusTsx), true);
-cek("setelah dihapus tidak kembali ke halaman yang sudah tiada",
-    /onDeleted=\{\(\) => router\.replace\(staffUrl\(\)\)\}/.test(detailHapus), true);
-cek("halaman detail menandai yang nonaktif",
-    /\{v\.deactivated_at && \(/.test(detailHapus), true);
-cek("dashboard menandainya juga", /function DeactivatedTag\(/.test(dashHapus), true);
-cek("lencananya benar-benar dipasang di baris", /<DeactivatedTag v=\{v\} \/>/.test(dashHapus), true);
+// ─── Registrasi tidak bisa dinonaktifkan maupun dihapus ───────────────────
+console.log("\nTanpa nonaktifkan & hapus:");
+{
+  const ada = (f) => fs.existsSync(f);
+  const rt = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+  const fil = fs.readFileSync("../backend/internal/export/filter.go", "utf8");
+  const reg = fs.readFileSync("../backend/internal/vendor/registration.go", "utf8");
+  const er = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
+  const det = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+  const dash = fs.readFileSync("app/internal/page.tsx", "utf8");
+  const jalur = (router) => ({
+    hapus: /g\.DELETE\("\/vendors\/:id",/.test(router),
+    nonaktif: /\/vendors\/:id\/(de|re)activate/.test(router),
+  });
+  cek("tidak ada endpoint hapus / nonaktifkan", jalur(rt), { hapus: false, nonaktif: false });
+  cek("mutasi: endpoint dipasang lagi tertangkap",
+      [jalur(rt + '\ng.DELETE("/vendors/:id", x)').hapus, jalur(rt + '\ng.PUT("/vendors/:id/deactivate", x)').nonaktif],
+      [true, true]);
+  cek("handlernya sudah tiada", ada("../backend/internal/vendor/removal.go"), false);
+  cek("kartunya sudah tiada", ada("app/internal/registrations/[id]/RemovalCard.tsx"), false);
+  cek("export tidak lagi menyaring 'nonaktif'", /DeactivatedAt/.test(fil), false);
+  cek("supplier tidak lagi dihadang 'nonaktif'", /deactivated\(c, v\)/.test(reg + er), false);
+  cek("layar tidak lagi menandai 'nonaktif'", /deactivated_at|DeactivatedTag/.test(det + dash), false);
+}
 
 
 // ─── Penanda langkah: hijau berarti benar-benar lengkap ───────────────────
@@ -3547,26 +3512,26 @@ const regGoTl = fs.readFileSync("../backend/internal/vendor/registration.go", "u
 const logGoTl = fs.readFileSync("../backend/internal/vendor/changelog.go", "utf8");
 const mailTl = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
 
-// Setiap cabang status mengembalikan lima langkah — relnya tidak berubah
-// panjang, jadi perjalanannya terbaca sebagai satu garis.
-// Yang dihitung ELEMEN arraynya, bukan kemunculan "label:" — dua langkah
-// terakhir disusun sekali di atas sebagai variabel (ajuan & hasil), jadi
-// menghitung "label:" hanya menemukan tiga yang ditulis inline.
-// Indentasinya berbeda antar cabang — yang di dalam `if` lebih dalam satu
-// tingkat daripada return terakhir. Jadi yang dipatok bukan jumlah spasinya,
-// melainkan bahwa elemennya berdiri di awal baris.
-const jumlahLangkah = (isi) => (isi.match(/^ +(terkirim,|ajuan,|hasil,|\{)/gm) ?? []).length;
+// Tiga langkah dasar; langkah 4 & 5 (perubahan data) hanya ditambahkan bila
+// supplier pernah mengajukan ubah data.
+const jumlahLangkah = (isi) => (isi.match(/^ +(terkirim,|\{)/gm) ?? []).length;
+const pakaiLanjutan = (isi) => /^ +\.\.\.lanjutan,/m.test(isi);
 for (const [nama, pola] of Object.entries({
-  draft: /if \(status === "draft"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
   ditolak: /if \(status === "rejected"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
   dikirim: /if \(status === "submitted"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/,
+  disetujui: /\/\/ Disetujui\n\s*return \[([\s\S]*?)\n\s*\];/,
 })) {
   const isi = pola.exec(tl)?.[1] ?? "";
-  cek(`cabang ${nama} punya lima langkah`, jumlahLangkah(isi), 5);
+  cek(`cabang ${nama}: tiga langkah dasar + langkah perubahan bila ada`, [jumlahLangkah(isi), pakaiLanjutan(isi)], [3, true]);
 }
-// Cabang "disetujui" adalah return terakhir, tanpa penjaga if.
-const cabangSetuju = /\/\/ Disetujui\n\s*return \[([\s\S]*?)\n\s*\];/.exec(tl)?.[1] ?? "";
-cek("cabang disetujui punya lima langkah", jumlahLangkah(cabangSetuju), 5);
+const cabangDraft = /if \(status === "draft"\) \{\n\s*return \[([\s\S]*?)\n\s*\];/.exec(tl)?.[1] ?? "";
+cek("draft tanpa langkah perubahan", [jumlahLangkah(cabangDraft), /Perubahan/.test(cabangDraft)], [4, false]);
+cek("langkah 4 & 5 hanya bila pernah mengajukan",
+    /const lanjutan: Step\[\] = adaAjuan \? \[ajuan, hasil\] : \[\];/.test(tl) &&
+    /const adaAjuan = pending \|\| v\.edit_request_status === "approved" \|\| lastChange !== "";/.test(tl), true);
+cek("mutasi: langkah perubahan selalu tampil tertangkap",
+    /const lanjutan: Step\[\] = adaAjuan \? \[ajuan, hasil\] : \[\];/.test(
+      tl.replace("adaAjuan ? [ajuan, hasil] : []", "[ajuan, hasil]")), false);
 
 // Keputusan mengisi langkah KELIMA; pengajuan berikutnya mengembalikannya ke
 // langkah empat. Yang menentukan keduanya cuma dua nilai.
@@ -3623,6 +3588,363 @@ cek("catatan kirim ulang tidak menyebut bagian tim",
 cek("email ke supplier tidak menyebut bagian internal",
     /Alasan dari tim JNE:/.test(mailTl) && /Alasan dari tim Procurement:/.test(mailTl) === false, true);
 
+
+// ─── FYI ke supplier saat datanya dikoreksi tim internal ─────────────────
+//
+// Itu datanya sendiri: ia yang menandatangani kebenarannya, dan tanpa kabar
+// ini perubahan rekening baru ketahuan saat pembayaran mendarat di rekening
+// yang tidak ia kenali.
+console.log("\nKabar koreksi ke supplier:");
+const korGo = fs.readFileSync("../backend/internal/vendor/correction.go", "utf8");
+const fixGoFyi = fs.readFileSync("../backend/internal/vendor/fix.go", "utf8");
+const tplFyi = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
+
+cek("writeField mengembalikan isi sebelumnya",
+    /func writeField\([^)]*\) \(string, error\) \{/.test(fixGoFyi) && /return before, nil/.test(fixGoFyi), true);
+cek("koreksi mengumpulkan sebelum & sesudah",
+    /before, err := writeField\(tx, id, v\.Revision, key, value, label/.test(korGo) &&
+    /OldValue: before, NewValue: sesudah/.test(korGo), true);
+// Nilai yang sama tidak mengubah apa pun; email tentang perubahan yang tidak
+// ada mengajari orang mengabaikan email berikutnya.
+cek("yang tidak berubah tidak ikut dikabarkan",
+    /if strings\.TrimSpace\(before\) != strings\.TrimSpace\(sesudah\) \{/.test(korGo), true);
+cek("email dikirim hanya bila ada yang berubah",
+    /if len\(berubah\) > 0 \{\n\t\tmailer\.DataCorrectedByStaff\(NotifyEmail\(fresh\), fresh, berubah\)/.test(korGo), true);
+// Dikirim sesudah commit: email tidak bisa ditarik kembali.
+const iCommitKor = korGo.indexOf("if err := tx.Commit(); err != nil {");
+const iMailKor = korGo.indexOf("mailer.DataCorrectedByStaff(");
+cek("email dikirim setelah commit", iCommitKor >= 0 && iMailKor >= 0 && iMailKor > iCommitKor, true);
+const badanFyi = /func DataCorrectedByStaff\([\s\S]*?\n\}/.exec(tplFyi)?.[0] ?? "";
+cek("templat emailnya ada", badanFyi.length > 0, true);
+cek("isinya sebelum → sesudah, bentuk yang sama dengan email perubahan lain",
+    /changeList\(fields\)/.test(badanFyi), true);
+cek("emailnya tidak menyebut petugas atau bagian internal",
+    /Procurement|staf|actor|Tresuri|Treasury/.test(badanFyi.replace(/^\s*\/\/.*$/gm, "")), false);
+// Keputusan pemilik produk: unggah/ganti/hapus DOKUMEN oleh staf tidak
+// mengirim email ke supplier. Dokumen biasanya diunggah beberapa sekaligus,
+// dan satu email per berkas membanjiri inbox supplier untuk hal yang tidak
+// mengubah data isiannya. Dikunci di sini supaya tidak ada yang menambahkannya
+// kembali tanpa sengaja.
+cek("dokumen oleh staf tidak mengirim email ke supplier",
+    /mailer\./.test(fs.readFileSync("../backend/internal/vendor/staffdoc.go", "utf8")), false);
+cek("emailnya memberi jalan kalau koreksinya keliru",
+    /ajukan permintaan ubah data lewat\nportal supplier/.test(badanFyi), true);
+
+
+// ─── Dokumen wajib di impor = dokumen wajib di formulir ───────────────────
+//
+// Aturannya dulu hanya hidup di layar formulir, jadi vendor impor bisa lahir
+// tanpa NPWP maupun KTP — padahal supplier yang mendaftar sendiri tidak bisa
+// menekan Kirim tanpa keduanya.
+console.log("\nDokumen wajib impor:");
+const rulesDok = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+const valDok = fs.readFileSync("../backend/internal/importer/validate.go", "utf8");
+const tplDok = fs.readFileSync("../backend/internal/importer/template.go", "utf8");
+const formDok = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+const docTypesTs = fs.readFileSync("lib/documentTypes.ts", "utf8");
+const periksaDok = fs.readFileSync("../backend/scripts/periksa_contoh.py", "utf8");
+
+cek("aturan dokumen wajib ada di backend",
+    /func MandatoryDocTypes\(country, recordType, taxCategory, pkpStatus string\) \[\]string \{/.test(rulesDok), true);
+cek("NPWP & KTP selalu wajib", /out := \[\]string\{DocNPWP, DocKTP\}/.test(rulesDok), true);
+cek("NIB untuk badan usaha", /if badan \{\n\t\tout = append\(out, DocNIB\)/.test(rulesDok), true);
+cek("Non PKP untuk badan usaha non-PKP", /if corporate && !pkp \{\n\t\tout = append\(out, DocNonPKP\)/.test(rulesDok), true);
+cek("SPPKP untuk yang PKP", /if pkp \{\n\t\tout = append\(out, DocSPPKP\)/.test(rulesDok), true);
+cek("vendor luar negeri tidak dituntut dokumen Indonesia",
+    /if model\.IsForeign\(strings\.TrimSpace\(country\)\) \{\n\t\treturn nil/.test(rulesDok), true);
+cek("impor menegakkannya", /vendor\.MandatoryDocTypes\(/.test(valDok) && /Dokumen wajib belum ada: %s/.test(valDok), true);
+
+// Nama dokumennya harus sama huruf demi huruf di ketiga tempat: konstanta Go,
+// daftar jenis dokumen formulir, dan aturan wajib di formulir.
+const namaDok = Object.fromEntries([...rulesDok.matchAll(/\b(Doc\w+)\s*=\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+cek("kelima nama dokumen didefinisikan", Object.keys(namaDok).sort().join(","), "DocKTP,DocNIB,DocNPWP,DocNonPKP,DocSPPKP");
+cek("namanya ada persis di daftar jenis dokumen formulir",
+    Object.values(namaDok).filter((n) => !docTypesTs.includes(`"${n}"`)), []);
+cek("formulir mewajibkan dokumen yang sama",
+    Object.values(namaDok).filter((n) => !formDok.includes(`requiredDocs.add("${n}")`)), []);
+
+// Templat: label "kondisional", bukan "kadang wajib".
+cek("tidak ada lagi 'kadang wajib'", /kadang wajib/.test(tplDok), false);
+cek("label kondisional dipakai", /const WajibKondisional = "kondisional"/.test(tplDok) &&
+    (tplDok.match(/WajibKondisional,/g) ?? []).length >= 3, true);
+cek("petunjuk menyebut dokumen wajib per vendor", /"Dokumen wajib per vendor", WajibKondisional/.test(tplDok), true);
+// Contoh templat adalah badan usaha PKP — keempat dokumennya harus ada.
+const contohDok = /sheet: SheetDocument,[\s\S]*?contoh: \[\]\[\]string\{([\s\S]*?)\n\t\t\}\},/.exec(tplDok)?.[1] ?? "";
+cek("contoh templat membawa keempat dokumen wajibnya",
+    ["NPWP", "KTP", "NIB", "Surat Pengukuhan PKP (SPPKP)"].every((n) => contohDok.includes(`"${n}"`)), true);
+cek("pengawas contoh memeriksa dokumen wajib, nama dari rules.go",
+    /DOK = baca_nama_dokumen\(\)/.test(periksaDok) && /Dokumen wajib belum ada/.test(periksaDok), true);
+
+
+// ─── Tarif & kategori PPh khusus per objek pajak ──────────────────────────
+//
+// Hanya tim internal yang boleh menentukannya; kosong = ikut tabel; setiap
+// perubahan membuka ulang verifikasi (lewat jalur koreksi yang sama); dan
+// panel verifikasi menyebut tarif tabelnya supaya Tim Tax melihat bedanya.
+console.log("\nTarif PPh khusus:");
+const pphRules = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+const pphFix = fs.readFileSync("../backend/internal/vendor/fix.go", "utf8");
+const pphEdit = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
+const pphModel = fs.readFileSync("../backend/internal/model/vendor.go", "utf8");
+const pphFields = fs.readFileSync("../backend/internal/review/fields.go", "utf8");
+const pphExport = fs.readFileSync("../backend/internal/export/excel.go", "utf8");
+const pphVal = fs.readFileSync("../backend/internal/importer/validate.go", "utf8");
+const pphImp = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
+const pphTpl = fs.readFileSync("../backend/internal/importer/template.go", "utf8");
+const pphMig = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+const pphCols = fs.readFileSync("lib/fieldColumns.ts", "utf8");
+const pphFixTsx = fs.readFileSync("components/StaffFieldFix.tsx", "utf8");
+
+cek("kolomnya ada di database",
+    /ADD COLUMN IF NOT EXISTS rate_override NUMERIC/.test(pphMig) &&
+    /ADD COLUMN IF NOT EXISTS pph_category_override TEXT NOT NULL DEFAULT ''/.test(pphMig), true);
+cek("supplier tidak bisa menulisnya", /if actor == ActorSupplier && IsStaffOnlyField\(key\) \{/.test(pphFix), true);
+cek("ajuan perubahan supplier menolaknya", /IsStaffOnlyField\(/.test(pphEdit), true);
+cek("tarif berlaku: khusus > sertifikat > tabel",
+    /func \(m TaxMapping\) EffectiveRate\(\) \*float64 \{\n\tif m\.RateOverride != nil \{\n\t\treturn m\.RateOverride/.test(pphModel), true);
+cek("tarif sama dengan tabel disimpan sebagai ikut tabel", /SameRate\(/.test(pphFix), true);
+cek("ganti objek pajak membuang tarif khusus lamanya",
+    /special_provision_id = NULL,\n\s*rate_override = NULL, pph_category_override = ''/.test(pphFix), true);
+cek("panel verifikasi menyebut tarif tabelnya",
+    /" \(khusus · tabel " \+ FormatRate\(m\.Rate, m\.RateNote\) \+ "\)"/.test(pphFields) &&
+    /details\.add\("Tarif PPh", tarifTampil\(m\)\)/.test(pphFields) &&
+    /details\.add\("Kategori PPh", kategoriTampil\(m\)\)/.test(pphFields), true);
+cek("export memakai kategori yang berlaku", /m\.EffectivePphCategory\(\)/.test(pphExport), true);
+cek("impor membaca PPh Rate", /bacaTarifKhusus\(t\["PPh Rate"\], row\)/.test(pphVal), true);
+cek("impor: sama dengan tabel = ikut tabel", /if vendor\.SameRate\(nilai, tabel\.Rate\) \{\n\t\treturn nil, ""/.test(pphVal), true);
+cek("impor: kategori tak dikenal ditolak", /if !kategoriDikenal\(ref, k\) \{/.test(pphVal), true);
+cek("impor menyimpan keduanya", /rate_override, pph_category_override\)\n\t\t\tVALUES \(\$1,\$2,\$3,FALSE,\$4,\$5,\$6\)/.test(pphImp), true);
+cek("templat tidak lagi bilang 'diabaikan' untuk tarif", /"PPh Rate \/ PPh Category", "diabaikan"/.test(pphTpl), false);
+cek("templat menjelaskan PPh Rate", /\[\]string\{SheetTax, "PPh Rate", "opsional"/.test(pphTpl), true);
+cek("kolom khusus tidak ikut di layar supplier",
+    /export const MAPPING_COLUMNS[\s\S]*?\];/.exec(pphCols)?.[0].includes("rate_override"), false);
+cek("koreksi tim internal memakai kolom khusus", /const columns = staffColumnsOf\(field\.key\);/.test(pphFixTsx), true);
+
+// Gigitan: tiga mutasi yang harus membuat pemeriksa di atas merah.
+{
+  const gigit = [
+    ["gerbang supplier dicabut", pphFix.replace("if actor == ActorSupplier && IsStaffOnlyField(key) {", "if false {"),
+      (x) => /if actor == ActorSupplier && IsStaffOnlyField\(key\) \{/.test(x)],
+    ["tabel tak disebut", pphFields.replace('" (khusus · tabel "', '" (khusus "'),
+      (x) => /" \(khusus · tabel " \+ FormatRate/.test(x)],
+    ["supplier ikut dapat kolom", pphCols.replace('{ col: "kode_boq", label: "Kode Pajak dalam BOQ" },',
+      '{ col: "kode_boq", label: "Kode Pajak dalam BOQ" },\n  { col: "rate_override", label: "x" },'),
+      (x) => !/export const MAPPING_COLUMNS[\s\S]*?\];/.exec(x)?.[0].includes("rate_override")],
+  ];
+  for (const [nama, mutan, lolos] of gigit) cek(`mutasi tertangkap: ${nama}`, lolos(mutan), false);
+}
+
+// ─── Penyimpanan dokumen: disk atau MinIO/S3 ─────────────────────────────
+console.log("\nPenyimpanan dokumen (S3):");
+{
+  const stGo = fs.readFileSync("../backend/internal/storage/storage.go", "utf8");
+  const s3Go = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
+  const cfgGo = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const mainGo = fs.readFileSync("../backend/main.go", "utf8");
+  const compose = fs.readFileSync("../docker-compose.yml", "utf8");
+  const vendorGo = ["document", "staffdoc", "editrequest"]
+    .map((f) => fs.readFileSync(`../backend/internal/vendor/${f}.go`, "utf8")).join("\n");
+
+  // Tidak ada lagi yang menyentuh UPLOAD_DIR sendiri — semua lewat storage.
+  const sentuhLangsung = (x) => /SaveUploadedFile|os\.Remove\(filepath\.Join\(config\.Get\(\)\.Server\.UploadDir|c\.File\(/.test(x);
+  cek("vendor tidak menyimpan/menghapus/menyajikan berkas sendiri", sentuhLangsung(vendorGo), false);
+  cek("mutasi: SaveUploadedFile dipasang lagi tertangkap",
+      sentuhLangsung(vendorGo + "\nc.SaveUploadedFile(file, x)"), true);
+  cek("router tidak lagi membuka UPLOAD_DIR mentah", /\.StaticFS\(/.test(routerBerkas), false);
+  cek("storage disiapkan di main sebelum server jalan",
+      mainGo.indexOf("storage.Init(cfg)") >= 0 && mainGo.indexOf("storage.Init(cfg)") < mainGo.indexOf("router.New(cfg)"), true);
+  cek("driver tak dikenal menghentikan backend", /STORAGE_DRIVER %q tidak dikenal/.test(stGo), true);
+  cek("bawaan disk bila S3_ENDPOINT kosong", /func storageDefault\(\) string \{/.test(cfgGo), true);
+  cek("kunci S3 wajib", /S3_ACCESS_KEY dan S3_SECRET_KEY wajib diisi/.test(s3Go), true);
+  cek("bucket dibuat bila belum ada", /case http\.StatusNotFound:\n\t\tresp, err = s\.do\(http\.MethodPut, "", nil, ""\)/.test(s3Go), true);
+  cek("tanda tangan SigV4", /sigAlgorithm\s+= "AWS4-HMAC-SHA256"/.test(s3Go) && /hmacSHA256\(\[\]byte\("AWS4"\+s\.secret\), date\)/.test(s3Go), true);
+  cek("signed URL berumur terbatas", /"X-Amz-Expires":\s+strconv\.Itoa\(int\(s\.ttl\.Seconds\(\)\)\)/.test(s3Go) &&
+      /envRange\("S3_URL_TTL_MINUTES", 5, 1, 60\)/.test(cfgGo), true);
+  cek("tanpa alamat publik, berkas diproksi backend", /c\.DataFromReader\(http\.StatusOK/.test(s3Go), true);
+  cek("nama berkas tidak bisa keluar direktori", /func safeName\(name string\) string \{ return filepath\.Base/.test(stGo), true);
+  cek("berkas lama dipindah sekali, salinan lokal disisakan",
+      /const SubdirPindah = "sudah-dipindah-ke-s3"/.test(stGo) && /migrateDisk\(s, cfg\.Server\.UploadDir\)/.test(stGo), true);
+  cek("docker-compose menjalankan object storage hanya di localhost",
+      /image: chrislusf\/seaweedfs/.test(compose) && /"127\.0\.0\.1:8333:8333"/.test(compose) &&
+      /STORAGE_DRIVER: s3/.test(compose) && /S3_ENDPOINT: http:\/\/objectstore:8333/.test(compose), true);
+  cek("tidak lagi menarik image minio/minio yang sudah dihapus", /image: minio\/minio/.test(compose), false);
+  cek("backend menunggu S3 siap sendiri",
+      /objectstore:\n\s+condition: service_started/.test(compose) && /for i := 0; i < 30; i\+\+ \{\n\t\t\tif err2 = s\.ensureBucket\(\); err2 == nil/.test(stGo), true);
+}
+
+// ─── Sesi lewat cookie HttpOnly ──────────────────────────────────────────
+console.log("\nSesi cookie HttpOnly:");
+{
+  const ck = fs.readFileSync("../backend/internal/auth/cookie.go", "utf8");
+  const mwA = fs.readFileSync("../backend/internal/auth/middleware.go", "utf8");
+  const mwR = fs.readFileSync("../backend/internal/router/middleware.go", "utf8");
+  const rt = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+  const sh = fs.readFileSync("../backend/internal/auth/staff_handler.go", "utf8");
+  const vh = fs.readFileSync("../backend/internal/auth/vendor_handler.go", "utf8");
+  const rd = fs.readFileSync("../backend/internal/auth/redirect.go", "utf8");
+  const ab = fs.readFileSync("lib/apiBase.ts", "utf8");
+  const aaC = fs.readFileSync("lib/adminAuth.ts", "utf8");
+  const vaC = fs.readFileSync("lib/vendorAuth.ts", "utf8");
+  const docsC = fs.readFileSync("lib/documents.ts", "utf8");
+  const expC = fs.readFileSync("app/internal/ExportPanel.tsx", "utf8");
+
+  cek("cookie HttpOnly", /HttpOnly: true,/.test(ck), true);
+  cek("SameSite=None selalu Secure", /sameSite, secure = http\.SameSiteNoneMode, true/.test(ck), true);
+  cek("middleware membaca cookie per jenis", /Verify\(tokenFrom\(c, kind\), kind\)/.test(mwA), true);
+  const bacaTokenLama = (x) => /GetHeader\("Authorization"\)|c\.Query\("token"\)/.test(x);
+  cek("Authorization & ?token= tidak diterima lagi", bacaTokenLama(ck + mwA), false);
+  cek("mutasi: jalur Bearer dipasang lagi tertangkap", bacaTokenLama(mwA + '\nc.GetHeader("Authorization")'), true);
+  cek("login staf memasang cookie, token tidak di body",
+      /setSession\(c, KindStaff, IssueStaffToken/.test(sh) && !/body\["token"\]/.test(sh), true);
+  cek("login supplier memasang cookie, token tidak di body",
+      /setSession\(c, KindVendor, IssueVendorToken/.test(vh) && !/"token": IssueVendorToken/.test(vh), true);
+  cek("Google tidak mengirim token lewat URL",
+      /params\.Set\("token"/.test(rd) === false && /setSession\(c, KindVendor/.test(rd), true);
+  cek("masuk sebagai satu jenis menghapus yang lain", /clearSession\(c, other\)/.test(ck), true);
+  cek("ganti password mengakhiri sesi", /clearSession\(c, KindVendor\)\n\thttpx\.OK\(c, gin\.H\{"message": "Password Anda sudah diganti\."\}\)/.test(vh), true);
+  cek("endpoint logout terdaftar", /r\.POST\("\/api\/auth\/logout", auth\.Logout\)/.test(rt), true);
+  cek("penjaga CSRF dipasang global", /r\.Use\(cors\(cfg\), audit\.Middleware\(\), securityHeaders\(\), csrfGuard\(\)\)/.test(rt), true);
+  cek("CSRF menolak tanpa header", /if c\.GetHeader\(csrfHeader\) != csrfValue \{/.test(mwR), true);
+  cek("frontend selalu mengirim header CSRF & cookie",
+      /headers\.set\(CSRF_HEADER, CSRF_VALUE\)/.test(ab) && /credentials: "include"/.test(ab), true);
+  cek("nilai header CSRF sama di kedua sisi",
+      /csrfValue\s+= "jne-portal"/.test(mwR) && /CSRF_VALUE = "jne-portal"/.test(ab), true);
+  cek("CORS tidak memberi credentials untuk '*'",
+      /case semua:[\s\S]*?case origin/.exec(mwR)?.[0].includes('c.Header("Access-Control-Allow-Credentials"'), false);
+  const simpanToken = (x) => /Bearer|_token", token|writeSession\([^)]*token\)/.test(x);
+  cek("frontend tidak menyimpan/mengirim token", simpanToken(aaC + vaC), false);
+  cek("mutasi: token disimpan lagi tertangkap", simpanToken(aaC + 'writeSession("staff", KEY, token)'), true);
+  cek("URL dokumen & export tanpa ?token=", /token=/.test(docsC + expC.replace(/\/\/.*$/gm, "")), false);
+}
+
+// ─── Audit log ────────────────────────────────────────────────────────────
+console.log("\nAudit log:");
+{
+  const mig = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const auGo = fs.readFileSync("../backend/internal/audit/audit.go", "utf8");
+  const acGo = fs.readFileSync("../backend/internal/audit/actions.go", "utf8");
+  const pgGo = fs.readFileSync("../backend/internal/audit/purge.go", "utf8");
+  const hdGo = fs.readFileSync("../backend/internal/audit/handler.go", "utf8");
+  const rtGo = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+  const mnGo = fs.readFileSync("../backend/main.go", "utf8");
+  const cfGo = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const pageAdm = fs.readFileSync("app/internal/admin/page.tsx", "utf8");
+
+  cek("tabel audit_log ada & dimigrasi sebelum RLS",
+      /CREATE TABLE IF NOT EXISTS audit_log \(/.test(mig) &&
+      mig.indexOf('{"audit log", schemaAudit}') < mig.indexOf('{"kunci akses tabel (RLS)", schemaRowLevelSecurity}'), true);
+  cek("UPDATE/DELETE dikunci trigger", /BEFORE UPDATE OR DELETE ON audit_log/.test(mig), true);
+  cek("TRUNCATE dikunci trigger", /BEFORE TRUNCATE ON audit_log/.test(mig), true);
+  cek("pengecualian hanya DELETE saat audit.purge",
+      /IF TG_OP = 'DELETE' AND current_setting\('audit\.purge', true\) = 'on' THEN/.test(mig), true);
+  cek("purge membuka kunci hanya untuk transaksinya", /set_config\('audit\.purge', 'on', true\)/.test(pgGo), true);
+  cek("purge tidak jalan ganda antar instance", /pg_try_advisory_xact_lock/.test(pgGo), true);
+  cek("masa simpan dari AUDIT_RETENTION_YEARS", /envRange\("AUDIT_RETENTION_YEARS", 5, 1, 50\)/.test(cfGo), true);
+  cek("purger dijalankan di main", /audit\.StartPurger\(\)/.test(mnGo), true);
+  cek("body permintaan tidak dicatat", /c\.Request\.Body|GetRawData|ShouldBind/.test(auGo), false);
+  cek("query bernama token tidak dicatat", /strings\.Contains\(strings\.ToLower\(k\), "token"\)/.test(auGo), true);
+  cek("halaman audit hanya superadmin",
+      /a := g\.Group\("\/admin", admin\.Only\(\)\)[\s\S]*a\.GET\("\/audit", audit\.List\)/.test(rtGo), true);
+  cek("CSV aman dari formula injection", /func csvSafe\(s string\) string \{/.test(hdGo), true);
+  cek("tab Audit Log ada di pengaturan", /<AuditPanel onExpired=\{onExpired\} \/>/.test(pageAdm), true);
+
+  // Setiap rute yang MENGUBAH data harus punya nama aksi — rute baru yang lupa
+  // dipetakan tetap tercatat, tetapi dengan nama mentah yang sulit dicari.
+  const rutePenuh = [];
+  for (const m of rtGo.matchAll(/\b(r|g|a)\.(POST|PUT|DELETE)\("([^"]+)"/g)) {
+    const prefix = m[1] === "r" ? "" : m[1] === "g" ? "/api" : "/api/admin";
+    rutePenuh.push(`${m[2]} ${prefix}${m[3]}`);
+  }
+  const tanpaNama = (src) => rutePenuh.filter((r) => !src.includes(`"${r}":`));
+  cek(`semua rute pengubah punya nama aksi (${rutePenuh.length})`, tanpaNama(acGo), []);
+  cek("mutasi: rute tanpa nama tertangkap", tanpaNama(acGo.replace('"POST /api/vendors/:id/review":', '"X":')).length, 1);
+}
+
+// ─── docker-compose: volume, jaringan internal, kredensial di .env ────────
+console.log("\nDocker Compose:");
+{
+  const dc = fs.readFileSync("../docker-compose.yml", "utf8");
+  const dco = fs.readFileSync("../docker-compose.override.yml", "utf8");
+  const gi = fs.readFileSync("../.gitignore", "utf8");
+  const kredensialTertulis = (x) => /\$\{(POSTGRES_PASSWORD|S3_SECRET_KEY|S3_ACCESS_KEY|POSTGRES_USER):-/.test(x);
+  cek("tidak ada kredensial bawaan di compose", kredensialTertulis(dc), false);
+  cek("mutasi: password bawaan tertangkap", kredensialTertulis(dc + "${POSTGRES_PASSWORD:-rahasia}"), true);
+  cek("contoh .env ada & .env di-gitignore", fs.existsSync("../.env.example") && /^\.env$/m.test(gi), true);
+  cek("data di named volume",
+      /- postgres_data:\/var\/lib\/postgresql\/data/.test(dc) && /- object_data:\/data/.test(dc), true);
+  cek("backend memanggil layanan lewat nama, bukan IP",
+      /@db:5432\//.test(dc) && /S3_ENDPOINT: http:\/\/objectstore:8333/.test(dc), true);
+  const portTerbuka = (x) => [...x.matchAll(/^\s+- "(\d+:\d+)"/gm)].map((m) => m[1]);
+  cek("semua port hanya di-bind ke 127.0.0.1", portTerbuka(dc + dco), []);
+  cek("mutasi: port terbuka tertangkap", portTerbuka('\n      - "8080:8080"').length, 1);
+}
+
+// ─── Dokumen bank: surat pernyataan bermaterai; tanpa tunai ───────────────
+console.log("\nDokumen bank & metode bayar:");
+{
+  const SURAT = "Surat Pernyataan Rekening dari Bank (Bermaterai)";
+  const frmB = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const blk = fs.readFileSync("../backend/internal/workflow/blocks.go", "utf8");
+  const rl = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const enB = fs.readFileSync("lib/locales/en.ts", "utf8");
+  const fl = fs.readFileSync("../backend/internal/review/fields.go", "utf8");
+  const BUKU = "Buku Rekening / Rekening Koran";
+  const keduanya = (x) => x.includes(`["${BUKU}", b.passbook]`) && x.includes(`["${SURAT}", b.statement]`);
+  cek("formulir mengunggah buku rekening DAN surat pernyataan bank", keduanya(frmB), true);
+  cek("mutasi: surat bank dibuang tertangkap", keduanya(frmB.replace(`["${SURAT}", b.statement],`, "")), false);
+  cek("keduanya wajib sebelum kirim",
+      /if \(!banks\[i\]\.passbook\) \{/.test(frmB) && /if \(!banks\[i\]\.statement\) \{/.test(frmB), true);
+  cek("ubah data rekening tetap meminta buku rekening", blk.includes(`RequiredDoc: "${BUKU}"`), true);
+  cek("panel verifikasi mengenal keduanya", fl.includes(`"${BUKU}": true`) && fl.includes(`"${SURAT}": true`), true);
+  const adaTunai = (x, y) => /"Cash"/.test(x) || /value: "Cash"/.test(y) || /isCash/.test(y);
+  cek("opsi Tunai dicabut (server & formulir)", adaTunai(rl, frmB), false);
+  cek("mutasi: Tunai dipasang lagi tertangkap", adaTunai(rl.replace('Options: []string{"Bank Transfer"}', 'Options: []string{"Bank Transfer", "Cash"}'), frmB), true);
+  cek("draf lama bertunai dipaksa transfer", /setForm\(\{ \.\.\.d\.form, payment_method: "Bank Transfer" \}\)/.test(frmB), true);
+  cek("terjemahan label baru ada", enB.includes(`"${SURAT}":`), true);
+}
+
+// ─── Pratinjau dokumen ────────────────────────────────────────────────────
+console.log("\nPratinjau dokumen:");
+{
+  const dp = fs.readFileSync("components/DocumentPreview.tsx", "utf8");
+  const fp = fs.readFileSync("components/FilePreview.tsx", "utf8");
+  const st = fs.readFileSync("../backend/internal/storage/storage.go", "utf8");
+  cek("state pratinjau per berkas (key={url})",
+      /<ImagePreview key=\{url\}/.test(dp) && /<PdfPreview key=\{url\}/.test(dp), true);
+  cek("gambar dicoba ulang sebelum dinyatakan gagal", /if \(attempt < AUTO_RETRY\) \{/.test(dp), true);
+  cek("ada tombol coba muat ulang", /t\("Coba muat ulang"\)/.test(dp), true);
+  cek("PDF meminta URL baru tiap dibuka", /setAttempt\(\(n\) => n \+ 1\);\n\s+\}\n\s+setOpen/.test(dp), true);
+  cek("berkas boleh tampil di iframe frontend",
+      /c\.Writer\.Header\(\)\.Del\("X-Frame-Options"\)/.test(st) && /"frame-ancestors "\+strings\.Join\(asal, " "\)/.test(st) &&
+      /func Serve\(c \*gin\.Context, name string\) \{\n\tallowFraming\(c\)/.test(st), true);
+  cek("berkas pilihan tanpa tipe MIME tetap dikenali dari ekstensi", /IMAGE_EXT\.test\(file\.name\)/.test(fp), true);
+  const s3g = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
+  cek("S3 virtual-hosted (Railway Buckets) didukung",
+      /u\.Host = s\.bucket \+ "\." \+ base\.Host/.test(s3g) && /virtual:  st\.URLStyle == "virtual"/.test(s3g), true);
+}
+
+// ─── Konfirmasi sebelum kirim pendaftaran ─────────────────────────────────
+console.log("\nKonfirmasi kirim:");
+{
+  const fk = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const iPeriksa = fk.indexOf("const masalahDokumen = documentIssue();");
+  const iTanya = fk.indexOf("if (!confirmed) {\n      setConfirmOpen(true);");
+  const iKirim = fk.indexOf("setSubmitting(true);", iTanya);
+  cek("isian diperiksa dulu, baru ditanya, baru dikirim", iPeriksa > 0 && iPeriksa < iTanya && iTanya < iKirim, true);
+  cek("tombol kirim tidak langsung mengirim", /onClick=\{\(\) => submit\(\)\}/.test(fk) && !/onClick=\{submit\}/.test(fk), true);
+  cek("dialog yang mengirim", /onConfirm=\{\(\) => void submit\(true\)\}/.test(fk), true);
+}
+
+// ─── Zona waktu WIB ───────────────────────────────────────────────────────
+console.log("\nZona waktu:");
+{
+  const dbg = fs.readFileSync("../backend/internal/database/database.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const df = fs.readFileSync("../backend/Dockerfile", "utf8");
+  cek("koneksi DB memakai zona waktu WIB", /sql\.Open\("postgres", withTimeZone\(dsn\)\)/.test(dbg) && /return "Asia\/Jakarta"/.test(dbg), true);
+  cek("bawaan database & role ikut diatur", /setDefaultTimeZone\(\)/.test(mg) && /ALTER DATABASE %%I SET timezone/.test(mg), true);
+  cek("container produksi berjalan di WIB", /^ENV TZ=Asia\/Jakarta$/m.test(df), true);
+}
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

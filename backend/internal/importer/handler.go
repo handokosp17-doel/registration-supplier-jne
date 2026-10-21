@@ -367,7 +367,31 @@ func bacaReferensi() (Reference, error) {
 	if err != nil {
 		return Reference{}, err
 	}
-	return Reference{Pph: pph, Npwp: npwp, VendorID: kode}, nil
+	kategori, err := kategoriKhusus()
+	if err != nil {
+		return Reference{}, err
+	}
+	return Reference{Pph: pph, Npwp: npwp, VendorID: kode, KategoriPph: kategori}, nil
+}
+
+// kategoriKhusus = kategori PPh dari ketentuan khusus, yang juga sah dipakai
+// sebagai kategori khusus sebuah objek pajak.
+func kategoriKhusus() ([]string, error) {
+	rows, err := database.DB.Query(`
+		SELECT DISTINCT pph_category FROM special_provisions WHERE trim(pph_category) <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }
 
 // nomorTerpakai menjalankan query "nomor → nama vendor" dan memetakan hasilnya.
@@ -553,10 +577,19 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		// Keterangan ikut bila berkasnya memuat kolomnya. Berkas lama tidak
 		// punya kolom itu, dan peta kolom menjawab "" untuk judul yang tidak
 		// ada — jadi tidak perlu dua jalur.
+		var tarif *float64
+		if i < len(row.TaxRates) {
+			tarif = row.TaxRates[i]
+		}
+		kategori := ""
+		if i < len(row.TaxCats) {
+			kategori = row.TaxCats[i]
+		}
 		if _, err := tx.Exec(`
-			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default, note)
-			VALUES ($1,$2,$3,FALSE,$4)`,
-			id, refID, t["Kode Pajak BOQ"], strings.TrimSpace(t["Keterangan"])); err != nil {
+			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default, note,
+				rate_override, pph_category_override)
+			VALUES ($1,$2,$3,FALSE,$4,$5,$6)`,
+			id, refID, t["Kode Pajak BOQ"], strings.TrimSpace(t["Keterangan"]), tarif, kategori); err != nil {
 			return 0, err
 		}
 	}

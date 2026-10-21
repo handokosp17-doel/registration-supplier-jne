@@ -36,7 +36,7 @@ import {
   UnlockReason,
   Vendor,
 } from "@/lib/types";
-import { clearVendorSession, getVendorToken, vendorFetch, vendorJson } from "@/lib/vendorAuth";
+import { clearVendorSession, hasVendorSession, vendorFetch, vendorJson } from "@/lib/vendorAuth";
 import { vendorFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
 import FilePicker from "@/components/FilePicker";
@@ -143,8 +143,9 @@ export default function VendorRegistrationDetailPage() {
   const { refs: taxRefs, provisions: taxProvisions } = useTaxReference();
 
   useEffect(() => {
+    // Hanya penanda "sudah masuk"; tautan dokumen membawa sesinya lewat cookie.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setToken(getVendorToken() ?? "");
+    setToken(hasVendorSession() ? "session" : "");
   }, []);
 
   const load = useCallback(() => {
@@ -1399,7 +1400,7 @@ function FieldRow({
           {field.file_name && token && (
             <DocumentPreview
               fileName={field.file_name}
-              url={vendorFileUrl(field.file_name, token)}
+              url={vendorFileUrl(field.file_name)}
               label={serverLabel(field.label, { t, tf })}
               compact
             />

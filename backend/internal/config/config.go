@@ -60,6 +60,18 @@ type Auth struct {
 	// supplier justru sebaliknya — dipakai sendiri, dan mengisi formulir
 	// registrasi bisa memakan waktu berjam-jam.
 	StaffSessionTTL time.Duration
+
+	// CookieSameSite = "lax" (bawaan) atau "none".
+	//
+	// lax  — frontend & backend satu situs: lewat rewrite /api, atau domain
+	//        sekeluarga (vendor.jne.co.id + api.vendor.jne.co.id).
+	// none — frontend & backend beda situs (*.vercel.app ↔ *.railway.app).
+	//        Cookie dikirim lintas situs; Safari memblokirnya, jadi ini hanya
+	//        untuk masa uji sebelum domain JNE dipakai.
+	CookieSameSite string
+	// CookieDomain = domain cookie, mis. ".vendor.jne.co.id" agar ikut ke
+	// api.vendor.jne.co.id. Kosong = hanya host backend yang memasangnya.
+	CookieDomain string
 }
 
 type Clamav struct {
@@ -77,6 +89,12 @@ type Accounts struct {
 	AdminPassword    string
 	ReviewerPassword string            // password awal akun reviewer yang di-seed
 	Emails           map[string]string // role → alamat email tujuan ringkasan harian
+
+	// DefaultPassword = password awal akun yang dibuat superadmin dari layar
+	// Pengaturan. Pemiliknya wajib menggantinya pada login pertama.
+	DefaultPassword string
+	// ActivationTTL = masa berlaku tautan aktivasi akun staf baru.
+	ActivationTTL time.Duration
 }
 
 // Digest mengatur ringkasan harian yang dikirim ke tiap tim internal.
@@ -113,6 +131,20 @@ type Brevo struct {
 	SenderEmail string
 }
 
+// Gmail mengirim email lewat Gmail API (HTTPS) atas nama satu akun Gmail.
+//
+// Izinnya OAuth2: ClientID & ClientSecret dari Google Cloud Console, dan
+// RefreshToken yang diperoleh sekali lewat `go run ./cmd/gmail-token`. Scope
+// yang diminta hanya gmail.send — token ini tidak bisa membaca inbox.
+type Gmail struct {
+	ClientID     string
+	ClientSecret string
+	RefreshToken string
+	// Sender harus alamat akun Gmail pemilik RefreshToken. Gmail mengganti
+	// alamat From lain dengan alamat akun itu sendiri.
+	Sender string
+}
+
 type Review struct {
 	Stages []string // urutan role yang harus menyetujui (maks. 3)
 }
@@ -141,6 +173,38 @@ type SMTP struct {
 	FromName string
 }
 
+// Audit mengatur audit log (lihat internal/audit).
+type Audit struct {
+	// RetentionYears = berapa tahun catatan disimpan sebelum dihapus otomatis.
+	RetentionYears int
+}
+
+// Storage menentukan tempat berkas dokumen disimpan (lihat internal/storage).
+type Storage struct {
+	Driver string // StorageDisk | StorageS3
+
+	// Endpoint = alamat S3 yang dipakai BACKEND, mis. http://objectstore:8333.
+	Endpoint string
+	// PublicEndpoint = alamat S3 yang dibuka PERAMBAN lewat signed URL, mis.
+	// http://localhost:8333 atau https://storage.<domain-jne>. Kosong = berkas
+	// diproksi backend, dan penyimpanannya tidak perlu terbuka ke luar sama sekali.
+	PublicEndpoint string
+
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+	URLTTL    time.Duration // umur signed URL
+	// URLStyle = "path" (endpoint/bucket/key — SeaweedFS, MinIO) atau
+	// "virtual" (bucket.endpoint/key — Railway Buckets, AWS S3).
+	URLStyle string
+}
+
+const (
+	StorageDisk = "disk"
+	StorageS3   = "s3"
+)
+
 type Config struct {
 	Server        Server
 	Database      Database
@@ -153,7 +217,10 @@ type Config struct {
 	VendorAccount VendorAccount
 	SMTP          SMTP
 	Brevo         Brevo
+	Gmail         Gmail
 	Clamav        Clamav
+	Storage       Storage
+	Audit         Audit
 }
 
 var current Config
@@ -188,6 +255,27 @@ func Load() Config {
 			Secret:          envOr("AUTH_SECRET", ""),
 			SessionTTL:      envDuration("SESSION_TTL_HOURS", 12*time.Hour),
 			StaffSessionTTL: envDuration("STAFF_SESSION_TTL_HOURS", 4*time.Hour),
+			CookieSameSite:  strings.ToLower(envOr("COOKIE_SAMESITE", "lax")),
+			CookieDomain:    envOr("COOKIE_DOMAIN", ""),
+		},
+		Audit: Audit{
+			// 5 tahun bawaan; bisa dinaikkan. Dokumen perpajakan di Indonesia
+			// wajib disimpan 10 tahun — pertimbangkan nilai itu bila audit log
+			// dipakai sebagai bukti pemeriksaan pajak.
+			RetentionYears: envRange("AUDIT_RETENTION_YEARS", 5, 1, 50),
+		},
+		Storage: Storage{
+			// Bawaannya mengikuti ada-tidaknya S3_ENDPOINT, supaya lingkungan
+			// yang belum punya object storage tetap berjalan seperti dulu (disk).
+			Driver:         strings.ToLower(envOr("STORAGE_DRIVER", storageDefault())),
+			Endpoint:       envOr("S3_ENDPOINT", ""),
+			PublicEndpoint: envOr("S3_PUBLIC_ENDPOINT", ""),
+			Region:         envOr("S3_REGION", "us-east-1"),
+			Bucket:         envOr("S3_BUCKET", "jne-vendor-documents"),
+			AccessKey:      envOr("S3_ACCESS_KEY", ""),
+			SecretKey:      envOr("S3_SECRET_KEY", ""),
+			URLTTL:         time.Duration(envRange("S3_URL_TTL_MINUTES", 5, 1, 60)) * time.Minute,
+			URLStyle:       strings.ToLower(envOr("S3_URL_STYLE", "path")),
 		},
 		Clamav: Clamav{
 			// Bawaannya MATI.
@@ -207,6 +295,8 @@ func Load() Config {
 			AdminPassword:    envOr("ADMIN_PASSWORD", "Jn3@2026!"),
 			ReviewerPassword: envOr("REVIEWER_PASSWORD", envOr("ADMIN_PASSWORD", "Jn3@2026!")),
 			Emails:           envRoleEmails("STAFF_EMAILS"),
+			DefaultPassword:  envOr("STAFF_DEFAULT_PASSWORD", "Jn3@2026!"),
+			ActivationTTL:    envDuration("STAFF_ACTIVATION_TTL_HOURS", 72*time.Hour),
 		},
 		Review: Review{
 			Stages: envList("REVIEW_STAGES", []string{"admin"}, 3),
@@ -266,6 +356,12 @@ func Load() Config {
 			// variabel untuk satu jawaban hanya menciptakan peluang keduanya
 			// berbeda tanpa ada yang menyadarinya.
 			SenderEmail: envOr("BREVO_SENDER", envOr("SMTP_FROM", envOr("SMTP_USERNAME", ""))),
+		},
+		Gmail: Gmail{
+			ClientID:     envOr("GMAIL_CLIENT_ID", ""),
+			ClientSecret: envOr("GMAIL_CLIENT_SECRET", ""),
+			RefreshToken: envOr("GMAIL_REFRESH_TOKEN", ""),
+			Sender:       envOr("GMAIL_SENDER", ""),
 		},
 	}
 
@@ -353,6 +449,11 @@ func (c Config) SupplierURL() string { return c.Server.FrontendURL + "/supplier"
 // halaman masuk juga — dengan satu lompatan yang tidak perlu.
 func (c Config) StaffURL() string { return c.Server.FrontendURL + "/" + c.Server.StaffPath + "/login" }
 
+// StaffActivationURL = tautan aktivasi akun staf baru, dikirim lewat email.
+func (c Config) StaffActivationURL(token string) string {
+	return c.Server.FrontendURL + "/" + c.Server.StaffPath + "/activate?token=" + token
+}
+
 // FrontendURLIsLocal menjawab apakah alamat frontend masih menunjuk komputer
 // sendiri. Dipakai warn() supaya salah konfigurasi ini terlihat di log, bukan
 // baru ketahuan saat ada supplier menerima tautan yang tidak bisa dibuka.
@@ -376,6 +477,13 @@ func (c Config) BrevoEnabled() bool {
 	return c.Brevo.APIKey != "" && c.Brevo.SenderEmail != ""
 }
 
+// GmailEnabled menjawab apakah email dikirim lewat Gmail API. Keempat nilainya
+// wajib: tanpa salah satunya, setiap pengiriman pasti ditolak Google.
+func (c Config) GmailEnabled() bool {
+	g := c.Gmail
+	return g.ClientID != "" && g.ClientSecret != "" && g.RefreshToken != "" && g.Sender != ""
+}
+
 // EmailEnabled menjawab apakah ada jalur kirim sama sekali.
 func (c Config) EmailEnabled() bool { return c.BrevoEnabled() || c.SMTPEnabled() }
 
@@ -386,16 +494,25 @@ func (c Config) warn() {
 		log.Println("config: GOOGLE_CLIENT_ID/SECRET kosong — tombol 'Masuk dengan Google' dinonaktifkan")
 	}
 	switch {
+	case c.GmailEnabled():
+		log.Printf("config: email dikirim lewat Gmail API, pengirim %s", c.Gmail.Sender)
 	case c.BrevoEnabled():
 		log.Printf("config: email dikirim lewat HTTPS API Brevo, pengirim %s", c.Brevo.SenderEmail)
 	case c.SMTPEnabled():
 		log.Printf("config: email dikirim lewat SMTP %s:%s", c.SMTP.Host, c.SMTP.Port)
 	default:
-		log.Println("config: BREVO_API_KEY dan SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
+		log.Println("config: GMAIL_*, BREVO_API_KEY, dan SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
 	}
 	// API key terisi tetapi pengirimnya tidak: diam-diam jatuh ke SMTP, dan
 	// pada Railway itu berarti tidak ada email yang pernah sampai. Pantas
 	// disebut, karena dari luar keadaan ini terlihat seperti Brevo yang rusak.
+	// Sebagian GMAIL_* terisi: biasanya refresh token belum diambil. Tanpa
+	// peringatan ini, email diam-diam jatuh ke jalur lain atau hanya ke log.
+	if g := c.Gmail; !c.GmailEnabled() && (g.ClientID != "" || g.RefreshToken != "") {
+		log.Println("config: PERINGATAN — GMAIL_* baru terisi sebagian; Gmail API tidak dipakai. " +
+			"Lengkapi GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_SENDER, lalu jalankan " +
+			"`go run ./cmd/gmail-token` untuk GMAIL_REFRESH_TOKEN")
+	}
 	if c.Brevo.APIKey != "" && c.Brevo.SenderEmail == "" {
 		log.Println("config: PERINGATAN — BREVO_API_KEY terisi tetapi alamat pengirim kosong, " +
 			"isi BREVO_SENDER (atau SMTP_FROM) dengan alamat yang sudah diverifikasi di Brevo")
@@ -424,6 +541,12 @@ func (c Config) warn() {
 	if os.Getenv("AUTH_SECRET") == "" {
 		log.Println("config: PERINGATAN — AUTH_SECRET wajib diisi di produksi")
 	}
+	if c.Auth.CookieSameSite != "lax" && c.Auth.CookieSameSite != "none" {
+		log.Fatalf("config: COOKIE_SAMESITE %q tidak dikenal — pakai \"lax\" atau \"none\"", c.Auth.CookieSameSite)
+	}
+	if c.Auth.CookieSameSite == "none" && c.Server.AllowedOrigin == "*" {
+		log.Fatalf("config: COOKIE_SAMESITE=none wajib disertai ALLOWED_ORIGIN yang berisi origin frontend, bukan '*'")
+	}
 	if c.Server.AllowedOrigin == "*" {
 		log.Println("config: PERINGATAN — ALLOWED_ORIGIN masih '*', sebaiknya diisi origin frontend")
 	}
@@ -444,6 +567,14 @@ func (c Config) warn() {
 		log.Println("config: PERINGATAN — EMAIL_VERIFICATION_TTL_HOURS sudah tidak dipakai, " +
 			"kode aktivasi kini bersatuan menit. Pindahkan nilainya ke EMAIL_VERIFICATION_TTL_MINUTES")
 	}
+}
+
+// storageDefault: s3 bila S3_ENDPOINT diisi, selain itu disk.
+func storageDefault() string {
+	if strings.TrimSpace(os.Getenv("S3_ENDPOINT")) != "" {
+		return StorageS3
+	}
+	return StorageDisk
 }
 
 // ================= Pembaca environment =================

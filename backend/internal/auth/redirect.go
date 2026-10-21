@@ -3,8 +3,9 @@ package auth
 // Redirect balik ke frontend setelah alur yang dimulai dari browser
 // (klik tautan verifikasi email, atau kembali dari Google).
 //
-// Token dikirim lewat fragment URL (#) — bukan query string — supaya tidak ikut
-// tercatat di access log server maupun header Referer.
+// Pesan & profil dikirim lewat fragment URL (#) — bukan query string — supaya
+// tidak ikut tercatat di access log server maupun header Referer. Token sesi
+// tidak pernah lewat URL: ia dibawa cookie (lihat cookie.go).
 
 import (
 	"net/http"
@@ -27,13 +28,16 @@ func redirectToPortal(c *gin.Context, key, value string) {
 	redirectFragment(c, params.Encode())
 }
 
-// redirectWithSession mengirim token login beserta profil singkat.
+// redirectWithSession memasang cookie sesi lalu mengirim profil singkat.
 //
-// Hanya dipakai oleh alur Google. Pendaftaran email+password tidak pernah lewat
-// sini: setelah akunnya aktif, pengguna masuk sendiri lewat halaman login.
+// Hanya dipakai oleh alur Google. Tokennya TIDAK ikut di URL: cookie dipasang
+// pada respons callback ini, yang sampai ke peramban lewat domain frontend
+// (GOOGLE_REDIRECT_URL = FRONTEND_URL/api/auth/google/callback, diteruskan
+// rewrite Next.js), jadi cookie-nya tercatat untuk domain frontend.
 func redirectWithSession(c *gin.Context, account vendorAccount) {
+	setSession(c, KindVendor, IssueVendorToken(account.Email, account.ID))
 	params := url.Values{}
-	params.Set("token", IssueVendorToken(account.Email, account.ID))
+	params.Set("session", "1")
 	params.Set("email", account.Email)
 	params.Set("name", account.Name)
 

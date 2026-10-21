@@ -25,7 +25,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -34,9 +33,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"backend/internal/auth"
-	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/httpx"
+	"backend/internal/storage"
 	"backend/internal/workflow"
 )
 
@@ -126,7 +125,7 @@ func StaffUploadDocument(c *gin.Context) {
 	}
 
 	storedName := fmt.Sprintf("%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
-	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, storedName)); err != nil {
+	if err := storage.SaveUpload(file, storedName); err != nil {
 		httpx.Internal(c, "vendor.StaffUploadDocument/save", err)
 		return
 	}
@@ -200,7 +199,7 @@ func staffReplaceDocument(c *gin.Context, vendorID int, fileName, storedName str
 	// adalah berkas yatim di disk — bukan baris yang menunjuk berkas yang
 	// sudah tidak ada.
 	if oldStored != "" && oldStored != storedName {
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStored))
+		storage.Remove(oldStored)
 	}
 	return id, oldName, true
 }
@@ -237,7 +236,7 @@ func StaffDeleteDocument(c *gin.Context) {
 	}
 
 	if storedName != "" {
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, storedName))
+		storage.Remove(storedName)
 	}
 
 	LogFieldChange(database.DB, vendorID, revision, "document."+strconv.Itoa(docID),

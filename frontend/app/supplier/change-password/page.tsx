@@ -17,7 +17,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import AuthShell, { Labeled, PasswordInput, SubmitButton } from "../AuthShell";
-import { changeOwnPassword, clearVendorSession, getVendorProfile, getVendorToken } from "@/lib/vendorAuth";
+import { changeOwnPassword, clearVendorSession, getVendorProfile, hasVendorSession } from "@/lib/vendorAuth";
 
 export default function SupplierChangePasswordPage() {
   const router = useRouter();
@@ -35,7 +35,7 @@ export default function SupplierChangePasswordPage() {
   // mana yang sedang diubah, yang diketik di sini bisa salah sasaran dan baru
   // ketahuan saat gagal masuk.
   useEffect(() => {
-    if (!getVendorToken()) {
+    if (!hasVendorSession()) {
       router.replace("/supplier/login");
       return;
     }
@@ -83,12 +83,6 @@ export default function SupplierChangePasswordPage() {
       )}
       error={error}
     >
-      {account && (
-        <p className="mb-3 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-600">
-          {t("Password yang diubah adalah milik akun:")}{" "}
-          <span className="font-bold text-jne-navy">{account}</span>
-        </p>
-      )}
 
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Labeled label={t("Password Sementara")} hint={t("Password yang kami kirim ke email Anda.")}>

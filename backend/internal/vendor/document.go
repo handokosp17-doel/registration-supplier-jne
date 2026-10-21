@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"mime/multipart"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -17,10 +16,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"backend/internal/auth"
-	"backend/internal/config"
 	"backend/internal/database"
 	"backend/internal/httpx"
 	"backend/internal/scanner"
+	"backend/internal/storage"
 	"backend/internal/workflow"
 )
 
@@ -122,7 +121,7 @@ func UploadDocument(c *gin.Context) {
 	}
 
 	storedName := fmt.Sprintf("%d_%d_%s", vendorID, time.Now().UnixNano(), sanitizeFilename(file.Filename))
-	if err := c.SaveUploadedFile(file, filepath.Join(config.Get().Server.UploadDir, storedName)); err != nil {
+	if err := storage.SaveUpload(file, storedName); err != nil {
 		httpx.Internal(c, "vendor.UploadDocument/save", err)
 		return
 	}
@@ -316,7 +315,7 @@ func replaceExistingDocument(c *gin.Context, vendorID int, fileName, storedName 
 	LogFieldChange(database.DB, vendorID, revision, key, docType, oldFile, fileName, ActorSupplier)
 
 	if oldStored != "" && oldStored != storedName {
-		_ = os.Remove(filepath.Join(config.Get().Server.UploadDir, oldStored))
+		storage.Remove(oldStored)
 	}
 	return documentID, true
 }
@@ -335,7 +334,7 @@ func ServeOwnedFile(c *gin.Context) {
 		httpx.Forbidden(c, "Dokumen tidak ditemukan atau bukan milik Anda")
 		return
 	}
-	c.File(filepath.Join(config.Get().Server.UploadDir, name))
+	storage.Serve(c, name)
 }
 
 // ================= Helper =================

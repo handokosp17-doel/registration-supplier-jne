@@ -16,7 +16,6 @@ import { staffUrl } from "@/lib/staffPath";
 import { ReviewResponse } from "./reviewTypes";
 import ReviewPanel from "./ReviewPanel";
 import StaffDocumentsCard from "./StaffDocumentsCard";
-import RemovalCard from "./RemovalCard";
 import ValidityCard from "./ValidityCard";
 import RelationshipCard from "./RelationshipCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
@@ -125,11 +124,6 @@ export default function VendorDetailPage() {
                 <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${DISPLAY_STATUS_CLASS[shownStatus]}`}>
                   {DISPLAY_STATUS_LABEL[shownStatus]}
                 </span>
-                {v.deactivated_at && (
-                  <span className="rounded-full bg-zinc-200 px-2.5 py-1 text-[11px] font-bold text-zinc-700">
-                    Nonaktif
-                  </span>
-                )}
                 {v.imported_by && (
                   <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
                     Input tim internal
@@ -237,24 +231,6 @@ export default function VendorDetailPage() {
         {/* Riwayat perubahan diletakkan setelah panel verifikasi, dan dituju
             lewat entri terakhir pada navigasi bagian. Isinya konteks, bukan
             pekerjaan — jadi tidak boleh mendahului data yang harus dicentang. */}
-        {/* Paling bawah, di luar panel verifikasi: tindakan yang tidak bisa
-            dibatalkan tidak boleh duduk di antara tombol yang dipakai setiap
-            hari. */}
-        <div className="mt-5">
-          <RemovalCard
-            vendorId={v.id}
-            vendorName={v.vendor_name}
-            registrationNo={v.registration_no}
-            deactivatedAt={v.deactivated_at}
-            deactivatedBy={v.deactivated_by}
-            deactivationReason={v.deactivation_reason}
-            myRole={data.my_role}
-            onChanged={load}
-            onDeleted={() => router.replace(staffUrl())}
-            onSessionExpired={onSessionExpired}
-          />
-        </div>
-
         <div className="mt-5">
           <ChangeHistory
             id="riwayat-perubahan"
