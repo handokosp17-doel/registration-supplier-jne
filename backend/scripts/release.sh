@@ -4,8 +4,9 @@
 #   scripts/release.sh v4              # tag yang ditulis sendiri + latest
 #   scripts/release.sh                 # tag dari commit, mis. 1a2b3c4 + latest
 #
-# Penomoran yang sudah berjalan di fadhilnur/jne-backend adalah v1, v2, v3 —
-# jadi rilis berikutnya v4. Tulis tagnya sendiri supaya deretnya tidak terputus.
+# Penomoran di fadhilnur/jne-backend berurutan: v1, v2, v3, … (v5 per
+# 21 Okt 2026). Cek tag terakhir di Docker Hub sebelum rilis — memakai ulang
+# tag yang sudah ada menimpa image yang mungkin sedang jalan di Railway.
 #
 # Dijalankan dari folder backend/ (berkas ini memaksa posisinya sendiri).
 #
@@ -97,6 +98,6 @@ cat <<-SELESAI
 
 	Yang masih perlu diisi di Railway (image tidak membawa satu pun di antaranya):
 	  DATABASE_URL  AUTH_SECRET  FRONTEND_URL  STAFF_PATH  ALLOWED_ORIGIN
-	  BREVO_API_KEY  BREVO_SENDER  ADMIN_PASSWORD
+	  ADMIN_PASSWORD  dan jalur email: GMAIL_* (atau BREVO_API_KEY  BREVO_SENDER)
 	Daftar lengkapnya ada di .env.production.example.
 SELESAI
