@@ -1948,7 +1948,7 @@ cek("nomor dokumen dinilai dengan aturan yang sama",
 cek("tanggal yang tidak terbaca ditolak beserta bentuk yang benar",
     /tulis sebagai YYYY-MM-DD/.test(impCheck), true);
 cek("barisnya disimpan tanpa berkas",
-    /VALUES \(\$1,\$2,\$3,'','',\$4,\$5\)/.test(impHand), true);
+    /VALUES \(\$1,\$2,\$3,'','',\$4,\$5,\$6\)/.test(impHand), true);
 // Kolom DATE menolak string kosong, dan banyak dokumen memang tidak punya masa
 // berlaku — satu di antaranya akan membatalkan seluruh impor.
 cek("tanggal kosong jadi NULL, bukan string kosong",
@@ -2030,7 +2030,7 @@ cek("layar menyebut berkas Export tetap terbaca",
 cek("layar menyebut penjaga kembarnya",
     /Vendor yang sama tidak bisa masuk dua kali\./.test(impPage), true);
 cek("layar menyediakan tombol unduhnya",
-    /Unduh \$\{done\.failed\} baris yang gagal \(\.xlsx\)/.test(impPage), true);
+    /Unduh file \$\{done\.failed\} vendor gagal \(\.xlsx\)/.test(impPage), true);
 // Berkasnya TIDAK dilepas setelah impor: tombol unduh baris gagal memerlukannya.
 cek("berkasnya dipertahankan untuk unduhan baris gagal",
     /if \(p\.imported > 0\) setPreview\(null\);/.test(impPage), true);
@@ -2123,7 +2123,7 @@ cek("tiap akun dikirim ke layar beserta emailnya",
 cek("layar mendaftar emailnya satu per satu",
     /Akun supplier &amp; email/.test(impPage), true);
 cek("layar membedakan akun baru & yang diberi kabar",
-    /Akun dibuat · password dikirim/.test(impPage) && /Sudah punya akun · diberi kabar/.test(impPage), true);
+    /Akun dibuat · password dikirim/.test(impPage) && /Sudah punya akun · ter-email/.test(impPage), true);
 cek("vendor tanpa akun ditandai, bukan dilewatkan diam-diam",
     /vendor tidak punya akun portal/.test(impPage), true);
 
@@ -2150,8 +2150,11 @@ cek("aturan lama untuk registrasi biasa tetap",
 cek("unggahan staf ikut dipindai", /if !scanUpload\(c, file\) \{/.test(sd), true);
 cek("batas ukuran & tipe sama dengan jalur supplier",
     /file\.Size > maxDocumentSize/.test(sd) && /allowedExtensions\[strings\.ToLower/.test(sd), true);
-// Setiap perubahan tercatat: unggah, ganti, hapus.
-cek("tiga tindakan masuk riwayat", (sd.match(/LogFieldChange\(/g) ?? []).length, 3);
+// Setiap perubahan tercatat: unggah dan ganti. Hapus sudah dicabut — dokumen
+// yang terhapus tidak bisa ditambahkan kembali dari kartu dokumen.
+cek("dua tindakan masuk riwayat", (sd.match(/LogFieldChange\(/g) ?? []).length, 2);
+cek("endpoint hapus dokumen staf sudah dicabut",
+    /StaffDeleteDocument/.test(sd + fs.readFileSync("../backend/internal/router/router.go", "utf8")), false);
 // Mengganti memperbarui baris yang sama — nomor dokumen & masa berlakunya tetap.
 cek("ganti berkas tidak membuat baris baru",
     /UPDATE vendor_documents SET file_name = \$1, stored_name = \$2/.test(sd), true);
@@ -2160,8 +2163,9 @@ cek("berkas lama dibuang setelah baris diperbarui",
     /if oldStored != "" && oldStored != storedName \{\n\t\tstorage\.Remove\(oldStored\)/.test(sd), true);
 // Kartunya menutup diri untuk vendor biasa; backend menjaga batas yang sama.
 cek("kartu menutup diri untuk vendor biasa", /if \(!importedBy\) return null;/.test(sdCard), true);
-cek("jenis dokumen dipilih dari daftar bersama",
-    /import \{ ALL_DOC_TYPES \} from "@\/lib\/documentTypes";/.test(sdCard), true);
+// Daftar dokumennya ditentukan impor (aturan dokumen wajib yang sama dengan
+// input manual), jadi kartu ini tidak lagi menawarkan "Tambah dokumen".
+cek("kartu tidak lagi punya formulir tambah dokumen", /function AddForm|>Tambah dokumen</.test(sdCard), false);
 
 // ─── Input supplier manual oleh tim internal ───────────────────────────────
 //
@@ -2400,7 +2404,7 @@ const staffDocTsx = fs.readFileSync("app/internal/registrations/[id]/StaffDocume
 cek("registrasi supplier tidak lagi ditolak", /IsMasterData/.test(koreksiGo), false);
 cek("penjaga lama benar-benar dicabut",
     fs.existsSync("../backend/internal/vendor/masterdata.go"), false);
-cek("hanya Procurement & penyelia", /func CanCorrect\(role string\) bool \{ return CanSetValidity\(role\) \}/.test(koreksiGo), true);
+cek("semua tim verifikator & penyelia", /func CanCorrect\(role string\) bool \{ return len\(workflow\.ActingRolesOf\(role\)\) > 0 \}/.test(koreksiGo), true);
 // Keduanya dituntut ADA lebih dulu: indexOf menjawab -1 untuk yang tidak
 // ketemu, dan -1 selalu lebih kecil dari indeks mana pun — jadi mencabut
 // pemeriksaan izinnya justru membuat perbandingan urutannya benar.
@@ -2479,9 +2483,9 @@ cek("kartunya menyembunyikan diri untuk registrasi bersupplier",
 
 // Tombol koreksi ada di baris panel verifikasi, dan hanya untuk yang berhak.
 cek("tombol koreksi dipasang di baris field",
-    /canFix && !fixing && fixKeysOf\(field\.key\)\.length > 0 && <StaffFixButton/.test(reviewKoreksi), true);
+    /canFix && !fixing && \(fixKeysOf\(field\.key\)\.length > 0 \|\| isDocumentKey\(field\.key\)\) && \(\s*<StaffFixButton/.test(reviewKoreksi), true);
 cek("izinnya dihitung dari role, bukan dari asal data",
-    /canFix=\{canSetValidity\(data\.my_role\)\}/.test(reviewKoreksi), true);
+    /canFix=\{data\.can_correct && data\.vendor\.status !== "submitted"\}/.test(reviewKoreksi), true);
 // Kotak isiannya melebar penuh di bawah baris, bukan terjepit di kolom kanan —
 // karena itu keadaan bukanya dipegang barisnya, bukan komponennya.
 cek("kotak isiannya dirender di luar kolom kanan",
@@ -2552,7 +2556,7 @@ cek(`tidak ada input berkas polos${polos.length ? ": " + polos.join(", ") : ""}`
 // Batas kata di ujungnya wajib: tanpa itu "<FilePickerX" masih cocok dengan
 // "<FilePicker", dan komponen yang diganti namanya lolos tanpa terdeteksi.
 const pemakai = semuaTsx.filter((f) => /<FilePicker[\s/>]/.test(fs.readFileSync(f, "utf8")));
-cek(`FilePicker dipakai di semua titik unggah (${pemakai.length})`, pemakai.length, 4);
+cek(`FilePicker dipakai di semua titik unggah (${pemakai.length})`, pemakai.length, 5);
 
 // ─── Alamat backend ────────────────────────────────────────────────────────
 console.log("\nAlamat backend (NEXT_PUBLIC_API_URL):");
@@ -2722,7 +2726,7 @@ const authCool = fs.readFileSync("lib/vendorAuth.ts", "utf8");
 // kebetulan sama-sama dua menit, dan menurunkan satu dari yang lain membuat
 // mengubah salah satunya diam-diam mengubah yang lain.
 cek("jeda kirim ulang punya setelannya sendiri",
-    /ResendCooldown: envMinutes\("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2\*time\.Minute\)/.test(cfgCool), true);
+    /ResendCooldown:\s+envMinutes\("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2\*time\.Minute\)/.test(cfgCool), true);
 cek("waktu kirim terakhir punya kolomnya sendiri",
     /ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;/.test(migCool), true);
 cek("kolomnya diisi setiap kode dikirim", /verify_attempts = 0, verify_sent_at = now\(\)/.test(storeCool), true);
@@ -2774,7 +2778,7 @@ const routerReset = fs.readFileSync("../backend/internal/router/router.go", "utf
 // Password baru yang sama dengan yang lama membuat seluruh alur ini tidak
 // berarti apa-apa: yang mereset karena curiga bocor menerima layar "berhasil"
 // tanpa apa pun berubah.
-cek("password yang sama ditolak", /ErrSamePassword     = errors\.New/.test(storeReset), true);
+cek("password yang sama ditolak", /ErrSamePassword\s+= errors\.New/.test(storeReset), true);
 cek("dibandingkan dengan bcrypt, bukan disamakan hash-nya",
     /bcrypt\.CompareHashAndPassword\(\[\]byte\(account\.PasswordHash\), \[\]byte\(newPassword\)\) == nil/.test(storeReset), true);
 cek("akun tanpa password lama tidak ikut ditolak",
@@ -3656,7 +3660,18 @@ cek("impor menegakkannya", /vendor\.MandatoryDocTypes\(/.test(valDok) && /Dokume
 
 // Nama dokumennya harus sama huruf demi huruf di ketiga tempat: konstanta Go,
 // daftar jenis dokumen formulir, dan aturan wajib di formulir.
-const namaDok = Object.fromEntries([...rulesDok.matchAll(/\b(Doc\w+)\s*=\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+// Dua dokumen rekening (DocPassbook, DocBankStatement) dipisah: di formulir
+// keduanya menempel per rekening, bukan masuk requiredDocs.
+const semuaDok = Object.fromEntries([...rulesDok.matchAll(/\b(Doc\w+)\s*=\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+const dokBank = ["DocPassbook", "DocBankStatement"];
+const namaDok = Object.fromEntries(Object.entries(semuaDok).filter(([k]) => !dokBank.includes(k)));
+cek("dokumen rekening didefinisikan", dokBank.every((k) => semuaDok[k]), true);
+cek("nama dokumen rekening sama dengan formulir",
+    dokBank.filter((k) => !formDok.includes(`"${semuaDok[k]}"`)), []);
+cek("impor menuntut dokumen rekening untuk tiap rekening",
+    /func periksaDokumenBank\(r \*Row\)/.test(valDok) && /periksaDokumenBank\(r\)/.test(valDok), true);
+cek("impor menuntut dokumen wajib objek pajak",
+    /vendor\.DocTypesFromRequiredDoc\(row\.RequiredDoc\)/.test(valDok) && /r\.TaxDocs\.\.\./.test(valDok), true);
 cek("kelima nama dokumen didefinisikan", Object.keys(namaDok).sort().join(","), "DocKTP,DocNIB,DocNPWP,DocNonPKP,DocSPPKP");
 cek("namanya ada persis di daftar jenis dokumen formulir",
     Object.values(namaDok).filter((n) => !docTypesTs.includes(`"${n}"`)), []);
@@ -3781,7 +3796,6 @@ console.log("\nSesi cookie HttpOnly:");
   const rt = fs.readFileSync("../backend/internal/router/router.go", "utf8");
   const sh = fs.readFileSync("../backend/internal/auth/staff_handler.go", "utf8");
   const vh = fs.readFileSync("../backend/internal/auth/vendor_handler.go", "utf8");
-  const rd = fs.readFileSync("../backend/internal/auth/redirect.go", "utf8");
   const ab = fs.readFileSync("lib/apiBase.ts", "utf8");
   const aaC = fs.readFileSync("lib/adminAuth.ts", "utf8");
   const vaC = fs.readFileSync("lib/vendorAuth.ts", "utf8");
@@ -3798,8 +3812,6 @@ console.log("\nSesi cookie HttpOnly:");
       /setSession\(c, KindStaff, IssueStaffToken/.test(sh) && !/body\["token"\]/.test(sh), true);
   cek("login supplier memasang cookie, token tidak di body",
       /setSession\(c, KindVendor, IssueVendorToken/.test(vh) && !/"token": IssueVendorToken/.test(vh), true);
-  cek("Google tidak mengirim token lewat URL",
-      /params\.Set\("token"/.test(rd) === false && /setSession\(c, KindVendor/.test(rd), true);
   cek("masuk sebagai satu jenis menghapus yang lain", /clearSession\(c, other\)/.test(ck), true);
   cek("ganti password mengakhiri sesi", /clearSession\(c, KindVendor\)\n\thttpx\.OK\(c, gin\.H\{"message": "Password Anda sudah diganti\."\}\)/.test(vh), true);
   cek("endpoint logout terdaftar", /r\.POST\("\/api\/auth\/logout", auth\.Logout\)/.test(rt), true);

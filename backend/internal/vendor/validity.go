@@ -95,7 +95,7 @@ func SetValidity(c *gin.Context) {
 	role := auth.Role(c)
 	if !CanSetValidity(role) {
 		httpx.Forbidden(c, fmt.Sprintf(
-			"Hanya %s yang boleh menetapkan masa berlaku data. Role Anda: %s",
+			"Hanya %s yang boleh menetapkan masa berlaku supplier. Role Anda: %s",
 			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
 		return
 	}
@@ -153,7 +153,7 @@ func SetValidity(c *gin.Context) {
 	}
 
 	LogFieldChange(database.DB, id, v.Revision, "vendor.valid_until",
-		"Masa Berlaku Data", lama, nilaiBaru, staf)
+		"Masa Berlaku Supplier", lama, nilaiBaru, staf)
 
 	// Penanda pengingat untuk tanggal LAMA sengaja tidak dihapus. Kunci tabelnya
 	// memuat tanggalnya, jadi tanggal baru punya barisnya sendiri dan rangkaian

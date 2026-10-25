@@ -3,8 +3,7 @@
 // Selain untuk supplier, alamat ini didaftarkan di Google Cloud Console
 // (OAuth consent screen → Branding) sebagai privacy policy URL: Google
 // mewajibkannya sebelum aplikasi OAuth bisa berstatus "In production", dan
-// aplikasi itu yang dipakai untuk login Google serta pengiriman email lewat
-// Gmail API.
+// aplikasi itu yang dipakai untuk pengiriman email lewat Gmail API.
 //
 // Hanya Bahasa Indonesia, sengaja: ini teks kebijakan, dan terjemahan yang
 // berbeda makna sedikit saja lebih berbahaya daripada tidak ada terjemahan.
@@ -45,8 +44,7 @@ export default function PrivacyPage() {
             <ul className={ul}>
               <li>
                 <b>Data akun</b> — nama dan alamat email. Password disimpan dalam bentuk hash, tidak pernah dalam bentuk
-                yang bisa dibaca. Bila Anda masuk dengan Google, kami menerima nama, alamat email, dan foto profil akun
-                Google Anda.
+                yang bisa dibaca.
               </li>
               <li>
                 <b>Data perusahaan</b> — identitas perusahaan, NPWP dan status perpajakan, alamat, narahubung, serta data
@@ -73,17 +71,11 @@ export default function PrivacyPage() {
           </Section>
 
           <Section title="3. Layanan Google">
-            <p className={p}>Portal memakai layanan Google untuk dua hal:</p>
-            <ul className={ul}>
-              <li>
-                <b>Masuk dengan Google</b> — hanya untuk mengenali akun Anda (nama, email, foto profil).
-              </li>
-              <li>
-                <b>Pengiriman email</b> — email otomatis Portal dikirim lewat Gmail API dari akun pengirim milik tim.
-                Izin yang dipakai hanya untuk <i>mengirim</i> email; Portal tidak membaca, menyimpan, atau mengubah isi
-                kotak masuk akun mana pun.
-              </li>
-            </ul>
+            <p className={p}>
+              Email otomatis Portal dikirim lewat Gmail API dari akun pengirim milik tim. Izin yang dipakai hanya untuk{" "}
+              <i>mengirim</i> email; Portal tidak membaca, menyimpan, atau mengubah isi kotak masuk akun mana pun. Portal
+              tidak menyediakan masuk dengan akun Google, jadi tidak ada data akun Google Anda yang kami terima.
+            </p>
             <p className={p}>
               Penggunaan dan pengalihan informasi yang diterima dari Google API mematuhi{" "}
               <a
@@ -119,13 +111,6 @@ export default function PrivacyPage() {
             <ul className={ul}>
               <li>Melihat data pendaftaran Anda kapan saja melalui Portal.</li>
               <li>Meminta perbaikan data melalui fitur permintaan ubah data di Portal.</li>
-              <li>
-                Mencabut akses Google yang pernah Anda berikan, melalui{" "}
-                <a className={a} href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">
-                  myaccount.google.com/permissions
-                </a>
-                .
-              </li>
               <li>Meminta informasi atau penghapusan data dengan menghubungi kami di alamat di bawah.</li>
             </ul>
           </Section>

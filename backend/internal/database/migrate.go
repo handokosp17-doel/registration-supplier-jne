@@ -71,13 +71,11 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_token TEXT;
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Akun supplier. Bisa dibuat lewat pendaftaran email+password maupun login Google.
+-- Akun supplier, dibuat lewat pendaftaran email+password atau oleh tim internal.
 CREATE TABLE IF NOT EXISTS vendor_users (
 	id SERIAL PRIMARY KEY,
-	google_sub TEXT UNIQUE,
 	email TEXT UNIQUE NOT NULL,
 	name TEXT NOT NULL DEFAULT '',
-	picture TEXT NOT NULL DEFAULT '',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	last_login_at TIMESTAMPTZ
 );
@@ -110,9 +108,10 @@ ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN N
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ;
 
--- google_sub kini boleh NULL (akun email+password tidak punya). Postgres mengizinkan
--- banyak NULL pada kolom UNIQUE, jadi constraint uniknya tetap berlaku.
-ALTER TABLE vendor_users ALTER COLUMN google_sub DROP NOT NULL;
+-- Sisa login Google, yang sudah dihapus. Akun yang dulu dibuat lewat Google
+-- tetap ada (dicocokkan lewat email) dan membuat password lewat "Lupa password".
+ALTER TABLE vendor_users DROP COLUMN IF EXISTS google_sub;
+ALTER TABLE vendor_users DROP COLUMN IF EXISTS picture;
 
 CREATE INDEX IF NOT EXISTS idx_vendor_users_verify ON vendor_users(verify_token);
 CREATE INDEX IF NOT EXISTS idx_vendor_users_reset ON vendor_users(reset_token);`

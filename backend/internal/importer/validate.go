@@ -57,6 +57,13 @@ type Row struct {
 	// ulang tidak tiba-tiba membuat semua vendor punya "tarif khusus".
 	TaxRates []*float64
 	TaxCats  []string
+
+	// TaxDocs = dokumen yang dituntut objek pajak terpilih (SBU, SKET, SKB,
+	// dst.), dan TaxDocsValid = yang di antaranya wajib punya masa berlaku.
+	// Diisi periksaPajak, ditagih periksaDokumen — aturan yang sama dengan
+	// formulir input manual.
+	TaxDocs      []string
+	TaxDocsValid map[string]bool
 }
 
 // OK bila tidak ada satu pun keluhan.
@@ -393,6 +400,15 @@ func periksaPajak(r *Row, ref Reference) {
 			continue
 		}
 		r.TaxRefs[i] = row.ID
+		for _, jenis := range vendor.DocTypesFromRequiredDoc(row.RequiredDoc) {
+			r.TaxDocs = append(r.TaxDocs, jenis)
+			if row.RequiresValidity {
+				if r.TaxDocsValid == nil {
+					r.TaxDocsValid = map[string]bool{}
+				}
+				r.TaxDocsValid[strings.ToLower(jenis)] = true
+			}
+		}
 
 		// Tarif & kategori khusus: opsional. Yang berbeda dari tabel disimpan
 		// sebagai tarif khusus dan ditandai di panel verifikasi, sehingga Tim
@@ -543,12 +559,16 @@ func periksaDokumen(r *Row) {
 		ada[strings.ToLower(strings.TrimSpace(d["Document Type"]))] = true
 	}
 	kurang := []string{}
-	for _, jenis := range vendor.MandatoryDocTypes(
+	diminta := map[string]bool{}
+	wajib := append(vendor.MandatoryDocTypes(
 		countryOr(r.Data["Country"]), r.Data["Record Type"],
-		r.Data["Vendor Tax Category"], r.Data["PKP Status"]) {
-		if !ada[strings.ToLower(jenis)] {
+		r.Data["Vendor Tax Category"], r.Data["PKP Status"]), r.TaxDocs...)
+	for _, jenis := range wajib {
+		k := strings.ToLower(jenis)
+		if !ada[k] && !diminta[k] {
 			kurang = append(kurang, jenis)
 		}
+		diminta[k] = true
 	}
 	if len(kurang) > 0 {
 		r.Errors = append(r.Errors, fmt.Sprintf(
@@ -575,7 +595,114 @@ func periksaDokumen(r *Row) {
 				r.Errors = append(r.Errors, fmt.Sprintf("%s · %s: %s", nomor, kolom, err))
 			}
 		}
+		// Dokumen objek pajak yang bermasa berlaku (mis. SKET) tidak sah tanpa
+		// tanggal berakhirnya — sama dengan formulir.
+		if r.TaxDocsValid[strings.ToLower(jenis)] && strings.TrimSpace(d["Valid To"]) == "" {
+			r.Errors = append(r.Errors, fmt.Sprintf("%s (%s): Valid To wajib diisi", nomor, jenis))
+		}
 	}
+
+	periksaDokumenBank(r)
+}
+
+// periksaDokumenBank menuntut buku rekening dan surat pernyataan bank untuk
+// SETIAP rekening, aturan yang sama dengan formulir registrasi.
+//
+// Dokumen menunjuk rekeningnya lewat kolom "Bank Account" (yang ditulis Export
+// sebagai "Bank Group · Nomor Rekening"; nomor rekeningnya saja juga cukup).
+// Vendor dengan satu rekening boleh mengosongkan kolom itu.
+func periksaDokumenBank(r *Row) {
+	banks := rekeningOf(*r)
+	if len(banks) == 0 {
+		return // keluhan "tidak ada rekening" sudah ditulis periksaBank
+	}
+	punya := make([]map[string]bool, len(banks))
+	for i := range punya {
+		punya[i] = map[string]bool{}
+	}
+	for i, d := range r.Docs {
+		jenis := strings.TrimSpace(d["Document Type"])
+		if !isBankDoc(jenis) {
+			continue
+		}
+		idx, err := rekeningDokumen(banks, d["Bank Account"])
+		if err != "" {
+			r.Errors = append(r.Errors, fmt.Sprintf("Dokumen #%d (%s): %s", i+1, jenis, err))
+			continue
+		}
+		punya[idx][strings.ToLower(jenis)] = true
+	}
+	for i, b := range banks {
+		label := fmt.Sprintf("Rekening #%d", i+1)
+		if no := strings.TrimSpace(b["Bank Account Number"]); no != "" {
+			label += " (" + no + ")"
+		}
+		for _, jenis := range vendor.BankDocTypes {
+			if !punya[i][strings.ToLower(jenis)] {
+				r.Errors = append(r.Errors, fmt.Sprintf(
+					"%s: dokumen %s belum ada — tambahkan barisnya di sheet %s",
+					label, jenis, SheetDocument))
+			}
+		}
+	}
+}
+
+// rekeningOf = daftar rekening vendor yang akan disimpan: sheet Bank Account,
+// atau kolom rekening di Vendor Master bila sheet itu tidak memuat barisnya.
+func rekeningOf(r Row) []map[string]string {
+	if len(r.Banks) > 0 {
+		return r.Banks
+	}
+	d := r.Data
+	if strings.TrimSpace(d["Bank Account Number"]) == "" {
+		return nil
+	}
+	return []map[string]string{{
+		"Bank Group": d["Bank Group"], "Bank Name": d["Bank Name"],
+		"Bank Account Name": d["Bank Account Name"], "Bank Account Number": d["Bank Account Number"],
+		"Bank Currency": d["Bank Currency"], "Bank Country": d["Bank Country"],
+	}}
+}
+
+// isBankDoc menjawab apakah jenis dokumen ini milik satu rekening.
+func isBankDoc(jenis string) bool {
+	for _, b := range vendor.BankDocTypes {
+		if strings.EqualFold(strings.TrimSpace(jenis), b) {
+			return true
+		}
+	}
+	return false
+}
+
+// rekeningDokumen mencari rekening yang ditunjuk sel "Bank Account" sebuah
+// dokumen, dicocokkan lewat nomor rekeningnya.
+func rekeningDokumen(banks []map[string]string, sel string) (int, string) {
+	sel = strings.TrimSpace(sel)
+	if sel == "" {
+		if len(banks) == 1 {
+			return 0, ""
+		}
+		return -1, fmt.Sprintf("kolom Bank Account wajib diisi nomor rekeningnya karena vendor ini punya %d rekening",
+			len(banks))
+	}
+	angka := hanyaAngka(sel)
+	for i, b := range banks {
+		no := hanyaAngka(b["Bank Account Number"])
+		if no != "" && strings.Contains(angka, no) {
+			return i, ""
+		}
+	}
+	return -1, fmt.Sprintf("Bank Account %q tidak cocok dengan nomor rekening mana pun milik vendor ini", sel)
+}
+
+func hanyaAngka(s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		if c >= '0' && c <= '9' {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
 }
 
 // periksaTanggal menuntut bentuk YYYY-MM-DD, yang juga bentuk yang ditulis

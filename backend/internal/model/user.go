@@ -1,19 +1,13 @@
 package model
 
-// VendorUser = akun supplier. Ada dua cara membuatnya:
-//   - Daftar sendiri dengan email + password (PasswordHash terisi)
-//   - Masuk dengan Google (GoogleSub terisi)
-//
-// Satu akun bisa memiliki keduanya: supplier yang daftar via email lalu masuk
-// dengan Google memakai alamat yang sama akan tertaut ke akun yang sama.
+// VendorUser = akun supplier, dibuat lewat pendaftaran email + password atau
+// dibuatkan tim internal.
 type VendorUser struct {
 	ID            int    `json:"id"`
 	Email         string `json:"email"`
 	Name          string `json:"name"`
-	Picture       string `json:"picture"`
 	EmailVerified bool   `json:"email_verified"`
 	HasPassword   bool   `json:"has_password"`
-	HasGoogle     bool   `json:"has_google"`
 	// MustChangePassword: akun yang passwordnya dibuatkan tim internal. Portal
 	// menahannya di layar ganti password sampai pemiliknya memilih sendiri.
 	MustChangePassword bool   `json:"must_change_password"`

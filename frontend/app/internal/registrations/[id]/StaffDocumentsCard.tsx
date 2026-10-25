@@ -16,12 +16,17 @@
 // menyembunyikan kartunya di sini bukan pengamanan, melainkan cara supaya
 // verifikator tidak menemukan pintu yang setiap kali dibuka menjawab "bukan
 // untuk registrasi ini".
+//
+// Tidak ada formulir "Tambah dokumen": daftar dokumen vendor impor sudah
+// ditentukan saat impor, dengan aturan dokumen wajib yang sama dengan input
+// manual (importer.periksaDokumen). Yang tersisa di sini mengunggah berkas
+// untuk baris yang sudah ada. Menghapus pun tidak ditawarkan: dokumen yang
+// terhapus tidak bisa ditambahkan kembali dari sini.
 
 import { useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
 import { VendorDocument } from "@/lib/types";
-import { adminFetch, adminJson, isSessionExpired } from "@/lib/adminAuth";
-import { ALL_DOC_TYPES } from "@/lib/documentTypes";
+import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
 import { canSetValidity } from "./ValidityCard";
 
 export default function StaffDocumentsCard({
@@ -78,25 +83,6 @@ export default function StaffDocumentsCard({
     }
   };
 
-  const hapus = async (doc: VendorDocument) => {
-    setBusy(true);
-    setError("");
-    setNote("");
-    try {
-      const d = await adminJson<{ message: string }>(
-        `/api/vendors/${vendorId}/staff-documents/${doc.id}`,
-        { method: "DELETE" }
-      );
-      setNote(d.message);
-      onSaved();
-    } catch (e) {
-      if (isSessionExpired(e)) return onSessionExpired();
-      setError(e instanceof Error ? e.message : "Gagal menghapus");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <section
       className={
@@ -109,7 +95,7 @@ export default function StaffDocumentsCard({
             <h3 className="text-sm font-bold text-jne-navy">Dokumen Vendor</h3>
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-zinc-500">
               Vendor ini masuk lewat impor master data, jadi dokumennya tidak ikut terbawa — berkas tidak bisa disimpan
-              di dalam sel Excel. Unggah di sini. Setiap unggahan, penggantian, dan penghapusan tercatat di Riwayat
+              di dalam sel Excel. Unggah berkasnya di sini. Setiap unggahan dan penggantian tercatat di Riwayat
               Perubahan.
             </p>
           </div>
@@ -129,12 +115,11 @@ export default function StaffDocumentsCard({
           </p>
         ) : (
           documents.map((d) => (
-            <DocRow key={d.id} doc={d} boleh={boleh} busy={busy} onReplace={kirim} onDelete={() => void hapus(d)} />
+            <DocRow key={d.id} doc={d} boleh={boleh} busy={busy} onReplace={kirim} />
           ))
         )}
       </div>
 
-      {boleh && <AddForm busy={busy} onSubmit={kirim} />}
     </section>
   );
 }
@@ -144,16 +129,13 @@ function DocRow({
   boleh,
   busy,
   onReplace,
-  onDelete,
 }: {
   doc: VendorDocument;
   boleh: boolean;
   busy: boolean;
   onReplace: (form: FormData) => Promise<void>;
-  onDelete: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [confirming, setConfirming] = useState(false);
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-jne-border bg-white px-3.5 py-2.5">
@@ -195,115 +177,8 @@ function DocRow({
           >
             Unggah berkas
           </button>
-
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setConfirming(false);
-                  onDelete();
-                }}
-                className="shrink-0 rounded-lg bg-jne-red px-3 py-1.5 text-xs font-bold text-white transition-all hover:bg-jne-red-dark disabled:opacity-40"
-              >
-                Ya, hapus
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className="shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold text-zinc-500 hover:text-jne-navy"
-              >
-                Batal
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirming(true)}
-              className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-red-50 disabled:opacity-40"
-            >
-              Hapus
-            </button>
-          )}
         </>
       )}
     </div>
   );
 }
-
-function AddForm({ busy, onSubmit }: { busy: boolean; onSubmit: (form: FormData) => Promise<void> }) {
-  const [docType, setDocType] = useState(ALL_DOC_TYPES[0]);
-  const [docNumber, setDocNumber] = useState("");
-  const [validTo, setValidTo] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  return (
-    <div className="mt-4 border-t border-jne-border/60 pt-4">
-      <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-zinc-400">Tambah dokumen</p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Jenis dokumen</span>
-          {/* Dipilih dari daftar yang sama dengan formulir supplier, bukan
-              diketik: jenis dokumen yang diketik bebas tidak akan pernah cocok
-              dengan yang dicari panel verifikasi maupun export. */}
-          <select className={inputCls} value={docType} onChange={(e) => setDocType(e.target.value)}>
-            {ALL_DOC_TYPES.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Nomor dokumen</span>
-          <input className={inputCls} value={docNumber} onChange={(e) => setDocNumber(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Berlaku sampai</span>
-          <input type="date" className={inputCls} value={validTo} onChange={(e) => setValidTo(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Berkas</span>
-          <FilePicker
-            inputRef={fileRef}
-            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-            /* Berkasnya dibaca lewat ref saat tombol Unggah ditekan, bukan
-               disimpan ke state. FilePicker sudah mengosongkan kotaknya bila
-               terlalu besar, jadi yang terbaca nanti memang kosong. */
-            onPick={() => undefined}
-            className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
-          />
-        </label>
-      </div>
-
-      <div className="mt-3 flex justify-end">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            const f = fileRef.current?.files?.[0];
-            if (!f) return;
-            const form = new FormData();
-            form.append("file", f);
-            form.append("doc_type", docType);
-            form.append("doc_number", docNumber);
-            if (validTo) form.append("valid_to", validTo);
-            void onSubmit(form).then(() => {
-              setDocNumber("");
-              setValidTo("");
-              if (fileRef.current) fileRef.current.value = "";
-            });
-          }}
-          className="rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
-        >
-          {busy ? "Mengunggah…" : "Unggah"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const inputCls =
-  "w-full rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20";

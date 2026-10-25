@@ -227,17 +227,17 @@ func masukMessage(masuk, gagal, dibuat, diberitahu int) string {
 	}
 	switch {
 	case dibuat > 0 && diberitahu > 0:
-		pesan += fmt.Sprintf(". %d akun portal dibuatkan (passwordnya dikirim ke emailnya), "+
-			"dan %d supplier yang sudah punya akun diberi kabar", dibuat, diberitahu)
+		pesan += fmt.Sprintf(". %d akun vendor dibuatkan (passwordnya dikirim ke emailnya), "+
+			"total %d vendor ter-email", dibuat, dibuat+diberitahu)
 	case dibuat > 0:
-		pesan += fmt.Sprintf(". %d akun portal dibuatkan, passwordnya dikirim ke email masing-masing", dibuat)
+		pesan += fmt.Sprintf(". %d akun vendor dibuatkan, passwordnya dikirim ke email masing-masing", dibuat)
 	case diberitahu > 0:
-		pesan += fmt.Sprintf(". %d supplier yang sudah punya akun diberi kabar lewat email", diberitahu)
+		pesan += fmt.Sprintf(". %d vendor ter-email (akunnya sudah ada sebelumnya, jadi tidak dibuatkan baru)", diberitahu)
 	default:
 		pesan += ". Tidak ada akun yang dibuatkan — periksa kolom Email"
 	}
 	if gagal > 0 {
-		pesan += ". Unduh baris yang gagal, perbaiki di Excel, lalu unggah lagi"
+		pesan += ". Unduh file vendor yang gagal, perbaiki di Excel, lalu unggah lagi"
 	}
 	return pesan + "."
 }
@@ -246,7 +246,7 @@ func gagalMessage(res Result) string {
 	if res.Invalid() > 0 {
 		return fmt.Sprintf(
 			"Tidak ada satu pun dari %d baris yang bisa masuk — semuanya bermasalah. "+
-				"Unduh baris yang gagal, perbaiki di Excel, lalu unggah lagi.",
+				"Unduh file vendor yang gagal, perbaiki di Excel, lalu unggah lagi.",
 			len(res.Rows))
 	}
 	return fmt.Sprintf(
@@ -540,18 +540,18 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		}
 	}
 
-	banks := row.Banks
-	if len(banks) == 0 && strings.TrimSpace(utama["Bank Account Number"]) != "" {
-		banks = []map[string]string{utama}
-	}
+	banks := rekeningOf(row)
+	// id tiap rekening, sejajar dengan banks: dokumen rekening ditautkan ke
+	// sini supaya panel Treasury tahu buku rekening itu milik rekening mana.
+	bankIDs := make([]int, len(banks))
 	for i, b := range banks {
-		if _, err := tx.Exec(`
+		if err := tx.QueryRow(`
 			INSERT INTO vendor_bank_accounts
 				(vendor_id, bank_group, bank_name, bank_account_name, bank_account_number,
 				 bank_currency, bank_country, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
 			id, b["Bank Group"], b["Bank Name"], b["Bank Account Name"], b["Bank Account Number"],
-			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i); err != nil {
+			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i).Scan(&bankIDs[i]); err != nil {
 			return 0, err
 		}
 	}
@@ -606,12 +606,18 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if jenis == "" {
 			continue
 		}
+		var rekening any
+		if isBankDoc(jenis) {
+			if idx, salah := rekeningDokumen(banks, doc["Bank Account"]); salah == "" {
+				rekening = bankIDs[idx]
+			}
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_documents
-				(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to)
-			VALUES ($1,$2,$3,'','',$4,$5)`,
+				(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, bank_account_id)
+			VALUES ($1,$2,$3,'','',$4,$5,$6)`,
 			id, jenis, strings.TrimSpace(doc["Document Number"]),
-			tanggalAtauNil(doc["Valid From / Issued"]), tanggalAtauNil(doc["Valid To"])); err != nil {
+			tanggalAtauNil(doc["Valid From / Issued"]), tanggalAtauNil(doc["Valid To"]), rekening); err != nil {
 			return 0, err
 		}
 	}

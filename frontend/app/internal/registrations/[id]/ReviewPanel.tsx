@@ -24,8 +24,7 @@ import { columnsOf, fixKeysOf } from "@/lib/fieldColumns";
 // Koreksi tim internal duduk di baris yang sama dengan Setuju/Tolak, karena di
 // situlah salah ketik ditemukan. Kontrolnya sendiri ada di komponen terpisah
 // supaya panel ini tidak ikut memikul aturan pengisian tiap kolom.
-import StaffFieldFix, { StaffFixButton } from "@/components/StaffFieldFix";
-import { canSetValidity } from "./ValidityCard";
+import StaffFieldFix, { isDocumentKey, StaffFixButton } from "@/components/StaffFieldFix";
 
 /** Satu bagian pada halaman: sekelompok field dengan judul dan jangkar navigasi. */
 interface Section {
@@ -231,7 +230,9 @@ export default function ReviewPanel({
   };
 
   return (
-    <div className="lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
+    // mb-8: bar tombol di bawah melekat (sticky) dan berhenti di ujung panel.
+    // Tanpa jarak, ia menempel ke tepi atas kartu berikutnya (Dokumen Vendor).
+    <div className="mb-8 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
       <SectionNav
         sections={sections}
         myKeys={myKeys}
@@ -338,7 +339,7 @@ export default function ReviewPanel({
                     onToggleAllColumns={() => toggleAllColumns(f.key)}
                     pendingEdit={pendingEdit.has(f.key)}
                     vendor={data.vendor}
-                    canFix={canSetValidity(data.my_role) && data.vendor.status !== "submitted"}
+                    canFix={data.can_correct && data.vendor.status !== "submitted"}
                     onFixed={(pesan) => {
                       if (pesan) setInfo(pesan);
                       onDecided();
@@ -352,7 +353,7 @@ export default function ReviewPanel({
         })}
 
         {editable && (
-          <div className="sticky bottom-4 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
+          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
             {missingNote ? (
               <p className="mr-auto text-xs font-medium text-jne-red">Data yang ditolak wajib diberi alasan.</p>
             ) : missingColumns ? (
@@ -628,7 +629,7 @@ function FieldRow({
   field: FieldRef;
   token: string;
   vendor: Vendor;
-  /** Procurement & penyelia boleh mengoreksi; server menegakkan batas yang sama. */
+  /** Tim verifikator & penyelia boleh mengedit; server menegakkan batas yang sama. */
   canFix: boolean;
   onFixed: (message: string) => void;
   onSessionExpired: () => void;
@@ -705,7 +706,9 @@ function FieldRow({
               Procurement bahkan pada bagian milik tim lain: salah ketik nomor
               rekening ditemukan oleh siapa pun yang membacanya, dan yang boleh
               memperbaikinya tetap satu pintu. */}
-          {canFix && !fixing && fixKeysOf(field.key).length > 0 && <StaffFixButton onOpen={() => setFixing(true)} />}
+          {canFix && !fixing && (fixKeysOf(field.key).length > 0 || isDocumentKey(field.key)) && (
+            <StaffFixButton onOpen={() => setFixing(true)} />
+          )}
           {canEdit ? (
             <>
               <Choice

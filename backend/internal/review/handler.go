@@ -105,6 +105,9 @@ func Get(c *gin.Context) {
 		// belum final, reviewer masih boleh memperbaiki keputusannya.
 		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0,
 		"my_field_keys": keysInScope(fields, rc.Scopes),
+		// Boleh mengedit data (tombol Edit di panel). Dihitung di sini supaya
+		// layar dan server memakai satu aturan yang sama.
+		"can_correct": vendor.CanCorrect(role),
 
 		// Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
 		//

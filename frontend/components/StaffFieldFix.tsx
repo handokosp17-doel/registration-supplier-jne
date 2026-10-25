@@ -22,8 +22,12 @@
 // (lib/fieldColumns), aturan pengisian (/api/reference/field-rules), dan
 // kontrol isiannya. Satu nilai tidak boleh sah di satu layar dan ditolak di
 // layar lain.
+//
+// Dokumen tidak punya kolom untuk diketik; yang diedit berkasnya (lihat
+// StaffDocumentFix), dengan aturan cek ulang yang sama.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import FilePicker from "@/components/FilePicker";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
@@ -32,7 +36,7 @@ import { FieldRef, Vendor } from "@/lib/types";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
 
 /**
- * Tombol pembuka koreksi.
+ * Tombol pembuka edit.
  *
  * Terpisah dari kotak isiannya karena keduanya duduk di tempat berbeda pada
  * baris: tombolnya di kolom kanan bersama Setuju/Tolak, kotaknya melebar penuh
@@ -46,7 +50,7 @@ export function StaffFixButton({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       className="shrink-0 rounded-lg border border-jne-navy/25 bg-white px-3 py-1.5 text-[11px] font-bold text-jne-navy transition hover:border-jne-navy hover:bg-jne-bg"
     >
-      Koreksi
+      Edit
     </button>
   );
 }
@@ -85,8 +89,17 @@ export default function StaffFieldFix({
   // ada di daftar mana pun.
   const isAddress = ADDRESS_KEYS.includes(field.key);
 
-  // Dokumen tidak punya kolom yang bisa diketik; berkasnya diganti lewat kartu
-  // dokumen, bukan dari sini.
+  if (isDocumentKey(field.key)) {
+    return (
+      <StaffDocumentFix
+        vendorId={vendor.id}
+        documentId={field.key.split(".")[1]}
+        onSaved={onSaved}
+        onClose={onClose}
+        onSessionExpired={onSessionExpired}
+      />
+    );
+  }
   if (keys.length === 0) return null;
 
   const tutup = () => {
@@ -133,7 +146,7 @@ export default function StaffFieldFix({
   return (
     <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
       <p className="mb-2 text-[11px] font-semibold text-amber-800">
-        Koreksi tim internal — tercatat di riwayat atas nama Anda. Data yang Anda ubah harus dicek ulang oleh
+        Edit oleh tim internal — tercatat di riwayat atas nama Anda. Data yang Anda ubah harus dicek ulang oleh
         ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi.
       </p>
 
@@ -217,6 +230,95 @@ export default function StaffFieldFix({
           className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
         >
           {busy ? "Menyimpan…" : "Simpan"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Dokumen yang sudah tersimpan: document.<id>. Dokumen baru (document.baru1) belum punya berkas untuk diganti. */
+export function isDocumentKey(key: string): boolean {
+  return /^document\.\d+$/.test(key);
+}
+
+/**
+ * Edit dokumen: ganti berkasnya. Nomor dan masa berlaku dokumen tetap; yang
+ * diganti hanya berkas, sama seperti penggantian lewat permintaan ubah data.
+ */
+function StaffDocumentFix({
+  vendorId,
+  documentId,
+  onSaved,
+  onClose,
+  onSessionExpired,
+}: {
+  vendorId: number;
+  documentId: string;
+  onSaved: (message: string) => void;
+  onClose: () => void;
+  onSessionExpired: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const simpan = async () => {
+    if (!file) {
+      setError("Pilih berkas pengganti dulu.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("document_id", documentId);
+      form.append("file", file);
+      const res = await adminFetch(`/api/vendors/${vendorId}/correction/document`, { method: "POST", body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "Gagal mengganti dokumen");
+      onSaved(typeof body?.message === "string" ? body.message : "");
+    } catch (e) {
+      if (isSessionExpired(e)) {
+        onSessionExpired();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Gagal mengganti dokumen");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
+      <p className="mb-2 text-[11px] font-semibold text-amber-800">
+        Edit oleh tim internal — berkas dokumen ini diganti dan tercatat di riwayat atas nama Anda. Dokumennya harus
+        dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi.
+      </p>
+      <FilePicker
+        inputRef={fileRef}
+        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+        onPick={setFile}
+        className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+      />
+
+      {error && <p className="mt-2 text-[11px] font-semibold text-jne-red">{error}</p>}
+
+      <div className="mt-3 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg border border-jne-border px-3 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-white"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled={busy || !file}
+          onClick={simpan}
+          className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
+        >
+          {busy ? "Mengunggah…" : "Simpan"}
         </button>
       </div>
     </div>

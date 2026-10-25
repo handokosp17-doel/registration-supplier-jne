@@ -545,7 +545,39 @@ const (
 	DocNIB    = "NIB"
 	DocNonPKP = "Surat Keterangan Non PKP"
 	DocSPPKP  = "Surat Pengukuhan PKP (SPPKP)"
+
+	// Dua berkas yang wajib menempel pada SETIAP rekening bank.
+	DocPassbook      = "Buku Rekening / Rekening Koran"
+	DocBankStatement = "Surat Pernyataan Rekening dari Bank (Bermaterai)"
 )
+
+// BankDocTypes = dokumen yang wajib ada untuk tiap rekening, sama dengan
+// formulir registrasi (documentIssue: buku rekening dan surat pernyataan bank).
+var BankDocTypes = []string{DocPassbook, DocBankStatement}
+
+// DocTypesFromRequiredDoc menerjemahkan kolom required_doc objek pajak menjadi
+// jenis dokumen yang diunggah. Cerminan docTypesFromRequiredDoc di formulir
+// registrasi — keduanya harus sama supaya impor menuntut dokumen yang sama
+// dengan input manual.
+func DocTypesFromRequiredDoc(rd string) []string {
+	out := []string{}
+	if strings.Contains(rd, "Sertifikat") {
+		out = append(out, "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)")
+	}
+	if strings.Contains(rd, "SKET") {
+		out = append(out, "SKET Legalisir KPP")
+	}
+	if strings.Contains(rd, "Bukti Setor") {
+		out = append(out, "Bukti Setor PPh 0,5%")
+	}
+	if strings.Contains(rd, "SKB") {
+		out = append(out, "SKB PPh 23 (Legalisir KPP)")
+	}
+	if strings.Contains(rd, "Surat Pernyataan") {
+		out = append(out, "Surat Pernyataan Software License")
+	}
+	return out
+}
 
 // MandatoryDocTypes menyebut dokumen identitas yang WAJIB dimiliki satu vendor.
 //

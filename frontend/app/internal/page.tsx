@@ -469,7 +469,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <th className="px-4 py-3 font-bold" title={t("Apakah vendor sudah boleh ditransaksikan")}>
                     {t("Hubungan Bisnis")}
                   </th>
-                  <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku data")}>
+                  <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku supplier")}>
                     {t("Aging")}
                   </th>
                   <th className="px-4 py-3 font-bold"></th>
@@ -1047,7 +1047,7 @@ function AgingCell({
           dot="bg-sky-400"
           tone="text-sky-700"
           onSet={onSet}
-          title={t("Klik untuk menetapkan masa berlaku data ini")}
+          title={t("Klik untuk menetapkan masa berlaku supplier ini")}
         >
           {t("Belum diatur")}
         </AgingBody>

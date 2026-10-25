@@ -49,6 +49,8 @@ export interface ReviewResponse {
    * Sudah pernah mengunci tidak membuatnya false — keputusan boleh diperbarui.
    */
   can_review: boolean;
+  /** Boleh mengedit data registrasi (tombol Edit di panel verifikasi). */
+  can_correct: boolean;
   /**
    * Key field yang menjadi tanggung jawab role ini. Field otomatis (system)
    * tidak masuk daftar ini karena tidak perlu diputuskan.

@@ -20,10 +20,10 @@ const (
 )
 
 type Server struct {
-	Env           string // development | production
-	Port          string // port HTTP backend, mis. "8080"
-	UploadDir     string // folder penyimpanan dokumen
-	FrontendURL   string // base URL frontend, dipakai untuk redirect & link email
+	Env         string // development | production
+	Port        string // port HTTP backend, mis. "8080"
+	UploadDir   string // folder penyimpanan dokumen
+	FrontendURL string // base URL frontend, dipakai untuk redirect & link email
 	// StaffPath = segmen pertama URL dashboard staf, tanpa garis miring.
 	//
 	// Frontend menyamarkan area internal di belakang alamat yang tidak bisa
@@ -149,12 +149,6 @@ type Review struct {
 	Stages []string // urutan role yang harus menyetujui (maks. 3)
 }
 
-type Google struct {
-	ClientID     string
-	ClientSecret string
-	RedirectURL  string
-}
-
 type VendorAccount struct {
 	AllowedEmailDomains []string      // kosong = semua domain boleh
 	RequireVerification bool          // wajib klik link verifikasi sebelum bisa login
@@ -213,7 +207,6 @@ type Config struct {
 	Review        Review
 	Digest        Digest
 	Validity      Validity
-	Google        Google
 	VendorAccount VendorAccount
 	SMTP          SMTP
 	Brevo         Brevo
@@ -313,11 +306,6 @@ func Load() Config {
 			Hour:   envHour("VALIDITY_REMINDER_HOUR", 9),
 			Minute: envRange("VALIDITY_REMINDER_MINUTE", 0, 0, 59),
 		},
-		Google: Google{
-			ClientID:     envOr("GOOGLE_CLIENT_ID", ""),
-			ClientSecret: envOr("GOOGLE_CLIENT_SECRET", ""),
-			RedirectURL:  envOr("GOOGLE_REDIRECT_URL", ""),
-		},
 		VendorAccount: VendorAccount{
 			AllowedEmailDomains: envList("ALLOWED_EMAIL_DOMAINS", nil, 0),
 			RequireVerification: envBool("REQUIRE_EMAIL_VERIFICATION", true),
@@ -337,9 +325,9 @@ func Load() Config {
 			// dibanjiri oleh siapa pun yang tahu alamat itu terdaftar —
 			// endpoint kirim-ulang tidak memerlukan sesi, jadi tanpa jeda ini
 			// siapa saja bisa memanggilnya berulang-ulang.
-			ResendCooldown: envMinutes("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2*time.Minute),
-			PasswordResetTTL:    envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
-			MinPasswordLength:   envInt("MIN_PASSWORD_LENGTH", 8),
+			ResendCooldown:    envMinutes("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2*time.Minute),
+			PasswordResetTTL:  envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
+			MinPasswordLength: envInt("MIN_PASSWORD_LENGTH", 8),
 		},
 		SMTP: SMTP{
 			Host:     envOr("SMTP_HOST", ""),
@@ -363,11 +351,6 @@ func Load() Config {
 			RefreshToken: envOr("GMAIL_REFRESH_TOKEN", ""),
 			Sender:       envOr("GMAIL_SENDER", ""),
 		},
-	}
-
-	// Redirect URL Google boleh dikosongkan: turunkan dari FRONTEND_URL.
-	if current.Google.RedirectURL == "" {
-		current.Google.RedirectURL = current.Server.FrontendURL + "/api/auth/google/callback"
 	}
 
 	// Tanpa AUTH_SECRET, token hangus setiap backend restart. Aman untuk dev, tidak untuk produksi.
@@ -462,10 +445,6 @@ func (c Config) FrontendURLIsLocal() bool {
 	return strings.Contains(u, "localhost") || strings.Contains(u, "127.0.0.1") || strings.Contains(u, "0.0.0.0")
 }
 
-func (c Config) GoogleEnabled() bool {
-	return c.Google.ClientID != "" && c.Google.ClientSecret != ""
-}
-
 func (c Config) SMTPEnabled() bool { return c.SMTP.Host != "" }
 
 // BrevoEnabled menjawab apakah email dikirim lewat HTTPS API, bukan SMTP.
@@ -490,9 +469,6 @@ func (c Config) EmailEnabled() bool { return c.BrevoEnabled() || c.SMTPEnabled()
 // warn menyalakan lampu kuning untuk konfigurasi yang berisiko di produksi.
 func (c Config) warn() {
 	log.Printf("config: APP_ENV=%s, review stages=%v", c.Server.Env, c.Review.Stages)
-	if !c.GoogleEnabled() {
-		log.Println("config: GOOGLE_CLIENT_ID/SECRET kosong — tombol 'Masuk dengan Google' dinonaktifkan")
-	}
 	switch {
 	case c.GmailEnabled():
 		log.Printf("config: email dikirim lewat Gmail API, pengirim %s", c.Gmail.Sender)

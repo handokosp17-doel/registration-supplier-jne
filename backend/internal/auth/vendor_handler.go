@@ -133,7 +133,7 @@ func registrationResponse(needVerification bool, email string) gin.H {
 //
 //	login             — akun aktif, tinggal masuk
 //	verify            — akun ada tapi belum aktif, tawarkan kirim ulang aktivasi
-//	google            — akun dibuat lewat Google dan belum punya password
+//	reset             — akun belum punya password, arahkan ke "Lupa password"
 //
 // Catatan: membalas apa adanya berarti orang lain bisa menguji apakah sebuah
 // email terdaftar di sistem ini. Itu konsekuensi yang diterima demi kejelasan
@@ -146,11 +146,13 @@ func respondEmailTaken(c *gin.Context, existing vendorAccount) {
 				"Masukkan kode aktivasi dari email Anda, atau minta kode baru.",
 			gin.H{"action": "verify", "email": existing.Email})
 
+	// Akun lama dari login Google (fitur yang sudah dihapus) tidak punya
+	// password; pemiliknya membuatnya lewat "Lupa password".
 	case existing.PasswordHash == "":
 		httpx.ConflictWith(c,
-			"Email ini sudah terdaftar lewat Google. Silakan gunakan tombol "+
-				"\"Masuk dengan Google\", atau pakai \"Lupa password\" untuk membuat password.",
-			gin.H{"action": "google", "email": existing.Email})
+			"Email ini sudah terdaftar tetapi belum punya password. "+
+				"Gunakan \"Lupa password\" untuk membuat password.",
+			gin.H{"action": "reset", "email": existing.Email})
 
 	default:
 		httpx.ConflictWith(c,
@@ -346,12 +348,11 @@ func VendorLogin(c *gin.Context) {
 		return
 	}
 
-	// Akun yang dibuat lewat Google belum punya password.
+	// Akun lama dari login Google (fitur yang sudah dihapus) belum punya password.
 	if account.PasswordHash == "" {
 		RecordFailure(ip, email)
 		httpx.Unauthorized(c,
-			"Akun ini terdaftar lewat Google. Silakan gunakan tombol \"Masuk dengan Google\", "+
-				"atau pakai \"Lupa password\" untuk membuat password.")
+			"Akun ini belum punya password. Gunakan \"Lupa password\" untuk membuat password.")
 		return
 	}
 
@@ -378,8 +379,8 @@ func VendorLogin(c *gin.Context) {
 	// terbit.
 	setSession(c, KindVendor, IssueVendorToken(account.Email, account.ID))
 	httpx.OK(c, gin.H{
-		"email": account.Email,
-		"name":  account.Name,
+		"email":                account.Email,
+		"name":                 account.Name,
 		"must_change_password": account.MustChangePassword,
 	})
 }
@@ -538,7 +539,6 @@ func VendorMe(c *gin.Context) {
 func VendorAuthOptions(c *gin.Context) {
 	cfg := config.Get()
 	httpx.OK(c, gin.H{
-		"google":                cfg.GoogleEnabled(),
 		"password":              true,
 		"verification_required": cfg.VendorAccount.RequireVerification,
 		"min_password_length":   cfg.VendorAccount.MinPasswordLength,

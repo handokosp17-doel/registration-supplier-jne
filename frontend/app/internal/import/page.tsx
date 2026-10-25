@@ -401,7 +401,7 @@ function Importer() {
                 onClick={unduhGagal}
                 className="rounded-lg bg-jne-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-jne-red-dark disabled:opacity-40"
               >
-                {unduh ? "Menyusun berkas…" : `Unduh ${done.failed} baris yang gagal (.xlsx)`}
+                {unduh ? "Menyusun berkas…" : `Unduh file ${done.failed} vendor gagal (.xlsx)`}
               </button>
             )}
           </div>
@@ -447,7 +447,9 @@ function ProgressPanel({
   const gagal = rows.filter((r) => !r.ok);
   const persen = total > 0 ? Math.min(100, Math.round((rows.length / total) * 100)) : 0;
   const dibuat = accounts.filter((a) => a.created);
-  const diberitahu = accounts.filter((a) => a.notified);
+  // Ter-email = semua vendor yang dikirimi email: akun baru (berisi password)
+  // maupun yang akunnya sudah ada (berisi kabar registrasi baru).
+  const terEmail = accounts.filter((a) => a.created || a.notified);
   const tanpaAkun = accounts.filter((a) => !a.created && !a.notified);
 
   return (
@@ -471,8 +473,8 @@ function ProgressPanel({
       <div className="mt-3 flex flex-wrap gap-2">
         <Stat label="Masuk" value={lewat} tone="ok" />
         <Stat label="Gagal" value={gagal.length} tone={gagal.length > 0 ? "bad" : undefined} />
-        <Stat label="Akun dibuatkan" value={dibuat.length} />
-        <Stat label="Diberi kabar" value={diberitahu.length} />
+        <Stat label="Akun vendor dibuatkan" value={dibuat.length} />
+        <Stat label="Vendor ter-email" value={terEmail.length} />
       </div>
 
       {/* Emailnya disebutkan satu per satu, bukan cuma dihitung. Password yang
@@ -504,7 +506,7 @@ function ProgressPanel({
                         : "bg-amber-100 text-amber-900"
                   }`}
                 >
-                  {a.created ? "Akun dibuat · password dikirim" : a.notified ? "Sudah punya akun · diberi kabar" : "Tanpa akun"}
+                  {a.created ? "Akun dibuat · password dikirim" : a.notified ? "Sudah punya akun · ter-email" : "Tanpa akun"}
                 </span>
                 {a.reason && <span className="w-full text-[11px] text-amber-800">{a.reason}</span>}
               </div>
@@ -521,7 +523,7 @@ function ProgressPanel({
 
       {gagal.length > 0 && (
         <div className="mt-4 border-t border-jne-border/60 pt-3">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-red">Baris yang gagal</p>
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-red">Vendor yang gagal</p>
           <div className="flex flex-col gap-1.5">
             {gagal.map((r) => (
               <div key={r.line} className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2">
@@ -578,7 +580,7 @@ function PreviewPanel({
               onClick={onDownloadFailed}
               className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-xs font-bold text-jne-red transition-all hover:bg-red-50 disabled:opacity-40"
             >
-              {downloading ? "Menyusun berkas…" : `Unduh ${preview.invalid} baris gagal (.xlsx)`}
+              {downloading ? "Menyusun berkas…" : `Unduh file ${preview.invalid} vendor gagal (.xlsx)`}
             </button>
           )}
           {/* Yang dijalankan hanya baris yang lolos; yang bermasalah dilewati

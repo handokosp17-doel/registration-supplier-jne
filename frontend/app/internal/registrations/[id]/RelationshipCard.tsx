@@ -16,7 +16,7 @@
 // riwayat: ini keputusan yang membuka atau menutup pintu pembayaran.
 //
 // Kartunya hanya melapor; penyetelannya di RelationshipDialog — popup yang sama
-// yang dipakai sel pada dashboard. Bentuknya mengikuti Masa Berlaku Data di
+// yang dipakai sel pada dashboard. Bentuknya mengikuti Masa Berlaku Supplier di
 // bawahnya: dua keputusan yang berdampingan, diambil orang yang sama, sebaiknya
 // tidak tampil sebagai dua jenis kendali yang berbeda.
 

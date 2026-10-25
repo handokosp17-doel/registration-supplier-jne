@@ -426,9 +426,9 @@ mengajukan permintaan baru kapan saja lewat portal supplier:
 	SendAsync(to, fmt.Sprintf("[JNE] Permintaan Perubahan Data %s Ditolak", v.RegistrationNo), body)
 }
 
-// ================= Masa berlaku data =================
+// ================= Masa berlaku supplier =================
 
-// ValidityExpiring mengingatkan supplier bahwa masa berlaku datanya akan habis.
+// ValidityExpiring mengingatkan supplier bahwa masa berlakunya akan habis.
 //
 // daysLeft negatif berarti sudah lewat. Satu fungsi untuk keduanya, bukan dua:
 // yang berbeda hanya kalimat pembukanya, dan memisahkannya membuat dua redaksi
@@ -437,12 +437,12 @@ func ValidityExpiring(to string, v *model.Vendor, validUntil time.Time, daysLeft
 	var pembuka, tindakan string
 	if daysLeft < 0 {
 		pembuka = fmt.Sprintf(
-			"Masa berlaku data supplier Anda SUDAH BERAKHIR pada %s.", formatDate(validUntil))
+			"Masa berlaku supplier Anda SUDAH BERAKHIR pada %s.", formatDate(validUntil))
 		tindakan = "Silakan hubungi tim JNE untuk memperbarui data dan dokumen Anda.\n" +
 			"Selama belum diperbarui, data Anda tidak dapat dipakai untuk transaksi baru."
 	} else {
 		pembuka = fmt.Sprintf(
-			"Masa berlaku data supplier Anda akan berakhir dalam %d hari, yaitu pada %s.",
+			"Masa berlaku supplier Anda akan berakhir dalam %d hari, yaitu pada %s.",
 			daysLeft, formatDate(validUntil))
 		tindakan = "Mohon periksa kembali dokumen Anda yang akan kedaluwarsa dan hubungi\n" +
 			"tim JNE bila ada yang perlu diperbarui."
@@ -464,10 +464,10 @@ Data registrasi Anda bisa dilihat kapan saja di:
 		v.RegistrationNo, v.VendorName, formatDate(validUntil),
 		tindakan, portalURL(), signature)
 
-	subjek := fmt.Sprintf("[JNE] Masa Berlaku Data %s Berakhir dalam %d Hari",
+	subjek := fmt.Sprintf("[JNE] Masa Berlaku Supplier %s Berakhir dalam %d Hari",
 		v.RegistrationNo, daysLeft)
 	if daysLeft < 0 {
-		subjek = fmt.Sprintf("[JNE] Masa Berlaku Data %s Sudah Berakhir", v.RegistrationNo)
+		subjek = fmt.Sprintf("[JNE] Masa Berlaku Supplier %s Sudah Berakhir", v.RegistrationNo)
 	}
 	SendAsync(to, subjek, body)
 }

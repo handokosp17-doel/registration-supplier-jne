@@ -8,7 +8,8 @@ Export memang dimaksudkan bisa disunting lalu diunggah kembali.
 
 Kelima sheetnya sama dengan Export: Vendor Master, Vendor Tax, Contact Person,
 Bank Account, dan Vendor Documents. Tiap vendor membawa dokumen wajibnya
-(NPWP & KTP, + NIB / Non PKP / SPPKP sesuai jenisnya). Sheet dokumen tidak membawa berkasnya —
+(NPWP & KTP, + NIB / Non PKP / SPPKP sesuai jenisnya, + buku rekening dan surat
+pernyataan bank untuk tiap rekening). Sheet dokumen tidak membawa berkasnya —
 berkas tidak muat di dalam sel — yang diambil darinya nomor dan masa
 berlakunya; berkasnya diunggah belakangan lewat kartu Dokumen.
 
@@ -335,6 +336,13 @@ DOCUMENT = [
     ["5", "UD Tiga Saudara", "KTP", "3273099988776655", "",
      "", "", "2017-11-15", "", "", ""],
 ]
+
+# Setiap rekening wajib punya buku rekening dan surat pernyataan bank — aturan
+# yang sama dengan formulir input manual. Kolom Bank Account menunjuk nomor
+# rekeningnya; vendor contoh masing-masing hanya punya satu rekening.
+for _b in BANK:
+    for _jenis in ("Buku Rekening / Rekening Koran", "Surat Pernyataan Rekening dari Bank (Bermaterai)"):
+        DOCUMENT.append([_b[0], _b[1], _jenis, "", "", "", _b[7], "", "", "", ""])
 
 
 def tulis(ws, header, rows):

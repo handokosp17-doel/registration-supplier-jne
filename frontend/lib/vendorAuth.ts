@@ -91,9 +91,9 @@ export async function vendorJson<T>(input: string, init: RequestInit = {}): Prom
  *   login  — email sudah terdaftar dan aktif, tinggal masuk
  *   verify — akun ada tapi belum diaktifkan, minta kode aktivasi
  *   resend — kode kedaluwarsa atau hangus, perlu kode baru
- *   google — akun dibuat lewat Google, belum punya password
+ *   reset  — akun belum punya password, buat lewat "Lupa password"
  */
-export type NextAction = "login" | "verify" | "resend" | "google";
+export type NextAction = "login" | "verify" | "resend" | "reset";
 
 /** AuthError membawa saran langkah berikutnya, bukan sekadar pesan. */
 export class AuthError extends Error {
@@ -132,7 +132,6 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 
 /** Cara masuk apa saja yang aktif di server ini. */
 export interface AuthOptions {
-  google: boolean;
   password: boolean;
   verification_required: boolean;
   min_password_length: number;

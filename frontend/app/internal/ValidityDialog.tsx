@@ -1,6 +1,6 @@
 "use client";
 
-// Popup penetapan masa berlaku data vendor.
+// Popup penetapan masa berlaku supplier.
 //
 // Procurement menekan sel Aging pada baris registrasi, popup ini terbuka, ia
 // memilih durasinya, selesai. Sebelumnya kendali itu hanya ada di halaman
@@ -89,7 +89,7 @@ export default function ValidityDialog({
         aria-modal="true"
         className="relative w-full max-w-md animate-fade-in rounded-2xl border border-jne-border bg-white p-5 shadow-xl"
       >
-        <h3 className="text-sm font-bold text-jne-navy">{t("Masa Berlaku Data")}</h3>
+        <h3 className="text-sm font-bold text-jne-navy">{t("Masa Berlaku Supplier")}</h3>
         <p className="mt-0.5 truncate text-xs text-zinc-500" title={vendorName}>
           {vendorName}
         </p>

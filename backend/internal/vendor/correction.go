@@ -51,13 +51,15 @@ import (
 // tampak seolah suppliernya sendiri yang mengetiknya.
 const ActorStaff = "Tim Internal"
 
-// CanCorrect menjawab siapa yang boleh mengoreksi data registrasi.
+// CanCorrect menjawab siapa yang boleh mengedit data registrasi: seluruh tim
+// verifikator (Procurement, Tax, Treasury) serta akun penyelia yang mewakili
+// semuanya.
 //
-// Sama dengan yang boleh menetapkan masa berlaku, hubungan bisnis, dan
-// menjalankan impor: Procurement, serta akun penyelia yang mewakili seluruh
-// role. Verifikator pajak dan tresuri sengaja tidak termasuk — tugas mereka
-// menilai data, dan yang menilai tidak sekaligus menulis apa yang ia nilai.
-func CanCorrect(role string) bool { return CanSetValidity(role) }
+// Dulu hanya Procurement, dengan alasan yang menilai tidak sekaligus menulis
+// apa yang ia nilai. Yang menjaga itu kini aturan cek ulang: data yang diedit
+// siapa pun kehilangan keputusan KETIGA tim, termasuk tim pengeditnya sendiri,
+// dan setiap edit tercatat di riwayat atas nama petugasnya.
+func CanCorrect(role string) bool { return len(workflow.ActingRolesOf(role)) > 0 }
 
 type correctionInput struct {
 	Fields map[string]string `json:"fields" binding:"required"`
@@ -73,7 +75,7 @@ func Correct(c *gin.Context) {
 	// tahu registrasinya ada atau tidak, dan yang tidak berhak tidak berhak
 	// pula memancing keberadaan sebuah id lewat bedanya pesan error.
 	if !CanCorrect(auth.Role(c)) {
-		httpx.Forbidden(c, "Hanya tim Procurement yang boleh mengoreksi data registrasi.")
+		httpx.Forbidden(c, "Hanya tim verifikator internal yang boleh mengedit data registrasi.")
 		return
 	}
 
@@ -283,9 +285,9 @@ func editFieldsOf(v *model.Vendor, fields map[string]string) []model.EditRequest
 
 func correctionMessage(n int, roles []string) string {
 	if len(roles) == 0 {
-		return fmt.Sprintf("%d data dikoreksi.", n)
+		return fmt.Sprintf("%d data diedit.", n)
 	}
-	return fmt.Sprintf("%d data dikoreksi, dan registrasi kembali menunggu verifikasi %s.",
+	return fmt.Sprintf("%d data diedit, dan registrasi kembali menunggu verifikasi %s.",
 		n, strings.Join(roleLabelsOf(roles), " dan "))
 }
 

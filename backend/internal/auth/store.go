@@ -19,13 +19,13 @@ import (
 
 // Error yang dibedakan supaya handler bisa memberi pesan yang tepat.
 var (
-	ErrNotFound         = errors.New("akun tidak ditemukan")
-	ErrCodeInvalid      = errors.New("kode aktivasi salah")
-	ErrCodeExpired      = errors.New("kode aktivasi kedaluwarsa")
-	ErrTooManyAttempts  = errors.New("terlalu banyak percobaan kode")
-	ErrAlreadyVerified  = errors.New("akun sudah aktif")
-	ErrSamePassword     = errors.New("password baru sama dengan yang lama")
-	ErrWrongPassword    = errors.New("password lama salah")
+	ErrNotFound        = errors.New("akun tidak ditemukan")
+	ErrCodeInvalid     = errors.New("kode aktivasi salah")
+	ErrCodeExpired     = errors.New("kode aktivasi kedaluwarsa")
+	ErrTooManyAttempts = errors.New("terlalu banyak percobaan kode")
+	ErrAlreadyVerified = errors.New("akun sudah aktif")
+	ErrSamePassword    = errors.New("password baru sama dengan yang lama")
+	ErrWrongPassword   = errors.New("password lama salah")
 )
 
 // maxVerifyAttempts membatasi percobaan kode sebelum kodenya dihanguskan dan
@@ -83,22 +83,19 @@ type vendorAccount struct {
 	ID            int
 	Email         string
 	Name          string
-	Picture       string
 	PasswordHash  string
 	EmailVerified bool
-	GoogleSub     sql.NullString
 	// MustChangePassword: passwordnya bukan pilihan pemiliknya — ia dibuatkan
 	// acak oleh tim internal dan pernah melewati inbox dalam bentuk terbaca.
 	// Selama tanda ini menyala, tokennya hanya berlaku untuk mengganti password.
 	MustChangePassword bool
 }
 
-const vendorAccountColumns = `id, email, name, picture, password_hash, email_verified, google_sub, must_change_password`
+const vendorAccountColumns = `id, email, name, password_hash, email_verified, must_change_password`
 
 func scanVendorAccount(row *sql.Row) (vendorAccount, error) {
 	var a vendorAccount
-	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.Picture, &a.PasswordHash, &a.EmailVerified, &a.GoogleSub,
-		&a.MustChangePassword)
+	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.PasswordHash, &a.EmailVerified, &a.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -112,7 +109,7 @@ func findVendorByEmail(email string) (vendorAccount, error) {
 
 func findVendorByID(id int) (vendorAccount, error) {
 	return scanVendorAccount(database.DB.QueryRow(
-		`SELECT ` + vendorAccountColumns + ` FROM vendor_users WHERE id = $1`, id))
+		`SELECT `+vendorAccountColumns+` FROM vendor_users WHERE id = $1`, id))
 }
 
 // createVendorAccount mendaftarkan akun email + password baru.
@@ -319,56 +316,14 @@ func touchLastLogin(userID int) {
 	_, _ = database.DB.Exec(`UPDATE vendor_users SET last_login_at = now() WHERE id = $1`, userID)
 }
 
-// linkGoogleAccount menautkan (atau membuat) akun supplier dari profil Google.
-//
-// Pencocokan dilakukan berdasarkan google_sub — identitas permanen dari Google —
-// dengan fallback ke email supaya supplier yang sudah punya akun email+password
-// tidak berakhir dengan dua akun terpisah. Login lewat Google sekaligus
-// menandai email terverifikasi.
-func linkGoogleAccount(googleSub, email, name, picture string) (int, error) {
-	email = normalizeEmail(email)
-
-	var id int
-	err := database.DB.QueryRow(`
-		INSERT INTO vendor_users (google_sub, email, name, picture, email_verified, last_login_at)
-		VALUES ($1, $2, $3, $4, TRUE, now())
-		ON CONFLICT (google_sub) DO UPDATE
-			SET email = EXCLUDED.email,
-			    name = COALESCE(NULLIF(EXCLUDED.name, ''), vendor_users.name),
-			    picture = EXCLUDED.picture,
-			    email_verified = TRUE,
-			    last_login_at = now()
-		RETURNING id`, googleSub, email, name, picture).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-
-	// Email sudah terdaftar dengan google_sub berbeda (atau tanpa google_sub):
-	// tautkan identitas Google ke akun yang sudah ada.
-	if e := database.DB.QueryRow(`
-		UPDATE vendor_users
-		SET google_sub = $1,
-		    name = COALESCE(NULLIF(name, ''), $2),
-		    picture = $3,
-		    email_verified = TRUE,
-		    last_login_at = now()
-		WHERE email = $4
-		RETURNING id`, googleSub, name, picture, email).Scan(&id); e == nil {
-		return id, nil
-	}
-	return 0, err
-}
-
 // profileOf menyusun bentuk yang aman dikirim ke klien.
 func profileOf(a vendorAccount) model.VendorUser {
 	return model.VendorUser{
 		ID:            a.ID,
 		Email:         a.Email,
 		Name:          a.Name,
-		Picture:       a.Picture,
 		EmailVerified: a.EmailVerified,
 		HasPassword:   a.PasswordHash != "",
-		HasGoogle:     a.GoogleSub.Valid && a.GoogleSub.String != "",
 
 		MustChangePassword: a.MustChangePassword,
 	}

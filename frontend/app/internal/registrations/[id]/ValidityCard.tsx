@@ -1,6 +1,6 @@
 "use client";
 
-// Masa berlaku data vendor — kartu di halaman detail registrasi.
+// Masa berlaku supplier — kartu di halaman detail registrasi.
 //
 // Diletakkan di sini, bukan hanya di dashboard, karena menetapkannya adalah
 // keputusan tentang SATU vendor dan biasanya diambil sambil melihat dokumennya:
@@ -67,7 +67,7 @@ export default function ValidityCard({
     <section className="mb-5 rounded-2xl border border-jne-border bg-white p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="text-sm font-bold text-jne-navy">Masa Berlaku Data</h3>
+          <h3 className="text-sm font-bold text-jne-navy">Masa Berlaku Supplier</h3>
           <p className="mt-0.5 text-xs text-zinc-500">
             Sampai kapan data supplier ini boleh dipakai. Supplier dan tim Procurement
             menerima pengingat 30 hari dan 7 hari sebelum berakhir.

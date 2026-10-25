@@ -9,9 +9,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
-import AuthShell, { GoogleButton, Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
+import AuthShell, { Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
 import { AuthError, AuthOptions, fetchAuthOptions, registerWithPassword } from "@/lib/vendorAuth";
-import { apiUrl } from "@/lib/apiBase";
 
 export default function SupplierRegisterPage() {
   const { t, tf } = useI18n();
@@ -126,7 +125,6 @@ export default function SupplierRegisterPage() {
         <SubmitButton busy={busy}>{t("Daftar")}</SubmitButton>
       </form>
 
-      <GoogleButton enabled={Boolean(options?.google)} />
     </AuthShell>
   );
 }
@@ -182,11 +180,11 @@ function ActionLink({ err, typedEmail }: { err: AuthError; typedEmail: string })
           {t("Masukkan kode aktivasi")}
         </Link>
       );
-    case "google":
+    case "reset":
       return (
-        <a href={apiUrl("/api/auth/google/start")} className="mt-2 block font-bold text-jne-red underline">
-          {t("Masuk dengan Google")}
-        </a>
+        <Link href="/supplier/forgot-password" className="mt-2 block font-bold text-jne-red underline">
+          {t("Buat password lewat Lupa password")}
+        </Link>
       );
     default:
       return null;

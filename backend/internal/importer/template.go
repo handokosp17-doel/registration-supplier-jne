@@ -40,8 +40,9 @@ const SheetPetunjuk = "Petunjuk"
 // dua bentuk yang harus dirawat sejajar.
 //
 // Contohnya boleh lebih dari satu baris per sheet: vendor contoh di bawah
-// adalah badan usaha PKP, jadi sheet dokumennya memuat keempat dokumen yang
-// wajib untuknya — satu baris per dokumen.
+// adalah badan usaha PKP, jadi sheet dokumennya memuat keempat dokumen
+// identitas yang wajib untuknya ditambah dua dokumen rekeningnya — satu baris
+// per dokumen.
 var kolomTemplat = []struct {
 	sheet  string
 	header []string
@@ -132,6 +133,12 @@ var kolomTemplat = []struct {
 		}, {
 			"1", "PT Contoh Sejahtera", "Surat Pengukuhan PKP (SPPKP)", "S-123/PKP/WPJ.20/2020", "",
 			"", "", "2020-05-15", "", "", "",
+		}, {
+			"1", "PT Contoh Sejahtera", vendor.DocPassbook, "", "",
+			"", "1234554321", "", "", "", "",
+		}, {
+			"1", "PT Contoh Sejahtera", vendor.DocBankStatement, "", "",
+			"", "1234554321", "", "", "", "",
 		}},
 	},
 }
@@ -217,7 +224,14 @@ func tulisPetunjuk(wb *excelize.File) error {
 				"Badan usaha ditambah " + vendor.DocNIB + ". " +
 				"Badan usaha non-PKP ditambah " + vendor.DocNonPKP + ". " +
 				"Yang berstatus PKP ditambah " + vendor.DocSPPKP + ". " +
-				"Vendor luar negeri tidak dituntut dokumen Indonesia."},
+				"Vendor luar negeri tidak dituntut dokumen Indonesia. " +
+				"SETIAP rekening bank (vendor mana pun) wajib punya baris " + vendor.DocPassbook +
+				" dan " + vendor.DocBankStatement + ". " +
+				"Objek pajak yang mensyaratkan dokumen (mis. SBU, SKET, SKB) juga wajib punya barisnya, " +
+				"sama seperti formulir input manual."},
+		[]string{SheetDocument, "Bank Account", WajibKondisional, "",
+			"Untuk " + vendor.DocPassbook + " dan " + vendor.DocBankStatement + ": nomor rekening yang " +
+				"dimaksud. Boleh kosong bila vendornya hanya punya satu rekening."},
 		[]string{SheetDocument, "Document Number", "opsional", "",
 			"NIK harus 16 angka, NIB 13 angka. Jenis lain bebas."},
 		[]string{SheetDocument, "Valid From / Issued · Valid To", "opsional", "YYYY-MM-DD",

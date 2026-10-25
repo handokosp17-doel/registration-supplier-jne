@@ -357,7 +357,6 @@ export interface VendorUser {
   id: number;
   email: string;
   name: string;
-  picture: string;
   created_at: string;
 }
 

@@ -2,12 +2,12 @@
 
 // /supplier/login — masuk dengan email + password.
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
-import AuthShell, { GoogleButton, Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
-import { AuthError, AuthOptions, fetchAuthOptions, loginWithPassword } from "@/lib/vendorAuth";
+import AuthShell, { Labeled, PasswordInput, SubmitButton, authInputCls } from "../AuthShell";
+import { AuthError, loginWithPassword } from "@/lib/vendorAuth";
 
 export default function SupplierLoginPage() {
   return (
@@ -22,7 +22,6 @@ function LoginForm() {
   const params = useSearchParams();
 
   const { t } = useI18n();
-  const [options, setOptions] = useState<AuthOptions | null>(null);
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,10 +36,6 @@ function LoginForm() {
         : params.get("reset") === "1"
           ? t("Password Anda sudah diganti. Silakan masuk memakai password yang baru.")
           : undefined;
-
-  useEffect(() => {
-    fetchAuthOptions().then(setOptions).catch(() => setOptions(null));
-  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,8 +101,6 @@ function LoginForm() {
           {t("Lupa password?")}
         </Link>
       </div>
-
-      <GoogleButton enabled={Boolean(options?.google)} />
     </AuthShell>
   );
 }

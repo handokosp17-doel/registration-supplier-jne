@@ -138,6 +138,8 @@ def baca_nama_dokumen():
 
 
 DOK = baca_nama_dokumen()
+# Dua dokumen yang wajib menempel pada setiap rekening (vendor.BankDocTypes).
+DOK_BANK = [DOK["DocPassbook"], DOK["DocBankStatement"]]
 
 
 def dokumen_wajib(country, record_type, tax_category, pkp_status):
@@ -334,6 +336,27 @@ def main(path):
                   if j.lower() not in punya]
         if kurang:
             errs.append(f"Dokumen wajib belum ada: {', '.join(kurang)}")
+
+        # Cerminan periksaDokumenBank: tiap rekening wajib punya keduanya.
+        if milik:
+            ada_bank = [set() for _ in milik]
+            for x in milik_dok:
+                jenis = (x.get("Document Type") or "").strip()
+                if jenis.lower() not in {j.lower() for j in DOK_BANK}:
+                    continue
+                angka = re.sub(r"\D", "", x.get("Bank Account") or "")
+                if not angka:
+                    idx = 0 if len(milik) == 1 else None
+                else:
+                    idx = next((i for i, b in enumerate(milik)
+                                if re.sub(r"\D", "", b.get("Bank Account Number") or "")
+                                and re.sub(r"\D", "", b.get("Bank Account Number") or "") in angka), None)
+                if idx is not None:
+                    ada_bank[idx].add(jenis.lower())
+            for i, b in enumerate(milik):
+                for j in DOK_BANK:
+                    if j.lower() not in ada_bank[i]:
+                        errs.append(f"Rekening #{i + 1}: dokumen {j} belum ada")
 
         for i, dok in enumerate(milik_dok, start=1):
             jenis = dok.get("Document Type", "")

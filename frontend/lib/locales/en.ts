@@ -30,7 +30,6 @@ export const en: Record<string, string> = {
   "Detail": "Details",
   "Review": "Review",
   "Halo,": "Hello,",
-  "atau": "or",
   "Password": "Password",
   "Username": "Username",
   "Email": "Email",
@@ -60,7 +59,7 @@ export const en: Record<string, string> = {
   "Portal Supplier": "Supplier Portal",
   "Masuk untuk mendaftar sebagai supplier JNE dan memantau status registrasi Anda.":
     "Sign in to register as a JNE supplier and track your registration status.",
-  "Masuk dengan Google": "Continue with Google",
+  "Buat password lewat Lupa password": "Set a password via Forgot password",
   "Lupa password?": "Forgot your password?",
   "Belum punya akun?": "Don't have an account?",
   "Daftar sekarang": "Register now",
@@ -303,12 +302,6 @@ export const en: Record<string, string> = {
   "Silakan minta tautan baru dari halaman lupa password.":
     "Please request a new link from the forgot-password page.",
   "Minta tautan baru": "Request a new link",
-
-  // ---------- Callback Google ----------
-  "Menyelesaikan proses masuk…": "Finishing sign-in…",
-  "Token login tidak diterima. Silakan coba masuk lagi.":
-    "No sign-in token was received. Please try signing in again.",
-  "Kembali ke Halaman Masuk": "Back to Sign In",
 
   // ---------- Pilihan & wilayah ----------
   "Cari…": "Search…",
@@ -795,12 +788,12 @@ export const en: Record<string, string> = {
   // Kolom Aging: umur antrean untuk yang masih diverifikasi, sisa masa berlaku
   // untuk yang sudah disetujui. Lihat lib/aging.ts.
   "Aging": "Aging",
-  "Umur antrean, atau sisa masa berlaku data": "Time in queue, or validity remaining",
+  "Umur antrean, atau sisa masa berlaku supplier": "Time in queue, or supplier validity remaining",
   "Masa berlaku": "Validity",
   "Kedaluwarsa": "Expired",
   "Belum diatur": "Not set",
-  "Klik untuk menetapkan masa berlaku data ini": "Click to set the validity period for this record",
-  "Masa Berlaku Data": "Data Validity",
+  "Klik untuk menetapkan masa berlaku supplier ini": "Click to set this supplier's validity period",
+  "Masa Berlaku Supplier": "Supplier Validity",
   "Belum ditetapkan.": "Not set yet.",
   "Atau pilih tanggal berakhir": "Or pick an end date",
   "Kedaluwarsa {n} hari": "Expired {n} days ago",

@@ -84,11 +84,6 @@ func registerPublicRoutes(r *gin.Engine) {
 	r.POST("/api/auth/vendor/forgot", auth.VendorForgotPassword)
 	r.GET("/api/auth/vendor/reset-info", auth.VendorResetTokenInfo)
 	r.POST("/api/auth/vendor/reset", auth.VendorResetPassword)
-
-	// Akun supplier — Google
-	r.GET("/api/auth/google/status", auth.GoogleStatus)
-	r.GET("/api/auth/google/start", auth.GoogleStart)
-	r.GET("/api/auth/google/callback", auth.GoogleCallback)
 }
 
 // ---------- Supplier ----------
@@ -162,16 +157,16 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// Procurement & penyelia, dan TIDAK mengulang verifikasi — alasannya di
 	// kepala vendor/correction.go.
 	g.PUT("/vendors/:id/correction", vendor.Correct)
+	g.POST("/vendors/:id/correction/document", vendor.CorrectDocument)
 
 	// Registrasi tidak bisa dinonaktifkan maupun dihapus — sengaja tidak ada
 	// endpointnya.
 
-	// Unggah/ganti/hapus dokumen oleh tim internal, hanya untuk vendor hasil
+	// Unggah/ganti dokumen oleh tim internal, hanya untuk vendor hasil
 	// impor master data: registrasi biasa punya suppliernya sendiri yang bisa
 	// diminta mengunggah. Alasannya panjang; ada di kepala vendor/staffdoc.go.
 
 	g.POST("/vendors/:id/staff-documents", vendor.StaffUploadDocument)
-	g.DELETE("/vendors/:id/staff-documents/:docId", vendor.StaffDeleteDocument)
 
 	// Permintaan ubah data dari supplier. Semua staf boleh melihat daftarnya
 	// supaya tahu ada perubahan yang sedang berjalan, tetapi hanya Procurement

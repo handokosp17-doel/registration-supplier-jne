@@ -1,6 +1,6 @@
 package vendor
 
-// Unggah, ganti, dan hapus dokumen oleh tim internal.
+// Unggah dan ganti dokumen oleh tim internal.
 //
 // SATU-SATUNYA jalur di seluruh aplikasi ini yang membiarkan staf mengubah isi
 // registrasi. Aturan yang berlaku di tempat lain — "staf hanya membaca dan
@@ -202,45 +202,4 @@ func staffReplaceDocument(c *gin.Context, vendorID int, fileName, storedName str
 		storage.Remove(oldStored)
 	}
 	return id, oldName, true
-}
-
-// StaffDeleteDocument — DELETE /api/vendors/:id/staff-documents/:docId
-func StaffDeleteDocument(c *gin.Context) {
-	vendorID, ok := pathID(c)
-	if !ok {
-		return
-	}
-	revision, ok := requireImportedVendor(c, vendorID)
-	if !ok {
-		return
-	}
-
-	docID, err := strconv.Atoi(c.Param("docId"))
-	if err != nil || docID <= 0 {
-		httpx.BadRequest(c, "ID dokumen tidak valid")
-		return
-	}
-
-	var docType, fileName, storedName string
-	err = database.DB.QueryRow(`
-		DELETE FROM vendor_documents WHERE id = $1 AND vendor_id = $2
-		RETURNING doc_type, file_name, stored_name`, docID, vendorID).
-		Scan(&docType, &fileName, &storedName)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpx.NotFound(c, "Dokumen tidak ditemukan")
-		return
-	}
-	if err != nil {
-		httpx.Internal(c, "vendor.StaffDeleteDocument", err)
-		return
-	}
-
-	if storedName != "" {
-		storage.Remove(storedName)
-	}
-
-	LogFieldChange(database.DB, vendorID, revision, "document."+strconv.Itoa(docID),
-		"Dokumen "+docType, fileName, "", auth.Username(c))
-
-	httpx.OK(c, gin.H{"message": "Dokumen " + docType + " dihapus."})
 }
