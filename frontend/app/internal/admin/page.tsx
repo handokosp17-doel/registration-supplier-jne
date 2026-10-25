@@ -1,6 +1,10 @@
 "use client";
 
-// Layar superadmin: akun internal & data pajak.
+// Layar superadmin: akun internal, data pajak, dropdown & audit log.
+//
+// Dropdown (OptionsPanel) datang belakangan, dengan alasan yang sama dengan
+// Data Pajak di bawah: bank, mata uang, negara, wilayah, dan tipe-tipe isian
+// lain dulu hanya bisa diubah dengan menyunting kode.
 //
 // Dua hal yang sampai sekarang hanya bisa diubah dengan menyentuh database atau
 // menyunting berkas seed lalu me-restart backend:
@@ -32,8 +36,9 @@ import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
 import TaxPanel from "./TaxPanel";
 import AuditPanel from "./AuditPanel";
+import OptionsPanel from "./OptionsPanel";
 
-type Tab = "users" | "tax" | "audit";
+type Tab = "users" | "tax" | "options" | "audit";
 
 export default function AdminSettingsPage() {
   const guard = useAdminGuard();
@@ -81,6 +86,7 @@ function Settings() {
       <div className="mb-4 flex flex-wrap gap-2">
         <TabButton label="Pengguna" active={tab === "users"} onClick={() => setTab("users")} />
         <TabButton label="Data Pajak" active={tab === "tax"} onClick={() => setTab("tax")} />
+        <TabButton label="Dropdown" active={tab === "options"} onClick={() => setTab("options")} />
         <TabButton label="Audit Log" active={tab === "audit"} onClick={() => setTab("audit")} />
       </div>
 
@@ -88,6 +94,8 @@ function Settings() {
         <UsersPanel onExpired={onExpired} />
       ) : tab === "tax" ? (
         <TaxPanel onExpired={onExpired} />
+      ) : tab === "options" ? (
+        <OptionsPanel onExpired={onExpired} />
       ) : (
         <AuditPanel onExpired={onExpired} />
       )}
@@ -105,7 +113,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <div className="hidden sm:block h-8 w-px bg-jne-border" />
             <div className="hidden min-w-0 sm:block">
               <h1 className="text-sm font-bold text-jne-navy">Pengaturan</h1>
-              <p className="truncate text-[11px] text-zinc-400">Akun internal, data pajak & audit log</p>
+              <p className="truncate text-[11px] text-zinc-400">Akun internal, data pajak, dropdown & audit log</p>
             </div>
           </div>
           <Link

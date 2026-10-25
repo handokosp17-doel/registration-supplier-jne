@@ -3,10 +3,8 @@
 // Sumber: ISO 3166-1, dari paket iso-codes (Debian) — standar yang sama yang
 // dipakai sistem operasi dan pustaka locale, bukan daftar ketikan tangan.
 //
-// Di-bundle penuh seperti wilayah.ts dan banks.ts: tidak ada panggilan API saat
-// aplikasi berjalan. Daftar negara nyaris tidak pernah berubah, dan
-// menggantungkannya pada jaringan berarti formulir registrasi ikut mati setiap
-// kali koneksi keluar diputus.
+// Isi yang berlaku diatur superadmin dan dibaca lewat lib/options; daftar di
+// sini isian awalnya, dan cadangan bila server tidak terjangkau.
 //
 // `code` adalah alpha-2 (ID, SG, US). Itu yang disimpan; namanya hanya untuk
 // dibaca manusia, sehingga mengganti ejaan nama tidak mengubah data tersimpan.
@@ -275,6 +273,14 @@ export const COUNTRIES: Country[] = [
 ];
 
 const BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
+
+/**
+ * Nama negara dari daftar yang diatur superadmin (lib/options). Ditimpakan,
+ * bukan diganti: negara yang dinonaktifkan tetap punya nama untuk data lama.
+ */
+export function rememberCountries(list: Country[]) {
+  list.forEach((c) => BY_CODE.set(c.code, c));
+}
 
 /** Nama negara untuk ditampilkan; kode tak dikenal dikembalikan apa adanya. */
 export function countryName(code: string): string {

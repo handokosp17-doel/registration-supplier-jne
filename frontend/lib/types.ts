@@ -448,6 +448,8 @@ export type OptionSource =
   | "bank"
   | "country"
   | "currency"
+  | "address_type"
+  | "contact_type"
   | "pph"
   | "provision";
 

@@ -5,7 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PphReference, SpecialProvision, formatRate } from "@/lib/types";
-import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
+import { fetchProvinces, fetchRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
+import { Option, useOptions } from "@/lib/options";
 import { COUNTRIES, INDONESIA, countryName, isIndonesia } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/currencies";
 import { taxObjectHint } from "@/lib/taxObjects";
@@ -13,7 +14,7 @@ import { optionalDocsFor } from "@/lib/optionalDocs";
 import FilePreview from "@/components/FilePreview";
 import FilePicker from "@/components/FilePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { BANKS, makeNamaBank } from "@/lib/banks";
+import { BANKS, bankAbbr, makeNamaBank } from "@/lib/banks";
 import { clearVendorSession, getVendorProfile, vendorFetch, VendorProfile } from "@/lib/vendorAuth";
 import { useVendorGuard } from "@/lib/useAuthGuard";
 import { adminFetch } from "@/lib/adminAuth";
@@ -98,22 +99,31 @@ const digitsMax = (v: string, max: number) => v.replace(/[^0-9]/g, "").slice(0, 
 
 // ===== Jenis Usaha Supplier =====
 // Digabung dengan Nama Supplier menjadi satu nilai saat submit (mis. "PT Maju Jaya").
-const BUSINESS_TYPES = ["PT", "CV", "UD", "Firma", "Koperasi", "Yayasan", "Perorangan", "PO"];
+//
+// Daftar dropdown di bawah diatur superadmin (Pengaturan → Dropdown) dan
+// dibaca lewat lib/options; yang ditulis di sini hanya isian awalnya selama
+// jawaban server belum datang.
+const BUSINESS_TYPES: Option[] = ["PT", "CV", "UD", "Firma", "Koperasi", "Yayasan", "Perorangan", "PO"].map(
+  (v) => ({ code: v, name: v })
+);
 
 // ===== Contact Person =====
 // "Owner" ada terutama untuk supplier perorangan: pemiliknya sendiri yang jadi
 // contact person, dan tidak satu pun jabatan lain menggambarkannya.
 // Jenis alamat. Nilai yang tersimpan tetap Bahasa Inggris karena itu yang
 // dikenal ERP; labelnya saja yang diterjemahkan.
-const ADDRESS_TYPES: { value: string; label: string }[] = [
-  { value: "Head Office", label: "Kantor Pusat" },
-  { value: "Branch Office", label: "Kantor Cabang" },
-  { value: "Personal", label: "Personal" },
+const ADDRESS_TYPES: Option[] = [
+  { code: "Head Office", name: "Kantor Pusat" },
+  { code: "Branch Office", name: "Kantor Cabang" },
+  { code: "Personal", name: "Personal" },
 ];
-const addressTypeLabel = (v: string) =>
-  ADDRESS_TYPES.find((x) => x.value === v)?.label ?? v;
 
-const CONTACT_TYPES = ["Owner", "Finance", "Sales", "Legal", "Operational", "Director"];
+const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Legal", "Operational", "Director"].map((v) => ({
+  code: v,
+  name: v,
+}));
+const BANK_OPTIONS: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
+const DOC_TYPE_OPTIONS: Option[] = DOC_TYPES.map((d) => ({ code: d, name: d }));
 const MAX_CONTACTS = 3;
 
 interface Contact {
@@ -217,13 +227,23 @@ function needsNote(objectCategory: string, objectType: string, qualification: st
 }
 
 // Terjemahkan required_doc dari Masterfile ke jenis dokumen upload
-function docTypesFromRequiredDoc(rd: string): string[] {
+// `custom` = jenis dokumen tambahan superadmin. Ia tidak punya kata kunci di
+// atas; ia dituntut bila namanya disebut persis di kolom required_doc —
+// cerminan vendor.DocTypesFromRequiredDoc.
+function docTypesFromRequiredDoc(rd: string, custom: string[] = []): string[] {
   const out: string[] = [];
   if (rd.includes("Sertifikat")) out.push("Sertifikat Badan Usaha / Kompetensi Kerja (SBU)");
   if (rd.includes("SKET")) out.push("SKET Legalisir KPP");
   if (rd.includes("Bukti Setor")) out.push("Bukti Setor PPh 0,5%");
   if (rd.includes("SKB")) out.push("SKB PPh 23 (Legalisir KPP)");
   if (rd.includes("Surat Pernyataan")) out.push("Surat Pernyataan Software License");
+  for (const jenis of rd.split(",").map((x) => x.trim())) {
+    const sama = (x: string) => x.toLowerCase() === jenis.toLowerCase();
+    if (jenis && !out.some(sama)) {
+      const found = custom.find(sama);
+      if (found) out.push(found);
+    }
+  }
   return out;
 }
 
@@ -476,11 +496,50 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
 
-  // Dropdown wilayah. Provinsi & Kota/Kabupaten offline; Kecamatan & Kelurahan dimuat on-demand.
+  // Daftar dropdown yang diatur superadmin.
+  const businessTypes = useOptions("business_type", BUSINESS_TYPES);
+  const addressTypes = useOptions("address_type", ADDRESS_TYPES);
+  const contactTypes = useOptions("contact_type", CONTACT_TYPES);
+  const countries = useOptions("country", COUNTRIES);
+  const currencies = useOptions("currency", CURRENCIES);
+  const banksList = useOptions("bank", BANK_OPTIONS);
+  const docTypeList = useOptions("document_type", DOC_TYPE_OPTIONS);
+  const addressTypeLabel = (v: string) => addressTypes.find((x) => x.code === v)?.name ?? v;
+
+  // Dropdown wilayah, dimuat dari server per tingkat.
   const [provinceCode, setProvinceCode] = useState("");
   const [regencyCode, setRegencyCode] = useState("");
   const [districtCode, setDistrictCode] = useState("");
-  const cities = useMemo(() => (provinceCode ? getRegencies(provinceCode) : []), [provinceCode]);
+  const [provinces, setProvinces] = useState<Wilayah[]>([]);
+  // Kota disimpan bersama kode provinsinya: daftar provinsi sebelumnya tidak
+  // boleh sempat terpilih saat provinsi berganti.
+  const [loadedCities, setLoadedCities] = useState<{ province: string; list: Wilayah[] }>({ province: "", list: [] });
+  useEffect(() => {
+    let alive = true;
+    fetchProvinces()
+      .then((p) => alive && setProvinces(p))
+      .catch(() => alive && setMessage({ ok: false, text: t("Gagal memuat data Provinsi.") }));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    if (provinceCode && provinceCode !== OTHER) {
+      fetchRegencies(provinceCode)
+        .then((list) => alive && setLoadedCities({ province: provinceCode, list }))
+        .catch(() => alive && setMessage({ ok: false, text: t("Gagal memuat data Kota/Kabupaten.") }));
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provinceCode]);
+  const cities = useMemo(
+    () => (loadedCities.province === provinceCode ? loadedCities.list : []),
+    [loadedCities, provinceCode]
+  );
   const [districts, setDistricts] = useState<Wilayah[]>([]);
   const [villages, setVillages] = useState<Wilayah[]>([]);
   const [loadingKec, setLoadingKec] = useState(false);
@@ -513,7 +572,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Field label={primary ? t("Tipe Kontak Utama") : t("Tipe Kontak")} required>
         <SearchableSelect
-          options={CONTACT_TYPES.map((v) => ({ value: v, label: t(v) }))}
+          options={contactTypes.map((o) => ({ value: o.code, label: t(o.name) }))}
           selected={contacts[i]?.type ?? ""}
           onSelect={(v) => setContact(i, { type: v })}
           placeholder={t("Pilih tipe kontak")}
@@ -630,7 +689,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
   // Ganti provinsi → simpan kode + nama provinsi, reset kota terpilih (daftar kota otomatis).
   const onProvince = (code: string) => {
-    const prov = PROVINCES.find((p) => p.code === code);
+    const prov = provinces.find((p) => p.code === code);
     setProvinceCode(code);
     setRegencyCode("");
     setDistrictCode("");
@@ -813,6 +872,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   // NPWP, NIB, Akta Pendirian, dan Surat Keterangan Non PKP semuanya dokumen
   // Indonesia. Supplier luar negeri tidak punya satu pun dari itu, dan
   // mewajibkannya berarti mereka tidak akan pernah bisa mendaftar.
+  // Jenis dokumen tambahan superadmin — yang tidak ada di daftar bawaan.
+  const customDocs = docTypeList.map((o) => o.code).filter((d) => !DOC_TYPES.includes(d));
   const requiredDocs = new Set<string>();
   const optionalDocs = new Set<string>();
 
@@ -861,7 +922,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   rows.forEach((row) => {
     const ref = resolveRef(row);
     if (ref?.required_doc) {
-      const docTypes = docTypesFromRequiredDoc(ref.required_doc);
+      const docTypes = docTypesFromRequiredDoc(ref.required_doc, customDocs);
       docTypes.forEach((d) => requiredDocs.add(d));
       if (ref.requires_validity) docTypes.forEach((d) => validityRequiredDocs.add(d));
     }
@@ -869,7 +930,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // lampirannya, tarif khususnya tidak berlaku dan yang dipotong tarif umum.
     const prov = provisionOf(row);
     if (prov?.required_doc) {
-      const docTypes = docTypesFromRequiredDoc(prov.required_doc);
+      const docTypes = docTypesFromRequiredDoc(prov.required_doc, customDocs);
       docTypes.forEach((d) => requiredDocs.add(d));
       if (prov.requires_validity) docTypes.forEach((d) => validityRequiredDocs.add(d));
     }
@@ -881,7 +942,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const boqRows = isForeign ? [] : rows.map((r, i) => ({ row: r, index: i }));
 
   // Dokumen level vendor yang tampil — wajib maupun opsional.
-  const visibleDocs = DOC_TYPES.filter((t) => requiredDocs.has(t) || optionalDocs.has(t));
+  const visibleDocs = docTypeList.map((o) => o.code).filter((t) => requiredDocs.has(t) || optionalDocs.has(t));
 
   const isIssuedDateOnlyDoc = (t: string) => DOCS_ISSUED_DATE_ONLY.has(t);
   const isExpiryDoc = (t: string) => DOCS_NEED_EXPIRY.has(t) || validityRequiredDocs.has(t);
@@ -2139,7 +2200,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                       ) : (
                         <div className="w-40 shrink-0">
                           <SearchableSelect
-                            options={BUSINESS_TYPES.map((b) => ({ value: b, label: t(b) }))}
+                            options={businessTypes.map((b) => ({ value: b.code, label: t(b.name) }))}
                             selected={form.business_type}
                             onSelect={onBusinessType}
                             placeholder={t("Jenis Usaha")}
@@ -2184,7 +2245,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 </Field>
                 <Field label={t("Jenis Alamat")} required>
                   <SearchableSelect
-                    options={ADDRESS_TYPES.map((x) => ({ value: x.value, label: t(x.label) }))}
+                    options={addressTypes.map((x) => ({ value: x.code, label: t(x.name) }))}
                     selected={form.address_type}
                     onSelect={(v) => set("address_type", v)}
                     placeholder={t("Pilih Jenis Alamat")}
@@ -2196,7 +2257,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                     export dan halaman verifikasi tidak perlu tahu bedanya. */}
                 <Field label={t("Negara")} required>
                   <SearchableSelect
-                    options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))}
+                    options={countries.map((c) => ({ value: c.code, label: c.name }))}
                     selected={form.country}
                     onSelect={onCountry}
                     placeholder={t("Pilih Negara")}
@@ -2222,7 +2283,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   <>
                 <Field label={t("Provinsi")} required>
                   <SearchableSelect
-                    options={PROVINCES.map((p) => ({ value: p.code, label: p.name }))}
+                    options={provinces.map((p) => ({ value: p.code, label: p.name }))}
                     selected={provinceCode}
                     displayLabel={form.province}
                     onSelect={onProvince}
@@ -2814,7 +2875,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 Indonesia, dan sebaliknya. */}
                             <Field label={t("Negara Bank")} required>
                               <SearchableSelect
-                                options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))}
+                                options={countries.map((c) => ({ value: c.code, label: c.name }))}
                                 selected={bank.country}
                                 onSelect={(v) => setBank(i, { country: v, bankGroup: "", code3: "" })}
                                 placeholder={t("Pilih Negara Bank")}
@@ -2834,18 +2895,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 />
                               ) : (
                                 <SearchableSelect
-                                  options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
+                                  options={banksList.map((b) => ({ value: b.name, label: b.name }))}
                                   selected={bank.bankGroup}
-                                  onSelect={(v) =>
-                                    setBank(i, { bankGroup: v, code3: BANKS.find((b) => b.name === v)?.abbr ?? v })
-                                  }
+                                  onSelect={(v) => setBank(i, { bankGroup: v, code3: bankAbbr(v) })}
                                   placeholder={t("Pilih Bank")}
                                 />
                               )}
                             </Field>
                             <Field label={t("Mata Uang")} required>
                               <SearchableSelect
-                                options={CURRENCIES.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
+                                options={currencies.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
                                 selected={bank.currency}
                                 onSelect={(v) => setBank(i, { currency: v })}
                                 placeholder={t("Pilih Mata Uang")}

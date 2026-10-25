@@ -609,6 +609,8 @@ export const en: Record<string, string> = {
   // ---------- Formulir registrasi: pesan kesalahan ----------
   "Gagal memuat referensi PPh. Pastikan backend berjalan.":
     "Failed to load tax references. Check that the backend is running.",
+  "Gagal memuat data Provinsi.": "Failed to load province data.",
+  "Gagal memuat data Kota/Kabupaten.": "Failed to load city/regency data.",
   "Gagal memuat data Kecamatan.": "Failed to load district data.",
   "Gagal memuat data Kelurahan/Desa.": "Failed to load village data.",
   "Gagal menyimpan": "Failed to save",

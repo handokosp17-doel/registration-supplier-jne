@@ -1572,7 +1572,8 @@ for (const t of ["admin_users", "pph_reference", "special_provisions"]) {
       new RegExp(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS active BOOLEAN`).test(migSA), true);
 }
 // Hapus ada, tetapi bersyarat di kedua sisi.
-cek("rute hapus tersedia", (rtrSA.match(/a\.DELETE\(/g) ?? []).length, 3);
+// Empat: akun, objek pajak, Sertifikat Khusus, dan pilihan dropdown.
+cek("rute hapus tersedia", (rtrSA.match(/a\.DELETE\(/g) ?? []).length, 4);
 cek("baris pajak yang masih dipakai tidak bisa dihapus",
     /SELECT count\(\*\) FROM vendor_tax_mappings WHERE pph_reference_id = \$1/.test(adminTax), true);
 cek("sertifikat yang masih dipakai juga dihitung dulu",
@@ -3484,7 +3485,9 @@ cek("petunjuknya tidak ikut dibaca saat diunggah", /"Petunjuk"/.test(impParse), 
 cek("keterangannya dirakit dari tabel aturan",
     /vendor\.RuleByKey\(ruleKey\)/.test(tplGo), true);
 cek("wajib-tidaknya dari aturan, bukan diketik", /if r\.Required \{/.test(tplGo), true);
-cek("pilihannya dari aturan", /strings\.Join\(r\.Options, " · "\)/.test(tplGo), true);
+// Choices, bukan Options: tipe kontak & jenis alamat dibaca dari dropdown yang
+// diatur superadmin, dan templat harus menyebut pilihan yang sama.
+cek("pilihannya dari aturan", /strings\.Join\(choices, " · "\)/.test(tplGo) && /r\.Choices\(\)/.test(tplGo), true);
 cek("panjangnya dari aturan",
     /tepat %d karakter/.test(tplGo) && /%d–%d karakter/.test(tplGo), true);
 cek("kolomnya dari peta yang sama dengan validator",
@@ -3956,6 +3959,67 @@ console.log("\nZona waktu:");
   cek("koneksi DB memakai zona waktu WIB", /sql\.Open\("postgres", withTimeZone\(dsn\)\)/.test(dbg) && /return "Asia\/Jakarta"/.test(dbg), true);
   cek("bawaan database & role ikut diatur", /setDefaultTimeZone\(\)/.test(mg) && /ALTER DATABASE %%I SET timezone/.test(mg), true);
   cek("container produksi berjalan di WIB", /^ENV TZ=Asia\/Jakarta$/m.test(df), true);
+}
+
+// ─── Dropdown yang diatur superadmin ──────────────────────────────────────
+console.log("\nDropdown (Pengaturan → Dropdown):");
+{
+  const og = fs.readFileSync("../backend/internal/options/options.go", "utf8");
+  const oh = fs.readFileSync("../backend/internal/options/handler.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const rt = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+  const mn = fs.readFileSync("../backend/main.go", "utf8");
+  const rl = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const fm = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const fe = fs.readFileSync("components/FieldEditor.tsx", "utf8");
+  const wl = fs.readFileSync("lib/wilayah.ts", "utf8");
+  const adm = fs.readFileSync("app/internal/admin/page.tsx", "utf8");
+
+  cek("tabelnya dibuat migrasi, sebelum RLS",
+      mg.indexOf('{"pilihan dropdown", schemaDropdownOptions}') > 0 &&
+      mg.indexOf('{"pilihan dropdown", schemaDropdownOptions}') < mg.indexOf('{"kunci akses tabel (RLS)"'), true);
+  cek("kode unik per daftar", /UNIQUE \(list, code\)/.test(mg), true);
+  cek("seed dijalankan saat start", /options\.Seed\(\)/.test(mn), true);
+  // Pilihan yang dihapus superadmin tidak boleh muncul lagi saat restart.
+  cek("seed hanya mengisi daftar yang kosong", /if n > 0 \{\n\t\t\tcontinue\n\t\t\}/.test(og), true);
+  cek("rute publik untuk formulir", /r\.GET\("\/api\/reference\/options\/:list", options\.GetPublic\)/.test(rt), true);
+  cek("rute admin di balik admin.Only",
+      /a := g\.Group\("\/admin", admin\.Only\(\)\)[\s\S]*a\.PUT\("\/options\/:list\/:id", options\.AdminUpdate\)/.test(rt), true);
+  cek("kode tidak ikut diubah", /UPDATE dropdown_options SET name = \$1, sort_order = \$2, active = \$3 WHERE id = \$4/.test(oh), true);
+  cek("yang dikunci tidak bisa dinonaktifkan", /if o\.Locked && !active \{/.test(oh), true);
+  cek("yang dikunci tidak bisa dihapus", /if o\.Locked \{\n\t\thttpx\.Conflict/.test(oh), true);
+  cek("wilayah yang masih punya anak tidak bisa dihapus", /masih punya %d %s/.test(oh), true);
+  // Nilai yang dipakai langsung oleh kode harus terkunci.
+  for (const v of ['set("ID")', 'set("IDR")', 'set("Head Office")']) cek(`${v} terkunci`, og.includes(v), true);
+  cek("13 jenis dokumen bawaan terkunci",
+      DOK.every((d) => og.includes(`"${d}"`)), true);
+
+  cek("tipe kontak & jenis alamat dari dropdown", /list: "contact_type"/.test(rl) && /list: "address_type"/.test(rl), true);
+  cek("pilihan lama tidak lagi ditulis di aturan", /Options: \[\]string\{"Head Office"/.test(rl), false);
+  cek("validasi memakai Choices", /if choices := r\.Choices\(\); len\(choices\) > 0 \{/.test(rl), true);
+  cek("dokumen tambahan admin dituntut objek pajak (Go)", /options\.CustomCodes\("document_type"\)/.test(rl), true);
+  cek("dokumen tambahan admin dituntut objek pajak (formulir)",
+      /function docTypesFromRequiredDoc\(rd: string, custom: string\[\] = \[\]\)/.test(fm) &&
+      (fm.match(/docTypesFromRequiredDoc\([a-z.]+\.required_doc, customDocs\)/g) ?? []).length, 2);
+
+  for (const [list, v] of [["business_type", "businessTypes"], ["address_type", "addressTypes"], ["contact_type", "contactTypes"],
+    ["country", "countries"], ["currency", "currencies"], ["bank", "banksList"], ["document_type", "docTypeList"]]) {
+    cek(`formulir membaca ${list} dari server`,
+        new RegExp(`const ${v} = useOptions\\("${list}"`).test(fm) && new RegExp(`${v}\\.map\\(`).test(fm), true);
+  }
+  cek("formulir tidak lagi memakai daftar bundel untuk dropdown",
+      /(COUNTRIES|CURRENCIES|BANKS|CONTACT_TYPES|ADDRESS_TYPES|BUSINESS_TYPES)\.map\(\([a-z]+\) => \(\{ value:/.test(fm), false);
+  cek("form perbaikan membaca dari server", /<OptionSelect\s+list="country"/.test(fe) && /<OptionSelect\s+list="bank"/.test(fe), true);
+  cek("wilayah tidak lagi di-bundle", /REGENCIES_RAW|PROVINCES/.test(wl) || fs.existsSync("public/data/villages.csv"), false);
+  cek("wilayah dimuat per induk", /fetchOptions\("village", districtCode\)/.test(wl), true);
+  cek("tab Dropdown di layar superadmin", /<OptionsPanel onExpired=\{onExpired\} \/>/.test(adm), true);
+
+  // Seed backend memuat data yang sama dengan yang dulu di-bundle.
+  const baris = (f) => fs.readFileSync(`../backend/internal/options/seed/${f}.csv`, "utf8").trim().split("\n").length - 1;
+  cek("seed provinsi", baris("province"), 38);
+  cek("seed kota/kabupaten", baris("city"), 514);
+  cek("seed kecamatan", baris("district"), 7285);
+  cek("seed jenis dokumen sama dengan daftar formulir", baris("document_type"), DOK.length);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

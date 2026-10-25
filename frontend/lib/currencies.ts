@@ -1,7 +1,7 @@
 // Daftar mata uang untuk dropdown Mata Uang rekening.
 //
-// Sumber: ISO 4217, dari paket iso-codes (Debian). Di-bundle penuh, tanpa
-// panggilan API saat aplikasi berjalan — alasannya sama dengan countries.ts.
+// Sumber: ISO 4217, dari paket iso-codes (Debian). Isi yang berlaku diatur
+// superadmin (lib/options); daftar di sini isian awal dan cadangannya.
 //
 // `code` adalah alpha-3 (IDR, USD, SGD). Itu yang disimpan dan yang dipakai ERP;
 // namanya hanya untuk dibaca manusia.
@@ -188,6 +188,11 @@ export const CURRENCIES: Currency[] = [
 ];
 
 const BY_CODE = new Map(CURRENCIES.map((c) => [c.code, c]));
+
+/** Nama mata uang dari daftar yang diatur superadmin (lib/options). */
+export function rememberCurrencies(list: Currency[]) {
+  list.forEach((c) => BY_CODE.set(c.code, c));
+}
 
 /** Nama mata uang untuk ditampilkan; kode tak dikenal dikembalikan apa adanya. */
 export function currencyName(code: string): string {

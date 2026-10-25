@@ -272,8 +272,8 @@ func barisPetunjuk(sheet, judul, ruleKey string) []string {
 	}
 
 	keterangan := r.Hint
-	if len(r.Options) > 0 {
-		pilihan := "Pilihan: " + strings.Join(r.Options, " · ")
+	if choices := r.Choices(); len(choices) > 0 {
+		pilihan := "Pilihan: " + strings.Join(choices, " · ")
 		if keterangan == "" {
 			keterangan = pilihan
 		} else {

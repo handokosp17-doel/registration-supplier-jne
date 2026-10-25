@@ -7,7 +7,7 @@
 // Satu contact person diwakili satu key review, tetapi punya beberapa kolom
 // yang bisa diubah — itulah kenapa keduanya tidak selalu satu lawan satu.
 
-import { BANKS } from "@/lib/banks";
+import { bankAbbr } from "@/lib/banks";
 import { blockOwns, FieldBlock, Vendor } from "@/lib/types";
 
 // Kolom & bentuk key pindah ke lib/fieldColumns.ts supaya bisa diimpor
@@ -100,7 +100,7 @@ export function withPairedBankCode(fields: Record<string, string>): Record<strin
     const prefix = key.slice(0, -".bank_group".length);
     // Bank di luar Indonesia diketik bebas dan tidak ada di BANKS; namanya
     // sendiri yang jadi sumber tiga hurufnya.
-    out[`${prefix}.bank_code3`] = BANKS.find((b) => b.name === value)?.abbr ?? value;
+    out[`${prefix}.bank_code3`] = bankAbbr(value);
   });
   return out;
 }

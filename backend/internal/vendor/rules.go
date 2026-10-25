@@ -29,6 +29,7 @@ import (
 
 	"backend/internal/httpx"
 	"backend/internal/model"
+	"backend/internal/options"
 	"backend/internal/workflow"
 )
 
@@ -81,6 +82,20 @@ type FieldRule struct {
 	// dibatasi lewat Input dan MaxLen.
 	pattern *regexp.Regexp
 	patErr  string
+
+	// list = nama daftar dropdown (internal/options) yang menggantikan Options.
+	// Isinya diatur superadmin, jadi dibaca setiap kali dibutuhkan, bukan
+	// ditulis di tabel ini.
+	list string
+}
+
+// Choices = pilihan sah sebuah aturan: dari daftar dropdown bila aturannya
+// menunjuk satu, selain itu Options yang tertulis di sini.
+func (r *FieldRule) Choices() []string {
+	if r.list != "" {
+		return options.Codes(r.list)
+	}
+	return r.Options
 }
 
 var (
@@ -148,7 +163,7 @@ var rules = map[string]*FieldRule{
 	},
 	"vendor.address_type": {
 		Label: "Jenis Alamat", Input: InputSelect, Required: true,
-		Options: []string{"Head Office", "Personal", "Branch"},
+		Source: "address_type", list: "address_type",
 	},
 	"vendor.address": {
 		Label: "Alamat Lengkap", Input: InputTextarea, Required: true, MaxLen: 255, MinLen: 5,
@@ -267,10 +282,10 @@ var rules = map[string]*FieldRule{
 		Label: "Nama Belakang", Input: InputText, MaxLen: 60,
 	},
 	"contact.contact_type": {
+		// Daftarnya diatur superadmin (dropdown contact_type). "Owner" ada untuk
+		// usaha perorangan: pemiliknya sendiri yang jadi contact person.
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,
-		// "Owner" untuk usaha perorangan: pemiliknya sendiri yang jadi contact
-		// person, dan tidak satu pun jabatan di atas menggambarkannya.
-		Options: []string{"Owner", "Finance", "Sales", "Legal", "Operational", "Director"},
+		Source: "contact_type", list: "contact_type",
 	},
 	"contact.phone": {
 		Label: "Nomor Handphone 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
@@ -452,13 +467,13 @@ func validateAgainst(r *FieldRule, value string) error {
 	if r.pattern != nil && !r.pattern.MatchString(v) {
 		return fmt.Errorf("%s", r.patErr)
 	}
-	if len(r.Options) > 0 {
-		for _, opt := range r.Options {
+	if choices := r.Choices(); len(choices) > 0 {
+		for _, opt := range choices {
 			if opt == v {
 				return nil
 			}
 		}
-		return fmt.Errorf("%s harus dipilih dari: %s", r.Label, strings.Join(r.Options, ", "))
+		return fmt.Errorf("%s harus dipilih dari: %s", r.Label, strings.Join(choices, ", "))
 	}
 	return nil
 }
@@ -488,6 +503,7 @@ func GetFieldRules(c *gin.Context) {
 	for key, r := range rules {
 		rule := *r
 		rule.Key = key
+		rule.Options = r.Choices()
 		if label, ok := taxLabel[key]; ok {
 			rule.Label = label
 		}
@@ -576,7 +592,29 @@ func DocTypesFromRequiredDoc(rd string) []string {
 	if strings.Contains(rd, "Surat Pernyataan") {
 		out = append(out, "Surat Pernyataan Software License")
 	}
+	// Jenis dokumen yang ditambahkan superadmin tidak punya kata kunci di atas;
+	// ia dituntut bila namanya disebut persis di kolom required_doc (layar Data
+	// Pajak memilihnya dari daftar yang sama). Hanya yang tidak dikunci: jenis
+	// bawaan seperti NPWP sudah punya aturannya sendiri.
+	for _, jenis := range strings.Split(rd, ",") {
+		jenis = strings.TrimSpace(jenis)
+		if jenis == "" || containsFold(out, jenis) {
+			continue
+		}
+		if containsFold(options.CustomCodes("document_type"), jenis) {
+			out = append(out, jenis)
+		}
+	}
 	return out
+}
+
+func containsFold(list []string, s string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // MandatoryDocTypes menyebut dokumen identitas yang WAJIB dimiliki satu vendor.

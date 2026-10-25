@@ -15,6 +15,7 @@ import (
 	"backend/internal/httpx"
 	"backend/internal/importer"
 	"backend/internal/model"
+	"backend/internal/options"
 	"backend/internal/review"
 	"backend/internal/storage"
 	"backend/internal/vendor"
@@ -67,6 +68,10 @@ func registerPublicRoutes(r *gin.Engine) {
 	// Dipakai form registrasi maupun form perbaikan supaya keduanya memakai
 	// batasan yang sama persis.
 	r.GET("/api/reference/field-rules", vendor.GetFieldRules)
+
+	// Pilihan dropdown (bank, mata uang, negara, wilayah, ...). Isinya diatur
+	// superadmin, jadi formulir membacanya di sini, bukan dari daftar bundel.
+	r.GET("/api/reference/options/:list", options.GetPublic)
 
 	// Login staf JNE
 	r.POST("/api/auth/login", auth.StaffLogin)
@@ -253,6 +258,14 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	// segmen lebih dalam dari PUT /provisions/:id — tidak ada segmen statis yang
 	// bersaing dengan parameter di pohon rute gin.
 	a.POST("/provisions/reorder", admin.ReorderProvisions)
+
+	// Pilihan dropdown selain data pajak. Kode tidak bisa diubah dan pilihan
+	// yang dipakai aturan aplikasi dikunci — lihat internal/options.
+	a.GET("/options", options.AdminLists)
+	a.GET("/options/:list", options.AdminList)
+	a.POST("/options/:list", options.AdminCreate)
+	a.PUT("/options/:list/:id", options.AdminUpdate)
+	a.DELETE("/options/:list/:id", options.AdminDelete)
 
 	// Audit log: hanya superadmin. Export-nya sendiri ikut tercatat.
 	a.GET("/audit", audit.List)

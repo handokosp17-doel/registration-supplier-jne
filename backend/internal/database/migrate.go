@@ -26,6 +26,7 @@ func Migrate() {
 		{"antrean email", schemaEmailOutbox},
 		{"masa berlaku data vendor", schemaValidity},
 		{"audit log", schemaAudit},
+		{"pilihan dropdown", schemaDropdownOptions},
 		// Selalu TERAKHIR: ia bekerja atas tabel yang sudah ada, jadi tabel apa
 		// pun yang ditambahkan di langkah sebelumnya ikut tertutup.
 		{"kunci akses tabel (RLS)", schemaRowLevelSecurity},
@@ -707,6 +708,30 @@ CREATE TRIGGER audit_log_lock_row BEFORE UPDATE OR DELETE ON audit_log
 DROP TRIGGER IF EXISTS audit_log_lock_truncate ON audit_log;
 CREATE TRIGGER audit_log_lock_truncate BEFORE TRUNCATE ON audit_log
 	FOR EACH STATEMENT EXECUTE FUNCTION audit_log_lock();`
+
+// ---------- Pilihan dropdown ----------
+
+// Isinya diisi options.Seed saat tabelnya masih kosong; alasannya di kepala
+// internal/options/options.go.
+const schemaDropdownOptions = `
+CREATE TABLE IF NOT EXISTS dropdown_options (
+	id SERIAL PRIMARY KEY,
+	-- Nama daftar: bank, currency, country, province, city, ... (options.Lists).
+	list TEXT NOT NULL,
+	-- Nilai yang tersimpan pada vendor. Tidak bisa diubah setelah dibuat.
+	code TEXT NOT NULL,
+	-- Kode induk untuk daftar bertingkat (kota → provinsi); '' untuk daftar datar.
+	parent_code TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL,
+	sort_order INT NOT NULL DEFAULT 0,
+	active BOOLEAN NOT NULL DEFAULT TRUE,
+	-- Dipakai langsung oleh aturan aplikasi: tidak bisa dinonaktifkan atau dihapus.
+	locked BOOLEAN NOT NULL DEFAULT FALSE,
+	UNIQUE (list, code)
+);
+-- Dropdown selalu bertanya "anak-anak induk ini, yang aktif, urut tampil".
+CREATE INDEX IF NOT EXISTS idx_dropdown_options_parent
+	ON dropdown_options(list, parent_code, sort_order);`
 
 // ---------- Antrean email ----------
 

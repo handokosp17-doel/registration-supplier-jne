@@ -11,9 +11,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
 import { BANKS } from "@/lib/banks";
-import { PROVINCES, getRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
+import { fetchProvinces, fetchRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
 import { COUNTRIES } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/currencies";
+import { Option, OptionList, useOptions } from "@/lib/options";
 import { blockOwns, FieldBlock, FieldRule } from "@/lib/types";
 import { Translate, useI18n } from "@/lib/i18n";
 import { apiFetch } from "@/lib/apiBase";
@@ -129,6 +130,21 @@ export function FieldEditor({
   autoFocus?: boolean;
 }) {
   const { t, tf } = useI18n();
+  // Daftar yang diatur superadmin: nilainya tetap kode, yang dibaca namanya
+  // (Head Office → Kantor Pusat). Didahulukan dari rule.options, yang hanya
+  // memuat kodenya.
+  if (rule?.source === "address_type" || rule?.source === "contact_type") {
+    return (
+      <OptionSelect
+        list={rule.source}
+        label={(o) => t(o.name)}
+        value={value}
+        onChange={onChange}
+        placeholder={tf("Pilih {label}", { label: t(rule.label) })}
+      />
+    );
+  }
+
   if (rule?.input === "select" && rule.options?.length) {
     return (
       <SearchableSelect
@@ -145,10 +161,12 @@ export function FieldEditor({
   // dan supplier bisa mengetik "Indonesia" ke kolom yang hanya menerima "ID".
   if (rule?.source === "country") {
     return (
-      <SearchableSelect
-        options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))}
-        selected={value}
-        onSelect={onChange}
+      <OptionSelect
+        list="country"
+        fallback={COUNTRY_FALLBACK}
+        label={(o) => o.name}
+        value={value}
+        onChange={onChange}
         placeholder={t("Pilih Negara")}
       />
     );
@@ -156,21 +174,27 @@ export function FieldEditor({
 
   if (rule?.source === "currency") {
     return (
-      <SearchableSelect
-        options={CURRENCIES.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
-        selected={value}
-        onSelect={onChange}
+      <OptionSelect
+        list="currency"
+        fallback={CURRENCY_FALLBACK}
+        label={(o) => `${o.code} — ${o.name}`}
+        value={value}
+        onChange={onChange}
         placeholder={t("Pilih Mata Uang")}
       />
     );
   }
 
+  // Bank disimpan menurut NAMANYA (singkatannya diturunkan dari nama itu).
   if (rule?.source === "bank") {
     return (
-      <SearchableSelect
-        options={BANKS.map((b) => ({ value: b.name, label: b.name }))}
-        selected={value}
-        onSelect={onChange}
+      <OptionSelect
+        list="bank"
+        fallback={BANK_FALLBACK}
+        label={(o) => o.name}
+        pick={(o) => o.name}
+        value={value}
+        onChange={onChange}
         placeholder={t("Pilih Bank")}
       />
     );
@@ -250,11 +274,41 @@ export function AddressEditor({
   const district = values["vendor.district"] ?? "";
   const village = values["vendor.village"] ?? "";
 
+  const [provinces, setProvinces] = useState<Wilayah[]>([]);
+  // Kota disimpan bersama kode provinsinya, supaya daftar provinsi lain tidak
+  // sempat tampil saat provinsi berganti.
+  const [loadedCities, setLoadedCities] = useState<{ province: string; list: Wilayah[] }>({ province: "", list: [] });
+
+  useEffect(() => {
+    let alive = true;
+    fetchProvinces()
+      .then((p) => alive && setProvinces(p))
+      .catch(() => {
+        /* dropdown kosong; nilai yang tersimpan tetap tampil lewat displayLabel */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const provinceCode = useMemo(
-    () => PROVINCES.find((p) => p.name === province)?.code ?? "",
-    [province]
+    () => provinces.find((p) => p.name === province)?.code ?? "",
+    [provinces, province]
   );
-  const cities = useMemo(() => (provinceCode ? getRegencies(provinceCode) : []), [provinceCode]);
+
+  useEffect(() => {
+    let alive = true;
+    if (provinceCode) {
+      fetchRegencies(provinceCode)
+        .then((list) => alive && setLoadedCities({ province: provinceCode, list }))
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [provinceCode]);
+  const cities = loadedCities.province === provinceCode ? loadedCities.list : NO_WILAYAH;
+
   const cityCode = useMemo(() => cities.find((c) => c.name === city)?.code ?? "", [cities, city]);
 
   const [districts, setDistricts] = useState<Wilayah[]>([]);
@@ -317,7 +371,7 @@ export function AddressEditor({
   // Mengganti tingkat atas mengosongkan tingkat di bawahnya, supaya tidak
   // tersisa kecamatan dari kota yang lama.
   const pickProvince = (code: string) => {
-    put("vendor.province", PROVINCES.find((p) => p.code === code)?.name ?? "");
+    put("vendor.province", provinces.find((p) => p.code === code)?.name ?? "");
     put("vendor.city", "");
     put("vendor.district", "");
     put("vendor.village", "");
@@ -336,7 +390,7 @@ export function AddressEditor({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Labeled label={t("Provinsi")}>
         <SearchableSelect
-          options={PROVINCES.map((p) => ({ value: p.code, label: p.name }))}
+          options={provinces.map((p) => ({ value: p.code, label: p.name }))}
           selected={provinceCode}
           displayLabel={province}
           onSelect={pickProvince}
@@ -376,6 +430,40 @@ export function AddressEditor({
         />
       </Labeled>
     </div>
+  );
+}
+
+const NO_WILAYAH: Wilayah[] = [];
+const COUNTRY_FALLBACK: Option[] = COUNTRIES;
+const CURRENCY_FALLBACK: Option[] = CURRENCIES;
+const BANK_FALLBACK: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
+
+/** Dropdown dari satu daftar yang diatur superadmin (lib/options). */
+function OptionSelect({
+  list,
+  fallback,
+  label,
+  pick = (o) => o.code,
+  value,
+  onChange,
+  placeholder,
+}: {
+  list: OptionList;
+  fallback?: Option[];
+  label: (o: Option) => string;
+  pick?: (o: Option) => string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  const opts = useOptions(list, fallback);
+  return (
+    <SearchableSelect
+      options={opts.map((o) => ({ value: pick(o), label: label(o) }))}
+      selected={value}
+      onSelect={onChange}
+      placeholder={placeholder}
+    />
   );
 }
 

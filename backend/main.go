@@ -14,6 +14,7 @@ import (
 	"backend/internal/database"
 	"backend/internal/digest"
 	"backend/internal/mailer"
+	"backend/internal/options"
 	"backend/internal/router"
 	"backend/internal/scanner"
 	"backend/internal/storage"
@@ -36,6 +37,7 @@ func main() {
 	database.Migrate()
 	database.SeedPphReference()
 	database.SeedSpecialProvisions()
+	options.Seed()
 
 	// Periksa pembagian tugas verifikator dan catat peringatan bila ada bagian
 	// tanpa pemeriksa atau role yang tidak dikenal.

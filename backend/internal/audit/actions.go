@@ -65,6 +65,9 @@ var actions = map[string]action{
 	"PUT /api/admin/provisions/:id":        {"admin.provision.update", "Ubah sertifikat khusus"},
 	"DELETE /api/admin/provisions/:id":     {"admin.provision.delete", "Hapus sertifikat khusus"},
 	"POST /api/admin/provisions/reorder":   {"admin.provision.reorder", "Urutkan sertifikat khusus"},
+	"POST /api/admin/options/:list":        {"admin.option.create", "Tambah pilihan dropdown"},
+	"PUT /api/admin/options/:list/:id":     {"admin.option.update", "Ubah pilihan dropdown"},
+	"DELETE /api/admin/options/:list/:id":  {"admin.option.delete", "Hapus pilihan dropdown"},
 	"GET /api/admin/audit/export":          {"audit.export", "Export audit log"},
 }
 
@@ -110,6 +113,8 @@ func targetOf(route string, param func(string) string) (typ, id string) {
 		return "pph", param("id")
 	case containsAny(route, "/admin/provisions/:id"):
 		return "provision", param("id")
+	case containsAny(route, "/admin/options/:list"):
+		return "option:" + param("list"), param("id")
 	case containsAny(route, "/files/:name"):
 		return "document", param("name")
 	}

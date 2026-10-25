@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PphReference, SpecialProvision } from "@/lib/types";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { ALL_DOC_TYPES, joinDocs, parseDocs } from "@/lib/documentTypes";
+import { useOptions } from "@/lib/options";
 
 type Note = { ok: boolean; text: string } | null;
 
@@ -692,10 +693,14 @@ function ProvisionEditor({
  */
 function DocPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const picked = parseDocs(value);
+  // Jenis dokumen tambahan dari Pengaturan → Dropdown ikut bisa dipilih:
+  // formulir dan impor menuntutnya bila namanya disebut persis di sini.
+  const docOptions = useOptions("document_type");
+  const allDocs = [...ALL_DOC_TYPES, ...docOptions.map((o) => o.code).filter((d) => !ALL_DOC_TYPES.includes(d))];
   // Nama yang sudah terlanjur tersimpan tetapi tidak ada di daftar. Ditampilkan
   // apa adanya supaya bisa dilihat dan dilepas — menyembunyikannya akan membuat
   // isian yang salah bertahan tanpa ada yang tahu.
-  const asing = picked.filter((d) => !ALL_DOC_TYPES.includes(d));
+  const asing = picked.filter((d) => !allDocs.includes(d));
 
   const toggle = (doc: string) => {
     const next = picked.includes(doc) ? picked.filter((d) => d !== doc) : [...picked, doc];
@@ -708,7 +713,7 @@ function DocPicker({ value, onChange }: { value: string; onChange: (v: string) =
         Dokumen wajib {picked.length > 0 && <span className="text-jne-red">· {picked.length} dipilih</span>}
       </span>
       <div className="flex flex-wrap gap-1.5 rounded-lg border border-jne-border bg-jne-bg/40 p-2">
-        {ALL_DOC_TYPES.map((doc) => {
+        {allDocs.map((doc) => {
           const on = picked.includes(doc);
           return (
             <button
