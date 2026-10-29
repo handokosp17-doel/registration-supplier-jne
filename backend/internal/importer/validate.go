@@ -21,7 +21,6 @@ package importer
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"backend/internal/model"
 	"backend/internal/vendor"
@@ -34,12 +33,11 @@ type Row struct {
 	Line int
 	// Key = kunci penghubung antar sheet (kolom "Row Key"). BUKAN nomor
 	// registrasi: nomornya dibuat sistem setelah barisnya tersimpan.
-	Key string
+	Key      string
 	Data     map[string]string
 	Banks    []map[string]string
 	Taxes    []map[string]string
 	Contacts []map[string]string
-	Docs     []map[string]string
 	Errors   []string
 
 	// TaxRefs = id baris pph_reference untuk tiap elemen Taxes, sejajar
@@ -58,12 +56,9 @@ type Row struct {
 	TaxRates []*float64
 	TaxCats  []string
 
-	// TaxDocs = dokumen yang dituntut objek pajak terpilih (SBU, SKET, SKB,
-	// dst.), dan TaxDocsValid = yang di antaranya wajib punya masa berlaku.
-	// Diisi periksaPajak, ditagih periksaDokumen — aturan yang sama dengan
-	// formulir input manual.
-	TaxDocs      []string
-	TaxDocsValid map[string]bool
+	// TaxProvs = id Sertifikat Khusus per objek pajak, sejajar dengan Taxes.
+	// 0 = tanpa sertifikat.
+	TaxProvs []int
 }
 
 // OK bila tidak ada satu pun keluhan.
@@ -115,6 +110,13 @@ type Reference struct {
 	// KategoriPph = kategori PPh di luar tabel objek pajak yang juga sah
 	// (mis. dari ketentuan khusus). Kategori yang ada di Pph selalu sah.
 	KategoriPph []string
+
+	// Pilihan = dropdown portal untuk menerjemahkan isian (lihat normalize.go).
+	// nil = isian pilihan diterima apa adanya.
+	Pilihan *Pilihan
+
+	// Sertifikat = Sertifikat Khusus yang masih aktif.
+	Sertifikat []model.SpecialProvision
 }
 
 // kategoriDikenal: kategori khusus hanya boleh salah satu yang sudah dikenal
@@ -210,15 +212,29 @@ var kolomKontak = []struct {
 }
 
 // Check memeriksa seluruh berkas. Tidak menyentuh database sama sekali.
+//
+// Urutannya:
+//
+//  1. baris vendor dibaca (sebagai salinan) dan kuncinya diperiksa
+//  2. baris sheet anak ditempelkan ke vendornya
+//  3. kolom tingkat vendor yang pada templat ditulis di sheet anak dilengkapi
+//  4. isian pilihan diterjemahkan ke nilai portal
+//  5. baru seluruh aturannya dijalankan
+//
+// Langkah 3 harus mendahului pemeriksaan: templat menulis kontak dan Subjek
+// Pajak di sheet anak, dan memeriksa Vendor Master sebelum keduanya ditarik
+// akan menolak kolom yang memang sengaja tidak ada di sana.
 func Check(f *File, ref Reference) Result {
 	var res Result
+	nama := penamaKolom(f.Vendor.indo)
 
 	// Kunci di dalam berkas itu sendiri, untuk mendeteksi kembar sesama baris.
 	seen := map[string]int{}
 	npwpSeen := map[string]int{}
 	vendorIDSeen := map[string]int{}
 
-	for i, data := range f.Vendor.rows {
+	for i, asli := range f.Vendor.rows {
+		data := salin(asli)
 		row := Row{Line: f.Vendor.lineNo[i], Key: kunci(data), Data: data}
 
 		if row.Key == "" {
@@ -230,9 +246,38 @@ func Check(f *File, ref Reference) Result {
 		} else {
 			seen[row.Key] = row.Line
 		}
+		res.Rows = append(res.Rows, row)
+	}
+
+	attach(&res, f.Bank, seen, func(r *Row, m map[string]string) { r.Banks = append(r.Banks, salin(m)) },
+		SheetBank)
+	attach(&res, f.Tax, seen, func(r *Row, m map[string]string) { r.Taxes = append(r.Taxes, salin(m)) },
+		SheetTax)
+	attach(&res, f.Contact, seen, func(r *Row, m map[string]string) { r.Contacts = append(r.Contacts, salin(m)) },
+		SheetContact)
+
+	for i := range res.Rows {
+		row := &res.Rows[i]
+		data := row.Data
+
+		lengkapiDariAnak(row, nama)
+		terjemahkanVendor(row, ref.Pilihan, nama)
 
 		for _, k := range kolomVendor {
-			if err := periksaKolom(data, k.judul, k.rule); err != "" {
+			// Kolom kontak di Vendor Master hanya salinan kontak pertama. Bila
+			// sheet Contact Person memuat barisnya, kontak itulah yang diperiksa
+			// (periksaKontak) — memeriksanya dua kali hanya menggandakan pesan.
+			if kolomKontakUtama[k.judul] && len(row.Contacts) > 0 {
+				continue
+			}
+			if kolomKontakUtama[k.judul] && strings.TrimSpace(data["Contact Name"]) == "" {
+				if k.judul == "Contact Name" {
+					row.Errors = append(row.Errors, fmt.Sprintf(
+						"Tidak ada contact person: tambahkan barisnya di sheet %s", SheetContact))
+				}
+				continue
+			}
+			if err := periksaKolom(data, k.judul, k.rule, nama(SheetVendor, k.judul)); err != "" {
 				row.Errors = append(row.Errors, err)
 			}
 		}
@@ -240,8 +285,8 @@ func Check(f *File, ref Reference) Result {
 		// Vendor yang sama tidak boleh masuk dua kali — tidak lewat berkas yang
 		// diunggah ulang, dan tidak lewat dua baris yang menyebut perusahaan
 		// yang sama dengan nama berbeda.
-		periksaKembar(&row, "NPWP 16 / TIN", ref.Npwp, npwpSeen)
-		periksaKembar(&row, "Vendor ID", ref.VendorID, vendorIDSeen)
+		periksaKembar(row, "NPWP 16 / TIN", ref.Npwp, npwpSeen)
+		periksaKembar(row, "Vendor ID", ref.VendorID, vendorIDSeen)
 
 		// Hubungan bisnis hanya boleh dua istilah vendor master ERP, atau kosong.
 		//
@@ -261,12 +306,21 @@ func Check(f *File, ref Reference) Result {
 		// dan harus cocok dengan tipe suppliernya — sebuah PT tidak bisa
 		// dipotong sebagai orang pribadi. Objek pajaknya sendiri diperiksa
 		// terpisah di periksaPajak.
+		judulKat := nama(SheetVendor, "Vendor Tax Category")
+		if f.Vendor.indo {
+			judulKat = nama(SheetTax, "Vendor Tax Category")
+		}
 		if kat := strings.TrimSpace(data["Vendor Tax Category"]); kat == "" {
-			row.Errors = append(row.Errors, "Vendor Tax Category: Subjek Pajak wajib diisi")
+			// Pada templat, kosongnya sudah dilaporkan periksaPajak (tidak ada
+			// objek pajak) atau lengkapiDariAnak (Subjek Pajak berbeda-beda).
+			if !f.Vendor.indo {
+				row.Errors = append(row.Errors, judulKat+": Subjek Pajak wajib diisi")
+			}
 		} else if !vendor.AllowedTaxCategory(data["Record Type"], kat) {
 			row.Errors = append(row.Errors, fmt.Sprintf(
-				"Vendor Tax Category: %q tidak berlaku untuk Record Type %q",
-				kat, data["Record Type"]))
+				"%s: %q tidak berlaku untuk %s %q — Corporate memakai Badan, Individual memakai "+
+					"Orang Pribadi, %s boleh untuk keduanya",
+				judulKat, kat, nama(SheetVendor, "Record Type"), data["Record Type"], vendor.SpecialTaxCategory))
 		}
 
 		// NITKU hanya berlaku untuk supplier Indonesia. Vendor luar negeri tidak
@@ -274,34 +328,39 @@ func Check(f *File, ref Reference) Result {
 		// menampilkannya kepada mereka — menuntutnya di sini akan membuat
 		// seluruh vendor asing mustahil diimpor.
 		if !model.IsForeign(countryOr(data["Country"])) {
-			if err := periksaKolom(data, "NITKU", "vendor.npwp_nitku"); err != "" {
+			if err := periksaKolom(data, "NITKU", "vendor.npwp_nitku", "NITKU"); err != "" {
 				row.Errors = append(row.Errors, err)
 			}
 		}
-
-		res.Rows = append(res.Rows, row)
 	}
-
-	attach(&res, f.Bank, seen, func(r *Row, m map[string]string) { r.Banks = append(r.Banks, m) },
-		SheetBank)
-	attach(&res, f.Tax, seen, func(r *Row, m map[string]string) { r.Taxes = append(r.Taxes, m) },
-		SheetTax)
-	attach(&res, f.Contact, seen, func(r *Row, m map[string]string) { r.Contacts = append(r.Contacts, m) },
-		SheetContact)
-	attach(&res, f.Document, seen, func(r *Row, m map[string]string) { r.Docs = append(r.Docs, m) },
-		SheetDocument)
 
 	// Rekening & objek pajak diperiksa setelah menempel, karena keduanya dinilai
 	// terhadap vendornya: subjek pajak harus cocok dengan tipe suppliernya, dan
 	// vendor tanpa rekening sama sekali tidak bisa dibayar.
 	for i := range res.Rows {
-		periksaBank(&res.Rows[i])
-		periksaPajak(&res.Rows[i], ref)
-		periksaKontak(&res.Rows[i])
-		periksaDokumen(&res.Rows[i])
+		periksaBank(&res.Rows[i], ref.Pilihan, nama)
+		periksaPajak(&res.Rows[i], ref, nama)
+		periksaKontak(&res.Rows[i], nama)
 	}
 
 	return res
+}
+
+// kolomKontakUtama = kolom Vendor Master yang menyalin kontak pertama.
+var kolomKontakUtama = map[string]bool{"Contact Name": true, "Contact Type": true, "Phone": true}
+
+// penamaKolom menentukan nama kolom yang disebut di pesan kesalahan: judul
+// templat bila berkasnya berbentuk templat, judul Export bila bukan. Pesan
+// harus menyebut kolom yang benar-benar dilihat pengisinya.
+func penamaKolom(indo bool) func(sheet, kolom string) string {
+	return func(sheet, kolom string) string {
+		if indo {
+			if t := judulTemplat(sheet, kolom); t != "" {
+				return t
+			}
+		}
+		return kolom
+	}
 }
 
 // periksaKolom menjalankan aturan formulir atas satu sel.
@@ -310,13 +369,13 @@ func Check(f *File, ref Reference) Result {
 // menurut formulir ("Nama Supplier"), sedangkan yang sedang dibaca orang adalah
 // sebuah kolom Excel ("Vendor Name"). Tanpa keduanya, yang membaca laporan
 // harus menebak kolom mana yang dimaksud.
-func periksaKolom(data map[string]string, judul, rule string) string {
+func periksaKolom(data map[string]string, judul, rule, tampil string) string {
 	// ValidateRuleValue, bukan ValidateFieldValue: peta kolom di atas memakai
 	// key KANONIK (contact.phone), sedangkan yang kedua menerima key perbaikan
 	// yang memuat id barisnya (contact.7.phone). Barisnya belum lahir saat
 	// berkas diperiksa, jadi idnya belum ada untuk disebut.
 	if err := vendor.ValidateRuleValue(rule, data[judul]); err != nil {
-		return fmt.Sprintf("%s: %s", judul, err.Error())
+		return fmt.Sprintf("%s: %s", tampil, err.Error())
 	}
 	return ""
 }
@@ -325,7 +384,7 @@ func periksaKolom(data map[string]string, judul, rule string) string {
 //
 // Kolom rekening di sheet Vendor Master ikut dibaca sebagai rekening pertama,
 // sama seperti saat menyimpan — berkas satu-sheet tetap sah.
-func periksaBank(r *Row) {
+func periksaBank(r *Row, p *Pilihan, nama func(sheet, kolom string) string) {
 	banks := r.Banks
 	if len(banks) == 0 {
 		banks = []map[string]string{{
@@ -342,8 +401,11 @@ func periksaBank(r *Row) {
 	}
 
 	for i, b := range banks {
+		for _, salah := range terjemahkanBank(b, p) {
+			r.Errors = append(r.Errors, fmt.Sprintf("Rekening #%d · %s", i+1, salah))
+		}
 		for _, k := range kolomBank {
-			if err := periksaKolom(b, k.judul, k.rule); err != "" {
+			if err := periksaKolom(b, k.judul, k.rule, nama(SheetBank, k.judul)); err != "" {
 				r.Errors = append(r.Errors, fmt.Sprintf("Rekening #%d · %s", i+1, err))
 			}
 		}
@@ -352,7 +414,7 @@ func periksaBank(r *Row) {
 
 // periksaPajak memeriksa objek pajak: ada, cocok dengan tipe suppliernya, dan
 // keterangannya terisi bila objeknya bersifat penampung.
-func periksaPajak(r *Row, ref Reference) {
+func periksaPajak(r *Row, ref Reference, nama func(sheet, kolom string) string) {
 	if len(r.Taxes) == 0 {
 		r.Errors = append(r.Errors, fmt.Sprintf(
 			"Tidak ada objek pajak: tambahkan barisnya di sheet %s", SheetTax))
@@ -362,6 +424,7 @@ func periksaPajak(r *Row, ref Reference) {
 	r.TaxRefs = make([]int, len(r.Taxes))
 	r.TaxRates = make([]*float64, len(r.Taxes))
 	r.TaxCats = make([]string, len(r.Taxes))
+	r.TaxProvs = make([]int, len(r.Taxes))
 
 	recordType := r.Data["Record Type"]
 	for i, t := range r.Taxes {
@@ -369,7 +432,15 @@ func periksaPajak(r *Row, ref Reference) {
 
 		kategori := strings.TrimSpace(t["Vendor Tax Category"])
 		if kategori == "" {
-			r.Errors = append(r.Errors, nomor+": Vendor Tax Category kosong")
+			r.Errors = append(r.Errors, nomor+": "+nama(SheetTax, "Vendor Tax Category")+" kosong")
+			continue
+		}
+		// Satu registrasi hanya punya satu Subjek Pajak; formulir menguncinya
+		// begitu objek pajak pertama dipilih.
+		if v := strings.TrimSpace(r.Data["Vendor Tax Category"]); v != "" && !sama(v, kategori) {
+			r.Errors = append(r.Errors, fmt.Sprintf(
+				"%s: Subjek Pajak %q berbeda dari %q — satu supplier hanya boleh satu Subjek Pajak",
+				nomor, kategori, v))
 			continue
 		}
 		// Salah pilih di sini menghasilkan SELURUH tarif PPh yang salah, dan
@@ -377,8 +448,8 @@ func periksaPajak(r *Row, ref Reference) {
 		// terlihat wajar, hanya diambil dari baris yang keliru.
 		if !vendor.AllowedTaxCategory(recordType, kategori) {
 			r.Errors = append(r.Errors, fmt.Sprintf(
-				"%s: Subjek Pajak %q tidak berlaku untuk Record Type %q",
-				nomor, kategori, recordType))
+				"%s: Subjek Pajak %q tidak berlaku untuk %s %q",
+				nomor, kategori, nama(SheetVendor, "Record Type"), recordType))
 			continue
 		}
 
@@ -400,15 +471,6 @@ func periksaPajak(r *Row, ref Reference) {
 			continue
 		}
 		r.TaxRefs[i] = row.ID
-		for _, jenis := range vendor.DocTypesFromRequiredDoc(row.RequiredDoc) {
-			r.TaxDocs = append(r.TaxDocs, jenis)
-			if row.RequiresValidity {
-				if r.TaxDocsValid == nil {
-					r.TaxDocsValid = map[string]bool{}
-				}
-				r.TaxDocsValid[strings.ToLower(jenis)] = true
-			}
-		}
 
 		// Tarif & kategori khusus: opsional. Yang berbeda dari tabel disimpan
 		// sebagai tarif khusus dan ditandai di panel verifikasi, sehingga Tim
@@ -439,9 +501,43 @@ func periksaPajak(r *Row, ref Reference) {
 			r.Errors = append(r.Errors, fmt.Sprintf("%s: Keterangan: %s", nomor, err.Error()))
 		}
 		if err := vendor.ValidateRuleValue("mapping.kode_boq", t["Kode Pajak BOQ"]); err != nil {
-			r.Errors = append(r.Errors, fmt.Sprintf("%s: Kode Pajak BOQ: %s", nomor, err.Error()))
+			r.Errors = append(r.Errors, fmt.Sprintf("%s: %s: %s", nomor, nama(SheetTax, "Kode Pajak BOQ"), err.Error()))
 		}
+
+		id, salah := pilihSertifikat(ref.Sertifikat, t[KolomSertifikat], recordType)
+		if salah != "" {
+			r.Errors = append(r.Errors, fmt.Sprintf("%s: %s: %s", nomor, nama(SheetTax, KolomSertifikat), salah))
+		}
+		r.TaxProvs[i] = id
 	}
+}
+
+// pilihSertifikat mencocokkan kolom Sertifikat Khusus dengan daftar yang
+// aktif, menurut nama yang tampil di portal atau kodenya. Kosong = tanpa
+// sertifikat (0).
+//
+// Daftarnya kosong bila pemeriksaan berjalan tanpa database; isian yang ada
+// lalu ditolak, karena menyimpan objek pajak tanpa sertifikat yang diminta
+// berarti menyimpan tarif yang salah tanpa ada yang tahu.
+func pilihSertifikat(list []model.SpecialProvision, isi, recordType string) (int, string) {
+	isi = strings.TrimSpace(isi)
+	if isi == "" {
+		return 0, ""
+	}
+	for _, sp := range list {
+		if !sama(sp.Label, isi) && !sama(sp.Code, isi) {
+			continue
+		}
+		if sp.AppliesTo != "" && !sama(sp.AppliesTo, recordType) {
+			return 0, fmt.Sprintf("%q hanya untuk Tipe Supplier %s", sp.Label, sp.AppliesTo)
+		}
+		return sp.ID, ""
+	}
+	nama := make([]string, 0, len(list))
+	for _, sp := range list {
+		nama = append(nama, sp.Label)
+	}
+	return 0, fmt.Sprintf("%q tidak dikenal — pilihannya: %s", isi, strings.Join(nama, " | "))
 }
 
 // KolomKualifikasi adalah judul kolom kualifikasi di sheet Vendor Tax, sama
@@ -533,115 +629,11 @@ func attach(res *Result, s sheetRows, seen map[string]int, add func(*Row, map[st
 // kontak utama lewat kolomVendor, dan satu kontak sudah cukup untuk menghubungi
 // vendor. Yang diperiksa di sini adalah kontak KEDUA dan seterusnya — baris
 // yang tanpa sheet ini tidak punya tempat.
-func periksaKontak(r *Row) {
+func periksaKontak(r *Row, nama func(sheet, kolom string) string) {
 	for i, ct := range r.Contacts {
 		for _, k := range kolomKontak {
-			if err := periksaKolom(ct, k.judul, k.rule); err != "" {
+			if err := periksaKolom(ct, k.judul, k.rule, nama(SheetContact, k.judul)); err != "" {
 				r.Errors = append(r.Errors, fmt.Sprintf("Kontak #%d · %s", i+1, err))
-			}
-		}
-	}
-}
-
-// periksaDokumen memeriksa baris dokumen: jenisnya dikenal, nomornya berbentuk
-// benar, dan tanggalnya bisa dibaca.
-//
-// Berkasnya TIDAK ikut — berkas tidak muat di dalam sel. Yang tersimpan dari
-// sini hanya nomor dan masa berlakunya, dan barisnya ditandai "berkas belum
-// diunggah" supaya verifikator tidak mengira ada yang bisa dibuka.
-func periksaDokumen(r *Row) {
-	// Dokumen identitas wajib — aturan yang sama dengan formulir registrasi.
-	// Vendor yang mendaftar sendiri tidak bisa menekan Kirim tanpa NPWP dan
-	// KTP; vendor impor tidak boleh lahir tanpa keduanya hanya karena ia
-	// masuk lewat pintu lain.
-	ada := map[string]bool{}
-	for _, d := range r.Docs {
-		ada[strings.ToLower(strings.TrimSpace(d["Document Type"]))] = true
-	}
-	kurang := []string{}
-	diminta := map[string]bool{}
-	wajib := append(vendor.MandatoryDocTypes(
-		countryOr(r.Data["Country"]), r.Data["Record Type"],
-		r.Data["Vendor Tax Category"], r.Data["PKP Status"]), r.TaxDocs...)
-	for _, jenis := range wajib {
-		k := strings.ToLower(jenis)
-		if !ada[k] && !diminta[k] {
-			kurang = append(kurang, jenis)
-		}
-		diminta[k] = true
-	}
-	if len(kurang) > 0 {
-		r.Errors = append(r.Errors, fmt.Sprintf(
-			"Dokumen wajib belum ada: %s — tambahkan barisnya di sheet %s",
-			strings.Join(kurang, ", "), SheetDocument))
-	}
-
-	for i, d := range r.Docs {
-		nomor := fmt.Sprintf("Dokumen #%d", i+1)
-
-		jenis := strings.TrimSpace(d["Document Type"])
-		if jenis == "" {
-			r.Errors = append(r.Errors, nomor+": Document Type kosong")
-			continue
-		}
-		// NIK selalu 16 angka dan NIB selalu 13. Aturannya dipakai dari tempat
-		// yang sama dengan formulir; jenis dokumen lain tidak punya bentuk baku
-		// dan dilewatkan oleh fungsi itu sendiri.
-		if err := vendor.ValidateDocNumber(jenis, d["Document Number"]); err != nil {
-			r.Errors = append(r.Errors, nomor+": "+err.Error())
-		}
-		for _, kolom := range []string{"Valid From / Issued", "Valid To"} {
-			if err := periksaTanggal(d[kolom]); err != "" {
-				r.Errors = append(r.Errors, fmt.Sprintf("%s · %s: %s", nomor, kolom, err))
-			}
-		}
-		// Dokumen objek pajak yang bermasa berlaku (mis. SKET) tidak sah tanpa
-		// tanggal berakhirnya — sama dengan formulir.
-		if r.TaxDocsValid[strings.ToLower(jenis)] && strings.TrimSpace(d["Valid To"]) == "" {
-			r.Errors = append(r.Errors, fmt.Sprintf("%s (%s): Valid To wajib diisi", nomor, jenis))
-		}
-	}
-
-	periksaDokumenBank(r)
-}
-
-// periksaDokumenBank menuntut buku rekening dan surat pernyataan bank untuk
-// SETIAP rekening, aturan yang sama dengan formulir registrasi.
-//
-// Dokumen menunjuk rekeningnya lewat kolom "Bank Account" (yang ditulis Export
-// sebagai "Bank Group · Nomor Rekening"; nomor rekeningnya saja juga cukup).
-// Vendor dengan satu rekening boleh mengosongkan kolom itu.
-func periksaDokumenBank(r *Row) {
-	banks := rekeningOf(*r)
-	if len(banks) == 0 {
-		return // keluhan "tidak ada rekening" sudah ditulis periksaBank
-	}
-	punya := make([]map[string]bool, len(banks))
-	for i := range punya {
-		punya[i] = map[string]bool{}
-	}
-	for i, d := range r.Docs {
-		jenis := strings.TrimSpace(d["Document Type"])
-		if !isBankDoc(jenis) {
-			continue
-		}
-		idx, err := rekeningDokumen(banks, d["Bank Account"])
-		if err != "" {
-			r.Errors = append(r.Errors, fmt.Sprintf("Dokumen #%d (%s): %s", i+1, jenis, err))
-			continue
-		}
-		punya[idx][strings.ToLower(jenis)] = true
-	}
-	for i, b := range banks {
-		label := fmt.Sprintf("Rekening #%d", i+1)
-		if no := strings.TrimSpace(b["Bank Account Number"]); no != "" {
-			label += " (" + no + ")"
-		}
-		for _, jenis := range vendor.BankDocTypes {
-			if !punya[i][strings.ToLower(jenis)] {
-				r.Errors = append(r.Errors, fmt.Sprintf(
-					"%s: dokumen %s belum ada — tambahkan barisnya di sheet %s",
-					label, jenis, SheetDocument))
 			}
 		}
 	}
@@ -662,61 +654,6 @@ func rekeningOf(r Row) []map[string]string {
 		"Bank Account Name": d["Bank Account Name"], "Bank Account Number": d["Bank Account Number"],
 		"Bank Currency": d["Bank Currency"], "Bank Country": d["Bank Country"],
 	}}
-}
-
-// isBankDoc menjawab apakah jenis dokumen ini milik satu rekening.
-func isBankDoc(jenis string) bool {
-	for _, b := range vendor.BankDocTypes {
-		if strings.EqualFold(strings.TrimSpace(jenis), b) {
-			return true
-		}
-	}
-	return false
-}
-
-// rekeningDokumen mencari rekening yang ditunjuk sel "Bank Account" sebuah
-// dokumen, dicocokkan lewat nomor rekeningnya.
-func rekeningDokumen(banks []map[string]string, sel string) (int, string) {
-	sel = strings.TrimSpace(sel)
-	if sel == "" {
-		if len(banks) == 1 {
-			return 0, ""
-		}
-		return -1, fmt.Sprintf("kolom Bank Account wajib diisi nomor rekeningnya karena vendor ini punya %d rekening",
-			len(banks))
-	}
-	angka := hanyaAngka(sel)
-	for i, b := range banks {
-		no := hanyaAngka(b["Bank Account Number"])
-		if no != "" && strings.Contains(angka, no) {
-			return i, ""
-		}
-	}
-	return -1, fmt.Sprintf("Bank Account %q tidak cocok dengan nomor rekening mana pun milik vendor ini", sel)
-}
-
-func hanyaAngka(s string) string {
-	var b strings.Builder
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			b.WriteRune(c)
-		}
-	}
-	return b.String()
-}
-
-// periksaTanggal menuntut bentuk YYYY-MM-DD, yang juga bentuk yang ditulis
-// Export. Sel kosong sah: banyak dokumen (NPWP, Akta) memang tidak punya masa
-// berlaku.
-func periksaTanggal(v string) string {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return ""
-	}
-	if _, err := time.Parse("2006-01-02", v); err != nil {
-		return fmt.Sprintf("tanggal %q tidak terbaca, tulis sebagai YYYY-MM-DD", v)
-	}
-	return ""
 }
 
 // periksaKembar menahan nomor yang sudah dipakai — oleh vendor lain di sistem,

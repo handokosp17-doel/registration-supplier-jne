@@ -116,6 +116,7 @@ func registerVendorRoutes(r *gin.Engine) {
 	// Permintaan ubah data untuk registrasi yang sudah disetujui.
 	// Keputusannya ada di tangan Procurement (lihat rute staf di bawah).
 	g.POST("/vendor/registrations/:id/edit-requests", vendor.CreateEditRequest)
+	g.POST("/vendor/registrations/:id/edit-requests/doc-needs", vendor.PreviewDocNeeds)
 	g.GET("/vendor/registrations/:id/edit-requests", vendor.ListMyEditRequests)
 
 	// Riwayat perubahan: satu registrasi, dan gabungan seluruh registrasi milik
@@ -158,11 +159,15 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// keduanya keputusan pengadaan atas data yang sudah dinyatakan benar.
 	g.PUT("/vendors/:id/relationship", vendor.SetRelationship)
 
-	// Koreksi data oleh tim internal, berlaku untuk semua registrasi. Hanya
-	// Procurement & penyelia, dan TIDAK mengulang verifikasi — alasannya di
-	// kepala vendor/correction.go.
+	// Koreksi data oleh tim internal, berlaku untuk semua registrasi. Dari tim
+	// verifikator ia menjadi usulan yang menunggu superadmin; alasannya di
+	// kepala vendor/correction.go dan vendor/correction_request.go.
 	g.PUT("/vendors/:id/correction", vendor.Correct)
 	g.POST("/vendors/:id/correction/document", vendor.CorrectDocument)
+	// Edit dari tim verifikator menunggu persetujuan superadmin. Daftarnya
+	// terbuka untuk semua staf (pengusul perlu tahu usulannya sampai di mana);
+	// keputusannya di grup /admin.
+	g.GET("/corrections", vendor.ListCorrectionRequests)
 
 	// Registrasi tidak bisa dinonaktifkan maupun dihapus — sengaja tidak ada
 	// endpointnya.
@@ -266,6 +271,9 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	a.POST("/options/:list", options.AdminCreate)
 	a.PUT("/options/:list/:id", options.AdminUpdate)
 	a.DELETE("/options/:list/:id", options.AdminDelete)
+
+	// Persetujuan edit data oleh tim internal — lihat vendor/correction_request.go.
+	a.POST("/corrections/:id/decision", vendor.DecideCorrectionRequest)
 
 	// Audit log: hanya superadmin. Export-nya sendiri ikut tercatat.
 	a.GET("/audit", audit.List)

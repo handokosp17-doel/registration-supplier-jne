@@ -499,6 +499,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                       v={v}
                       myTeam={myTeam}
                       decider={editSummary?.decider}
+                      canDecide={editSummary?.can_decide ?? false}
                       aging={agingFor(v)}
                       onSetValidity={
                         canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
@@ -533,6 +534,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                     v={v}
                     myTeam={myTeam}
                     decider={editSummary?.decider}
+                    canDecide={editSummary?.can_decide ?? false}
                     aging={agingFor(v)}
                     onSetValidity={
                       canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
@@ -1202,6 +1204,7 @@ function VendorRow({
   myTeam,
   onOpen,
   decider,
+  canDecide,
   aging,
   onSetValidity,
   onSetRelationship,
@@ -1210,6 +1213,8 @@ function VendorRow({
   myTeam: string;
   onOpen: () => void;
   decider?: string;
+  /** true bila pembacanya berhak memutuskan permintaan ubah data. */
+  canDecide: boolean;
   aging: Aging;
   /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
   onSetValidity?: () => void;
@@ -1220,6 +1225,9 @@ function VendorRow({
   const status = displayStatusOf(v);
   const teams = v.teams ?? [];
   const submitted = (v.status ?? "submitted") === "submitted";
+  // Permintaan ubah data menunggu keputusan pembacanya sendiri: itu pekerjaan
+  // yang harus ditinjau, bukan sekadar detail untuk dilihat.
+  const actionable = submitted || (status === "edit_pending" && canDecide);
 
   return (
     <tr className="cursor-pointer transition-colors hover:bg-jne-bg/60" onClick={onOpen}>
@@ -1266,10 +1274,10 @@ function VendorRow({
       <td className="w-px whitespace-nowrap px-4 py-3.5 text-right">
         <span
           className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${
-            submitted ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
+            actionable ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
           }`}
         >
-          {submitted ? t("Review") : t("Detail")}
+          {actionable ? t("Review") : t("Detail")}
           <span aria-hidden>→</span>
         </span>
       </td>
@@ -1289,6 +1297,7 @@ function VendorCard({
   myTeam,
   onOpen,
   decider,
+  canDecide,
   aging,
   onSetValidity,
   onSetRelationship,
@@ -1297,6 +1306,8 @@ function VendorCard({
   myTeam: string;
   onOpen: () => void;
   decider?: string;
+  /** true bila pembacanya berhak memutuskan permintaan ubah data. */
+  canDecide: boolean;
   aging: Aging;
   /** Terisi hanya bila pembacanya berhak menetapkan masa berlaku. */
   onSetValidity?: () => void;
@@ -1307,6 +1318,9 @@ function VendorCard({
   const status = displayStatusOf(v);
   const teams = v.teams ?? [];
   const submitted = (v.status ?? "submitted") === "submitted";
+  // Permintaan ubah data menunggu keputusan pembacanya sendiri: itu pekerjaan
+  // yang harus ditinjau, bukan sekadar detail untuk dilihat.
+  const actionable = submitted || (status === "edit_pending" && canDecide);
 
   return (
     <li>
@@ -1365,7 +1379,7 @@ function VendorCard({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
           <TaxGroupBadges vendor={v} compact />
           <span className="ml-auto font-bold text-jne-navy">
-            {submitted ? t("Review") : t("Detail")} →
+            {actionable ? t("Review") : t("Detail")} →
           </span>
         </div>
       </div>

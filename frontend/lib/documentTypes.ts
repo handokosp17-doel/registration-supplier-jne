@@ -57,3 +57,17 @@ export function parseDocs(value: string): string[] {
 export function joinDocs(docs: string[]): string {
   return docs.join(", ");
 }
+
+/** Surat Keterangan Bebas pemotongan PPh 23. */
+export const DOC_SKB = "SKB PPh 23 (Legalisir KPP)";
+
+/**
+ * Dokumen yang wajib menyebut tanggal mulai DAN tanggal berakhir berlakunya —
+ * cerminan ValidFromRequired di server (vendor/requireddocs.go).
+ *
+ * SKB membebaskan pemotongan hanya untuk pembayaran di dalam masa berlakunya,
+ * jadi tanpa tanggal mulai Tim Tax tidak bisa menilainya.
+ */
+export function validFromRequired(docType: string): boolean {
+  return docType.trim().toLowerCase() === DOC_SKB.toLowerCase();
+}

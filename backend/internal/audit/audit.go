@@ -85,6 +85,10 @@ func Middleware() gin.HandlerFunc {
 			if !watchedGET(route) {
 				return
 			}
+		case http.MethodPost:
+			if readOnlyPOST[route] {
+				return
+			}
 		}
 
 		e := entryFrom(c, method, route)

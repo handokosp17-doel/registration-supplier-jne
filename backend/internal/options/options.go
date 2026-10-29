@@ -27,6 +27,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -156,6 +157,11 @@ func Active(list, parent string) ([]Option, error) {
 	}
 	mu.Unlock()
 
+	// Tanpa database (uji unit aturan dokumen) daftarnya dianggap tidak
+	// terbaca, bukan panik — pemanggil sudah menangani kegagalan baca.
+	if database.DB == nil {
+		return nil, errors.New("database belum tersambung")
+	}
 	rows, err := database.DB.Query(`
 		SELECT id, code, name, parent_code, sort_order, active, locked
 		FROM dropdown_options
@@ -290,4 +296,26 @@ func seedList(l List) (int, error) {
 		return 0, err
 	}
 	return len(records), nil
+}
+
+// SeedNames = isi awal satu daftar (kode → nama) dari berkas seed bawaan.
+// Dipakai alat yang berjalan terhadap database yang belum pernah di-seed —
+// mis. cmd/inject-uat terhadap database yang backend-nya belum diperbarui.
+func SeedNames(list string) (map[string]string, error) {
+	raw, err := seedFS.ReadFile("seed/" + list + ".csv")
+	if err != nil {
+		return nil, err
+	}
+	records, err := csv.NewReader(bytes.NewReader(raw)).ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for i, r := range records {
+		if i == 0 || len(r) != 3 {
+			continue
+		}
+		out[r[0]] = r[2]
+	}
+	return out, nil
 }

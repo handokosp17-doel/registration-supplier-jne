@@ -162,7 +162,11 @@ func Create(c *gin.Context) {
 	// ID mapping dikembalikan berurutan sesuai input, supaya form bisa mengunggah
 	// dokumen per objek pajak (Surat PKS / Penawaran Harga per Kode BOQ).
 	mappingIDs := make([]int, 0, len(in.Mappings))
-	for _, m := range in.Mappings {
+	for i, m := range in.Mappings {
+		if err := ValidateRuleValue("mapping.kode_boq", m.KodeBoq); err != nil {
+			httpx.BadRequest(c, fmt.Sprintf("Objek pajak #%d: %s", i+1, err.Error()))
+			return
+		}
 		// "Lain-lain" adalah jawaban yang jujur di tabel master dan tidak
 		// berarti apa-apa di sebuah registrasi. Keterangannya dituntut di sini,
 		// bukan hanya di formulir: registrasi juga masuk lewat input tim

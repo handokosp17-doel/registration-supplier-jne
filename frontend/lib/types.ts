@@ -91,6 +91,21 @@ export interface VendorDocument {
 }
 
 /**
+ * Satu dokumen yang wajib dimiliki vendor, dihitung server dari isian datanya
+ * (vendor.RequiredDocSlots): identitas, objek pajak, lalu rekening.
+ */
+export interface RequiredDocSlot {
+  doc_type: string;
+  /** Terisi untuk dokumen milik satu rekening. */
+  bank_account_id: number | null;
+  bank_label: string;
+  /** Dokumen objek pajak bermasa berlaku: Berlaku Sampai wajib diisi. */
+  valid_to_required: boolean;
+  /** Berlaku Dari juga wajib (SKB PPh 23). */
+  valid_from_required?: boolean;
+}
+
+/**
  * Satu rekening bank. Jumlahnya bebas; yang pertama adalah rekening utama dan
  * itulah yang tersalin ke kolom bank_* di data master vendor.
  */
@@ -351,6 +366,22 @@ export interface FieldReview {
   note: string;
   reviewer: string;
   updated_at: string;
+  /**
+   * Persetujuan yang dibawa dari putaran verifikasi sebelumnya. Datanya tidak
+   * berubah sejak disetujui, jadi keputusannya tidak bisa diubah lagi.
+   */
+  locked?: boolean;
+}
+
+/** Satu keputusan yang pernah disimpan untuk sebuah field, termasuk yang sudah ditimpa. */
+export interface FieldReviewEvent {
+  role: string;
+  role_label: string;
+  status: ReviewStatus;
+  note?: string;
+  columns?: string[];
+  reviewer: string;
+  decided_at: string;
 }
 
 export interface VendorUser {
@@ -494,6 +525,30 @@ export function blockOwns(b: FieldBlock, key: string): boolean {
 // ================= Permintaan ubah data setelah disetujui =================
 
 export type EditRequestStatus = "pending" | "approved" | "rejected" | "applied";
+
+/**
+ * Edit data oleh tim verifikator yang menunggu persetujuan superadmin.
+ * Datanya belum berubah selama statusnya "pending".
+ */
+export interface CorrectionRequest {
+  id: number;
+  vendor_id: number;
+  registration_no: string;
+  vendor_name: string;
+  /** fields = edit kolom; document = ganti berkas satu dokumen. */
+  kind: "fields" | "document";
+  changes: { field_key: string; label: string; old_value: string; new_value: string }[];
+  /** Berkas usulan (kind document), bisa dibuka sebelum diputuskan. */
+  stored_name?: string;
+  requested_by: string;
+  requested_role: string;
+  requested_role_label: string;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string;
+  decision_note: string;
+  created_at: string;
+  decided_at: string | null;
+}
 
 export interface EditRequestField {
   field_key: string;

@@ -76,7 +76,12 @@ func requireImportedVendor(c *gin.Context, vendorID int) (revision int, ok bool)
 // StaffUploadDocument — POST /api/vendors/:id/staff-documents
 //
 // Form multipart sama seperti jalur supplier: doc_type, file, doc_number,
-// valid_from, valid_to, dan replace_document_id bila mengganti yang sudah ada.
+// valid_from, valid_to, mapping_id, bank_account_id, dan replace_document_id
+// bila mengganti yang sudah ada.
+//
+// Nomor dan masa berlaku dokumen vendor impor diisi DI SINI, bersamaan dengan
+// berkasnya — berkas impor tidak lagi membawa sheet dokumen. Daftar dokumen
+// yang harus diunggah dihitung dari data vendornya (RequiredDocSlots).
 func StaffUploadDocument(c *gin.Context) {
 	vendorID, ok := pathID(c)
 	if !ok {
@@ -101,6 +106,48 @@ func StaffUploadDocument(c *gin.Context) {
 	validTo, err := parseDate(c.PostForm("valid_to"))
 	if err != nil {
 		httpx.BadRequest(c, "Format tanggal berakhir salah (YYYY-MM-DD)")
+		return
+	}
+
+	// Penggantian berkas yang tidak mengirim doc_number sama sekali hanya
+	// mengganti berkasnya; nomor dan masa berlakunya tetap. Yang mengirimnya —
+	// kartu Dokumen Vendor selalu mengirim, terisi nilai lama — ikut
+	// memperbarui keduanya, dan diperiksa dengan aturan yang sama dengan
+	// unggahan baru.
+	replaceRaw := strings.TrimSpace(c.PostForm("replace_document_id"))
+	_, isiDikirim := c.GetPostForm("doc_number")
+	periksaIsian := replaceRaw == "" || isiDikirim
+
+	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
+	if periksaIsian {
+		if err := ValidateDocNumber(docType, docNumber); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
+		if msg := CheckValidity(docType, c.PostForm("valid_from"), c.PostForm("valid_to")); msg != "" {
+			httpx.BadRequest(c, msg)
+			return
+		}
+		if validTo == nil {
+			v, err := LoadByID(vendorID)
+			if err != nil {
+				httpx.Internal(c, "vendor.StaffUploadDocument/load", err)
+				return
+			}
+			if v != nil && ValidToRequired(v, docType) {
+				httpx.BadRequest(c, fmt.Sprintf(
+					"Tanggal berakhir wajib diisi untuk %s — objek pajaknya mensyaratkan masa berlaku", docType))
+				return
+			}
+		}
+	}
+
+	mappingID, ok := resolveMappingID(c, vendorID)
+	if !ok {
+		return
+	}
+	bankAccountID, ok := resolveBankAccountID(c, vendorID)
+	if !ok {
 		return
 	}
 
@@ -133,8 +180,13 @@ func StaffUploadDocument(c *gin.Context) {
 	staf := auth.Username(c)
 
 	// Mengganti berkas dokumen yang sudah ada memperbarui barisnya, tidak
-	// membuat baris baru — nomor dokumen dan masa berlakunya harus tetap.
-	if id, lama, ok := staffReplaceDocument(c, vendorID, file.Filename, storedName); !ok {
+	// membuat baris baru.
+	var isian *isianDokumen
+	if isiDikirim {
+		isian = &isianDokumen{nomor: docNumber, dari: validFrom, sampai: validTo, rekening: bankAccountID}
+	}
+	if id, lama, ok := staffReplaceDocument(c, vendorID, replaceRaw, file.Filename, storedName, isian); !ok {
+		storage.Remove(storedName)
 		return
 	} else if id > 0 {
 		LogFieldChange(database.DB, vendorID, revision, "document."+strconv.Itoa(id),
@@ -143,18 +195,13 @@ func StaffUploadDocument(c *gin.Context) {
 		return
 	}
 
-	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
-	if err := ValidateDocNumber(docType, docNumber); err != nil {
-		httpx.BadRequest(c, err.Error())
-		return
-	}
-
 	var documentID int
 	if err := database.DB.QueryRow(`INSERT INTO vendor_documents
-		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, mapping_id, bank_account_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
 		vendorID, docType, docNumber,
-		file.Filename, storedName, validFrom, validTo).Scan(&documentID); err != nil {
+		file.Filename, storedName, validFrom, validTo, mappingID, bankAccountID).Scan(&documentID); err != nil {
+		storage.Remove(storedName)
 		httpx.Internal(c, "vendor.StaffUploadDocument/insert", err)
 		return
 	}
@@ -165,10 +212,21 @@ func StaffUploadDocument(c *gin.Context) {
 	httpx.Created(c, gin.H{"id": documentID, "stored_name": storedName})
 }
 
+// isianDokumen = nomor dan masa berlaku yang ikut dikirim bersama berkas
+// pengganti.
+type isianDokumen struct {
+	nomor        string
+	dari, sampai any
+	// rekening nil = keterikatan rekeningnya tidak diubah. Baris lama dari
+	// impor sheet dokumen kerap belum terikat ke rekening mana pun.
+	rekening any
+}
+
 // staffReplaceDocument memperbarui baris dokumen yang ditunjuk
 // replace_document_id. Mengembalikan (0, "", true) bila tidak ada yang diganti.
-func staffReplaceDocument(c *gin.Context, vendorID int, fileName, storedName string) (int, string, bool) {
-	raw := strings.TrimSpace(c.PostForm("replace_document_id"))
+// isian nil = hanya berkasnya yang diganti.
+func staffReplaceDocument(c *gin.Context, vendorID int, raw, fileName, storedName string,
+	isian *isianDokumen) (int, string, bool) {
 	if raw == "" {
 		return 0, "", true
 	}
@@ -178,13 +236,27 @@ func staffReplaceDocument(c *gin.Context, vendorID int, fileName, storedName str
 		return 0, "", false
 	}
 
+	// Subquery di RETURNING membaca baris SEBELUM diperbarui — itulah berkas
+	// lama yang harus dibuang.
 	var oldStored, oldName string
-	err = database.DB.QueryRow(`
-		UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
-		WHERE id = $3 AND vendor_id = $4
-		RETURNING (SELECT stored_name FROM vendor_documents WHERE id = $3),
-		          (SELECT file_name   FROM vendor_documents WHERE id = $3)`,
-		fileName, storedName, id, vendorID).Scan(&oldStored, &oldName)
+	if isian == nil {
+		err = database.DB.QueryRow(`
+			UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
+			WHERE id = $3 AND vendor_id = $4
+			RETURNING (SELECT stored_name FROM vendor_documents WHERE id = $3),
+			          (SELECT file_name   FROM vendor_documents WHERE id = $3)`,
+			fileName, storedName, id, vendorID).Scan(&oldStored, &oldName)
+	} else {
+		err = database.DB.QueryRow(`
+			UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now(),
+				doc_number = $5, valid_from = $6, valid_to = $7,
+				bank_account_id = COALESCE($8, bank_account_id)
+			WHERE id = $3 AND vendor_id = $4
+			RETURNING (SELECT stored_name FROM vendor_documents WHERE id = $3),
+			          (SELECT file_name   FROM vendor_documents WHERE id = $3)`,
+			fileName, storedName, id, vendorID, isian.nomor, isian.dari, isian.sampai,
+			isian.rekening).Scan(&oldStored, &oldName)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.NotFound(c, "Dokumen yang diganti tidak ditemukan")
 		return 0, "", false

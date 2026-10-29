@@ -12,6 +12,11 @@
 // "apa isi data ini" — pertanyaan yang jauh lebih sering ditanyakan di layar
 // ini — harus dibaca dari dalam kotak-kotak yang semuanya tampak sedang diedit.
 //
+// Dari tim verifikator, edit hanya DIAJUKAN: datanya baru berubah setelah
+// superadmin menyetujuinya, supaya yang mengedit dan yang menyetujui dua orang
+// berbeda. Edit superadmin langsung berlaku. Mana yang berlaku disebutkan di
+// kotak isian, sebelum Simpan ditekan.
+//
 // Koreksi MENGULANG verifikasi untuk field yang disentuh: keputusan ketiga tim
 // atasnya dibatalkan dan registrasi yang tadinya disetujui kembali ke antrean.
 // Itu disebutkan di layar sebelum tombol Simpan ditekan, bukan sesudahnya —
@@ -58,12 +63,15 @@ export function StaffFixButton({ onOpen }: { onOpen: () => void }) {
 export default function StaffFieldFix({
   vendor,
   field,
+  needsApproval,
   onSaved,
   onClose,
   onSessionExpired,
 }: {
   vendor: Vendor;
   field: FieldRef;
+  /** true = editnya diajukan ke superadmin, belum langsung berlaku. */
+  needsApproval: boolean;
   onSaved: (message: string) => void;
   onClose: () => void;
   onSessionExpired: () => void;
@@ -93,6 +101,7 @@ export default function StaffFieldFix({
     return (
       <StaffDocumentFix
         vendorId={vendor.id}
+        needsApproval={needsApproval}
         documentId={field.key.split(".")[1]}
         onSaved={onSaved}
         onClose={onClose}
@@ -146,8 +155,9 @@ export default function StaffFieldFix({
   return (
     <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
       <p className="mb-2 text-[11px] font-semibold text-amber-800">
-        Edit oleh tim internal — tercatat di riwayat atas nama Anda. Data yang Anda ubah harus dicek ulang oleh
-        ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi.
+        {needsApproval
+          ? "Edit oleh tim internal — diajukan ke Head Department atas nama Anda dan baru berlaku setelah disetujui. Setelah berlaku, data yang diubah dicek ulang oleh ketiga tim."
+          : "Edit oleh Head Department (superadmin) — langsung berlaku dan tercatat di riwayat atas nama Anda. Data yang diubah harus dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi."}
       </p>
 
       {isAddress ? (
@@ -229,7 +239,7 @@ export default function StaffFieldFix({
           onClick={simpan}
           className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
         >
-          {busy ? "Menyimpan…" : "Simpan"}
+          {busy ? "Menyimpan…" : needsApproval ? "Ajukan ke Head" : "Simpan"}
         </button>
       </div>
     </div>
@@ -247,12 +257,14 @@ export function isDocumentKey(key: string): boolean {
  */
 function StaffDocumentFix({
   vendorId,
+  needsApproval,
   documentId,
   onSaved,
   onClose,
   onSessionExpired,
 }: {
   vendorId: number;
+  needsApproval: boolean;
   documentId: string;
   onSaved: (message: string) => void;
   onClose: () => void;
@@ -292,8 +304,9 @@ function StaffDocumentFix({
   return (
     <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
       <p className="mb-2 text-[11px] font-semibold text-amber-800">
-        Edit oleh tim internal — berkas dokumen ini diganti dan tercatat di riwayat atas nama Anda. Dokumennya harus
-        dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi.
+        {needsApproval
+          ? "Edit oleh tim internal — berkas pengganti diajukan ke Head Department atas nama Anda dan baru dipasang setelah disetujui. Setelah itu dokumennya dicek ulang oleh ketiga tim."
+          : "Edit oleh Head Department (superadmin) — berkas dokumen ini langsung diganti dan tercatat di riwayat atas nama Anda. Dokumennya harus dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi."}
       </p>
       <FilePicker
         inputRef={fileRef}
@@ -318,7 +331,7 @@ function StaffDocumentFix({
           onClick={simpan}
           className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
         >
-          {busy ? "Mengunggah…" : "Simpan"}
+          {busy ? "Mengunggah…" : needsApproval ? "Ajukan ke Head" : "Simpan"}
         </button>
       </div>
     </div>

@@ -67,6 +67,18 @@ import {
   reviewKeyOfFix,
 } from "./fieldKeys";
 
+/** Dokumen yang diwajibkan usulan (vendor.DocNeed). */
+interface DocNeed {
+  doc_type: string;
+  /** "" = dokumen vendor; "bank.<id>" / "bank.baru<N>" = milik satu rekening. */
+  owner: string;
+  /** Baris dokumen lama yang harus diganti berkasnya; 0 = dokumen baru. */
+  replace_document_id: number;
+  bank_label: string;
+}
+
+const needId = (n: DocNeed) => `${n.doc_type}|${n.owner}`;
+
 interface DetailResponse {
   vendor: Vendor;
   fields: FieldRef[];
@@ -203,6 +215,111 @@ export default function VendorRegistrationDetailPage() {
     return new Set((data.open_request.fields ?? []).map((f) => f.field_key));
   }, [data]);
 
+  /**
+   * Dokumen yang menjadi wajib karena usulan yang sedang disusun.
+   *
+   * Dihitung server (vendor.DocNeedsForChange) — Non-PKP → PKP, objek pajak
+   * atau Sertifikat Khusus yang mewajibkan dokumen, rekening baru, nomor
+   * rekening yang diganti — supaya slot unggahnya muncul saat usulan diketik,
+   * dengan aturan yang sama persis dengan yang memeriksanya saat dikirim.
+   *
+   * `seen` menjaga key slot tetap: nomornya diberikan sekali per kebutuhan dan
+   * tidak bergeser ketika kebutuhan lain datang atau pergi, sehingga berkas
+   * yang sudah dilampirkan tetap menempel pada slotnya.
+   */
+  const [needs, setNeeds] = useState<{ list: DocNeed[]; seen: string[] }>({ list: [], seen: [] });
+  const usulanKey = useMemo(() => {
+    if (!data?.vendor || !selecting) return "";
+    const fields: Record<string, string> = {};
+    changedProposals(data.vendor, proposals, {}, data.blocks ?? []).forEach((p) => {
+      if (!p.key.startsWith("document.")) fields[p.key] = p.new_value;
+    });
+    return Object.keys(fields).length ? JSON.stringify(fields) : "";
+  }, [data, proposals, selecting]);
+  useEffect(() => {
+    if (!id || !usulanKey) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      vendorJson<DocNeed[]>(`/api/vendor/registrations/${id}/edit-requests/doc-needs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: JSON.parse(usulanKey) }),
+      })
+        .then((list) => {
+          if (!alive || !Array.isArray(list)) return;
+          setNeeds((s) => ({
+            list,
+            seen: [...s.seen, ...list.map(needId).filter((x) => !s.seen.includes(x))],
+          }));
+        })
+        .catch(() => {
+          /* server tetap memeriksa saat permintaan dikirim */
+        });
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [id, usulanKey]);
+  // Tanpa usulan tidak ada yang diwajibkan — jawaban lama tidak dipakai lagi.
+  const activeNeeds = useMemo(() => (usulanKey ? needs.list : []), [usulanKey, needs.list]);
+
+  /**
+   * Slot dokumen yang belum pernah diunggah.
+   *
+   *   opsional — ditawarkan; supplier mencentangnya bila mau
+   *   wajib    — muncul karena usulan perubahan menjadikannya wajib (lihat
+   *              activeNeeds). Ikut tercentang dengan sendirinya dan tidak bisa
+   *              dilepas; tanpa berkasnya permintaan tidak bisa dikirim.
+   *
+   * Slot opsional dinomori lebih dulu dan hanya bergantung pada data
+   * tersimpan; slot wajib memakai nomor dari 100 ke atas (lihat `seen`).
+   */
+  const docSlots = useMemo(() => {
+    if (!data?.vendor) return [];
+    const v = data.vendor;
+    const sudahAda = new Set((v.documents ?? []).map((d) => d.doc_type.toLowerCase()));
+    const opsional = optionalDocsFor({
+      country: v.country,
+      recordType: v.record_type,
+      pkpStatus: v.pkp_status,
+      anyBadan: (v.mappings ?? []).some((m) => m.tax_category === "Badan"),
+    }).filter((t) => !sudahAda.has(t.toLowerCase()));
+
+    const wajib = activeNeeds.filter((n) => !n.replace_document_id);
+    return [
+      ...opsional
+        .filter((t) => !wajib.some((n) => !n.owner && n.doc_type === t))
+        .map((t, i) => ({ key: `document.${NEW_ROW_MARKER}${i + 1}`, jenis: t, owner: "", label: t, wajib: false })),
+      ...wajib.map((n) => ({
+        key: `document.${NEW_ROW_MARKER}${100 + needs.seen.indexOf(needId(n))}`,
+        jenis: n.doc_type,
+        owner: n.owner,
+        label: n.owner ? `${n.doc_type} — ${n.bank_label || t("Rekening baru")}` : n.doc_type,
+        wajib: true,
+      })),
+    ];
+  }, [data, activeNeeds, needs.seen, t]);
+
+  const mandatoryDocKeys = useMemo(
+    () => [
+      ...docSlots.filter((d) => d.wajib).map((d) => d.key),
+      // Dokumen lama yang harus diganti berkasnya (buku rekening milik
+      // rekening yang nomornya diganti).
+      ...activeNeeds
+        .filter((n) => n.replace_document_id)
+        .map((n) => `document.${n.replace_document_id}`)
+        .filter((k) => data?.fields.some((f) => f.key === k)),
+    ],
+    [docSlots, activeNeeds, data]
+  );
+
+  // Yang dianggap dipilih: centang supplier ditambah slot dokumen wajib.
+  const pickedAll = useMemo(
+    () => [...picked, ...mandatoryDocKeys.filter((k) => !picked.includes(k))],
+    [picked, mandatoryDocKeys]
+  );
+
   const groups = useMemo(() => {
     const g: { name: string; fields: FieldRef[] }[] = [];
     (data?.fields ?? []).forEach((f) => {
@@ -217,29 +334,19 @@ export default function VendorRegistrationDetailPage() {
     // tidak akan muncul dari daftar field mana pun. Tanpa slot ini, dokumen
     // yang dilewati saat mendaftar tidak punya jalan untuk dilampirkan
     // belakangan sama sekali.
-    if (data?.vendor) {
-      const sudahAda = new Set((data.vendor.documents ?? []).map((d) => d.doc_type));
-      const kurang = optionalDocsFor({
-        country: data.vendor.country,
-        recordType: data.vendor.record_type,
-        pkpStatus: data.vendor.pkp_status,
-        anyBadan: (data.vendor.mappings ?? []).some((m) => m.tax_category === "Badan"),
-      }).filter((t) => !sudahAda.has(t));
-
-      kurang.forEach((jenis, i) => {
-        const ref: FieldRef = {
-          key: `document.${NEW_ROW_MARKER}${i + 1}`,
-          group: "Dokumen",
-          scope: "identity",
-          label: jenis,
-          value: "",
-          empty: true,
-        };
-        const target = g.find((x) => x.name.startsWith("Dokumen"));
-        if (target) target.fields.push(ref);
-        else g.push({ name: ref.group, fields: [ref] });
-      });
-    }
+    docSlots.forEach((slot) => {
+      const ref: FieldRef = {
+        key: slot.key,
+        group: "Dokumen",
+        scope: "identity",
+        label: slot.label,
+        value: "",
+        empty: true,
+      };
+      const target = g.find((x) => x.name.startsWith("Dokumen"));
+      if (target) target.fields.push(ref);
+      else g.push({ name: ref.group, fields: [ref] });
+    });
 
     // Data yang sedang disusun supplier ikut masuk kelompoknya, sebagai field
     // biasa. Dengan begitu ia memakai perender, editor, dan kotak alasan yang
@@ -260,7 +367,7 @@ export default function VendorRegistrationDetailPage() {
       else g.push({ name: ref.group, fields: [ref] });
     });
     return g;
-  }, [data, draftRows]);
+  }, [data, draftRows, docSlots]);
 
   /**
    * Menambahkan satu data baru, sekaligus mencentangnya.
@@ -375,6 +482,27 @@ export default function VendorRegistrationDetailPage() {
     }
   };
 
+  // Isi permintaan yang benar-benar dikirim.
+  //
+  // Slot dokumen baru membawa jenisnya sebagai nilai — itu yang menentukan
+  // baris apa yang dibuat server. Berkas pada slot yang tidak lagi dipilih
+  // (mis. usulan PKP dibatalkan sehingga SPPKP tidak wajib lagi) tidak ikut.
+  const requestParts = () => {
+    const props = { ...proposals };
+    const fs: Record<string, File> = {};
+    const owners: Record<string, string> = {};
+    Object.entries(files).forEach(([k, f]) => {
+      if (!isNewDocKey(k) || pickedAll.includes(k)) fs[k] = f;
+    });
+    docSlots.forEach((d) => {
+      if (!pickedAll.includes(d.key)) return;
+      props[d.key] = d.jenis;
+      // Buku rekening rekening baru menunjuk rekeningnya (bank.baru1).
+      if (d.owner) owners[d.key] = d.owner;
+    });
+    return { props, fs, owners };
+  };
+
   // Permintaan dikirim sebagai multipart: usulan teks dan berkas pengganti
   // berangkat bersama, jadi Procurement melihat isi perubahannya sejak awal.
   const submitRequest = async () => {
@@ -383,14 +511,15 @@ export default function VendorRegistrationDetailPage() {
     setRequesting(true);
     setError("");
     try {
+      const { props, fs, owners } = requestParts();
       const fd = new FormData();
       fd.append(
         "payload",
         JSON.stringify({
-          fields: changedProposals(data.vendor, proposals, files, data.blocks ?? [], reasons),
+          fields: changedProposals(data.vendor, props, fs, data.blocks ?? [], reasons, owners),
         })
       );
-      Object.entries(files).forEach(([key, file]) => fd.append(`file.${key}`, file));
+      Object.entries(fs).forEach(([key, file]) => fd.append(`file.${key}`, file));
 
       const res = await vendorFetch(`/api/vendor/registrations/${id}/edit-requests`, {
         method: "POST",
@@ -445,12 +574,12 @@ export default function VendorRegistrationDetailPage() {
 
   // Field yang akan ikut terbuka karena satu blok dengan yang dipilih.
   const extraByBlock = (data.blocks ?? []).flatMap((b) =>
-    b.fields.some((f) => picked.includes(f))
-      ? b.fields.filter((f) => !picked.includes(f) && data.fields.some((x) => x.key === f))
+    b.fields.some((f) => pickedAll.includes(f))
+      ? b.fields.filter((f) => !pickedAll.includes(f) && data.fields.some((x) => x.key === f))
       : []
   );
   const requiredDocs = (data.blocks ?? [])
-    .filter((b) => b.required_doc && picked.some((k) => blockOwns(b, k)))
+    .filter((b) => b.required_doc && pickedAll.some((k) => blockOwns(b, k)))
     .map((b) => b.required_doc as string);
 
   // Field alamat diedit lewat satu pemilih bertingkat. Pemimpinnya adalah field
@@ -474,7 +603,7 @@ export default function VendorRegistrationDetailPage() {
    */
   const canWrite = (fixKey: string) => {
     const review = reviewKeyOfFix(fixKey) || fixKey;
-    if (selecting) return picked.includes(review);
+    if (selecting) return pickedAll.includes(review);
     // Kolomnya sendiri diperiksa LEBIH DULU, barisnya belakangan.
     //
     // Verifikator boleh menolak satu rekening sambil menyebut bahwa yang salah
@@ -488,7 +617,7 @@ export default function VendorRegistrationDetailPage() {
     return Boolean(unlocked[fixKey]) || Boolean(unlocked[review]);
   };
 
-  const addressActive = (k: string) => Boolean(unlocked[k]) || (selecting && picked.includes(k));
+  const addressActive = (k: string) => Boolean(unlocked[k]) || (selecting && pickedAll.includes(k));
 
   const addressLead = ADDRESS_KEYS.find(
     (k) => addressActive(k) && data.fields.some((f) => f.key === k)
@@ -531,7 +660,7 @@ export default function VendorRegistrationDetailPage() {
     // Slot dokumen membawa jenisnya sebagai nilai usulan: itulah satu-satunya
     // penentu baris apa yang dibuat server nanti.
     if (isNewDocKey(key)) {
-      const jenis = data.fields.find((f) => f.key === key)?.label ?? "";
+      const jenis = docSlots.find((d) => d.key === key)?.jenis ?? "";
       setProposals((s) => (picked.includes(key) ? s : { ...s, [key]: jenis }));
     }
 
@@ -580,10 +709,10 @@ export default function VendorRegistrationDetailPage() {
    * mencentang satu data lagi.
    */
   const isClusterTail = (fields: FieldRef[], f: FieldRef) => {
-    if (!picked.includes(f.key)) return false;
+    if (!pickedAll.includes(f.key)) return false;
     const gk = groupKeyOf(f.key, data.blocks ?? []);
     const anggota = fields.filter(
-      (x) => picked.includes(x.key) && groupKeyOf(x.key, data.blocks ?? []) === gk
+      (x) => pickedAll.includes(x.key) && groupKeyOf(x.key, data.blocks ?? []) === gk
     );
     return anggota[anggota.length - 1]?.key === f.key;
   };
@@ -600,7 +729,8 @@ export default function VendorRegistrationDetailPage() {
     });
 
   // Usulan yang benar-benar berbeda dari isi sekarang.
-  const pendingChanges = changedProposals(v, proposals, files, data.blocks ?? [], reasons);
+  const request = requestParts();
+  const pendingChanges = changedProposals(v, request.props, request.fs, data.blocks ?? [], reasons);
   // Cluster yang benar-benar berubah — hanya itu yang perlu dijelaskan.
   const activeGroups = Array.from(
     new Set(pendingChanges.map((p) => groupKeyOf(p.key, data.blocks ?? [])))
@@ -615,8 +745,11 @@ export default function VendorRegistrationDetailPage() {
   const incompleteDrafts = draftRows.filter((d) => !newRowComplete(d.key, proposals));
 
   // Slot dokumen yang dicentang tetapi berkasnya belum dilampirkan. Tanpa
-  // berkas, dokumen baru tidak ada isinya sama sekali.
-  const docsWithoutFile = picked.filter((k) => isNewDocKey(k) && !files[k]);
+  // berkas, dokumen baru tidak ada isinya sama sekali; dokumen lama yang
+  // diwajibkan perubahan (buku rekening rekening yang diganti) harus berganti.
+  const docsWithoutFile = pickedAll.filter(
+    (k) => (isNewDocKey(k) || mandatoryDocKeys.includes(k)) && !files[k]
+  );
 
   const setReason = (group: string, value: string) =>
     setReasons((s) => ({ ...s, [group]: value }));
@@ -718,7 +851,8 @@ export default function VendorRegistrationDetailPage() {
                   block={blockOf(f.key)}
                   ready={isReady(f.key)}
                   selecting={selecting}
-                  picked={picked.includes(f.key)}
+                  picked={pickedAll.includes(f.key)}
+                  mandatoryDoc={mandatoryDocKeys.includes(f.key)}
                   willOpen={extraByBlock.includes(f.key)}
                   addressRole={
                     ADDRESS_KEYS.includes(f.key) && addressLead
@@ -759,7 +893,7 @@ export default function VendorRegistrationDetailPage() {
                       value={reasons[groupKeyOf(f.key, data.blocks ?? [])] ?? ""}
                       changed={changedInGroup(groupKeyOf(f.key, data.blocks ?? [])).length}
                       size={
-                        picked.filter(
+                        pickedAll.filter(
                           (k) => groupKeyOf(k, data.blocks ?? []) === groupKeyOf(f.key, data.blocks ?? [])
                         ).length
                       }
@@ -807,9 +941,9 @@ export default function VendorRegistrationDetailPage() {
               <StepChip
                 n={1}
                 label={t("Pilih data")}
-                value={tf("{n} dipilih", { n: picked.length })}
-                done={picked.length > 0}
-                active={picked.length === 0}
+                value={tf("{n} dipilih", { n: pickedAll.length })}
+                done={pickedAll.length > 0}
+                active={pickedAll.length === 0}
                 hint={t("Centang kotak di kiri data yang ingin diubah.")}
               />
               <StepChip
@@ -821,7 +955,7 @@ export default function VendorRegistrationDetailPage() {
                     : tf("{n} berubah", { n: pendingChanges.length })
                 }
                 done={pendingChanges.length > 0 && incompleteDrafts.length === 0}
-                active={picked.length > 0 && (pendingChanges.length === 0 || incompleteDrafts.length > 0)}
+                active={pickedAll.length > 0 && (pendingChanges.length === 0 || incompleteDrafts.length > 0)}
                 hint={t("Kotak isian muncul di baris yang dicentang; anggota cluster lain tekan Ubah data ini.")}
               />
               <StepChip
@@ -875,7 +1009,7 @@ export default function VendorRegistrationDetailPage() {
                       ? t("Ada dokumen baru yang berkasnya belum dilampirkan")
                       : incompleteDrafts.length > 0
                       ? t("Masih ada data baru yang kolom wajibnya belum lengkap")
-                      : picked.length === 0
+                      : pickedAll.length === 0
                       ? t("Centang dulu data yang ingin diubah")
                       : pendingChanges.length === 0
                         ? t("Belum ada isi yang berbeda dari data sekarang")
@@ -1118,6 +1252,7 @@ function FieldRow({
   ready,
   selecting,
   picked,
+  mandatoryDoc,
   willOpen,
   addressRole,
   token,
@@ -1148,6 +1283,11 @@ function FieldRow({
   ready: boolean;
   selecting: boolean;
   picked: boolean;
+  /**
+   * true = slot dokumen yang menjadi wajib karena usulan perubahan (mis.
+   * Non-PKP → PKP mewajibkan SPPKP). Selalu terpilih dan tidak bisa dilepas.
+   */
+  mandatoryDoc: boolean;
   /** true = akan ikut terbuka karena satu blok dengan yang dipilih. */
   willOpen: boolean;
   /** lead = merender pemilih wilayah; follower = ikut diatur pemilih itu. */
@@ -1213,7 +1353,7 @@ function FieldRow({
    * penolakan, yang terbuka sudah dipilih verifikator, dan menyembunyikannya
    * berarti menyembunyikan justru yang wajib dikerjakan.
    */
-  const collapsed = proposing && !opened && !isDraft;
+  const collapsed = proposing && !opened && !isDraft && !mandatoryDoc;
   // Data baru selalu terbuka: ia ada justru untuk diisi.
   const editing = (Boolean(reason) || proposing || isDraft) && !collapsed;
   const store = proposing ? proposals : edits;
@@ -1278,7 +1418,7 @@ function FieldRow({
       }`}
     >
       <div className="flex items-start gap-3">
-        {selectable && (
+        {selectable && !mandatoryDoc && (
           <input
             type="checkbox"
             className="mt-1 h-4 w-4 shrink-0 accent-jne-red"
@@ -1344,6 +1484,11 @@ function FieldRow({
                 {t(isNewDoc ? "Belum diunggah — opsional" : "Bisa ditambahkan")}
               </span>
             )}
+            {mandatoryDoc && (
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-red">
+                {t("Wajib diunggah")}
+              </span>
+            )}
             {isDraft && (
               <>
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
@@ -1378,7 +1523,11 @@ function FieldRow({
             )}
           </div>
 
-          {isNewDoc ? (
+          {isNewDoc && mandatoryDoc ? (
+            <p className="mt-0.5 text-sm text-jne-red">
+              {t("Perubahan yang Anda ajukan mewajibkan dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.")}
+            </p>
+          ) : isNewDoc ? (
             <p className="mt-0.5 text-sm italic text-zinc-400">
               {t("Dokumen ini tidak wajib dan belum pernah diunggah. Centang bila ingin melampirkannya sekarang.")}
             </p>
@@ -1390,6 +1539,11 @@ function FieldRow({
             <>
               <FieldValue field={field} />
               <FieldWarning field={field} />
+              {mandatoryDoc && (
+                <p className="mt-1 text-xs text-jne-red">
+                  {t("Perubahan yang Anda ajukan mewajibkan berkas baru untuk dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.")}
+                </p>
+              )}
             </>
           )}
 

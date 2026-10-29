@@ -27,7 +27,10 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+
+	"backend/internal/model"
 )
 
 // newRowMarker mengawali bagian id pada key data baru.
@@ -70,17 +73,58 @@ func IsNewDocKey(key string) bool {
 }
 
 // insertNewDocument mencatat dokumen yang baru diunggah lewat permintaan ubah.
-func insertNewDocument(tx *sql.Tx, vendorID int, docType, fileName, storedName string) error {
+// bankAccountID terisi untuk dokumen milik satu rekening (buku rekening).
+func insertNewDocument(tx *sql.Tx, vendorID int, docType, fileName, storedName string, bankAccountID *int) error {
 	if strings.TrimSpace(docType) == "" {
 		return errors.New("Jenis dokumen baru tidak disebutkan")
 	}
 	if _, err := tx.Exec(`INSERT INTO vendor_documents
-		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to)
-		VALUES ($1,$2,'',$3,$4,NULL,NULL)`,
-		vendorID, docType, fileName, storedName); err != nil {
+		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, bank_account_id)
+		VALUES ($1,$2,'',$3,$4,NULL,NULL,$5)`,
+		vendorID, docType, fileName, storedName, bankAccountID); err != nil {
 		return errors.New("Gagal menambahkan dokumen baru")
 	}
 	return nil
+}
+
+// checkDocOwner memastikan pemilik dokumen baru memang ada: rekening vendor
+// ini, atau rekening baru yang diajukan bersamaan.
+func checkDocOwner(v *model.Vendor, owner string, sent map[string]string) (string, error) {
+	if owner == "" {
+		return "", nil
+	}
+	p := strings.Split(owner, ".")
+	if len(p) == 2 && p[0] == "bank" {
+		if strings.HasPrefix(p[1], newRowMarker) {
+			for k := range sent {
+				if strings.HasPrefix(k, owner+".") {
+					return owner, nil
+				}
+			}
+		} else if id, err := strconv.Atoi(p[1]); err == nil {
+			for _, b := range v.BankAccounts {
+				if b.ID == id {
+					return owner, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("Rekening pemilik dokumen tidak ditemukan: %s", owner)
+}
+
+// docOwnerBank menerjemahkan pemilik dokumen menjadi id rekening saat
+// disetujui. idBaru = rekening yang baru saja dibuat permintaan yang sama.
+func docOwnerBank(owner string, idBaru map[string]int) (*int, error) {
+	if owner == "" {
+		return nil, nil
+	}
+	if id, ok := idBaru[owner]; ok {
+		return &id, nil
+	}
+	if id, err := strconv.Atoi(strings.TrimPrefix(owner, "bank.")); err == nil && strings.HasPrefix(owner, "bank.") {
+		return &id, nil
+	}
+	return nil, fmt.Errorf("Rekening pemilik dokumen tidak ditemukan: %s", owner)
 }
 
 // IsNewRowReviewKey sama, untuk key review (<jenis>.baru<N>).
@@ -165,14 +209,17 @@ func ValidateNewRow(reviewKey string, cols map[string]string) error {
 //
 // Mengembalikan keterangan singkat untuk riwayat perubahan, supaya "kontak
 // ditambahkan" bisa ditelusuri sama seperti "nomor telepon diubah".
-func insertNewRow(tx *sql.Tx, vendorID int, reviewKey string, cols map[string]string) (string, error) {
+//
+// Id baris barunya ikut dikembalikan: dokumen milik rekening baru menunjuknya.
+func insertNewRow(tx *sql.Tx, vendorID int, reviewKey string, cols map[string]string) (string, int, error) {
 	switch strings.SplitN(reviewKey, ".", 2)[0] {
 	case "contact":
-		return insertContactRow(tx, vendorID, cols)
+		ringkas, err := insertContactRow(tx, vendorID, cols)
+		return ringkas, 0, err
 	case "bank":
 		return insertBankRow(tx, vendorID, cols)
 	default:
-		return "", fmt.Errorf("Jenis data baru tidak dikenal: %s", reviewKey)
+		return "", 0, fmt.Errorf("Jenis data baru tidak dikenal: %s", reviewKey)
 	}
 }
 
@@ -193,7 +240,7 @@ func insertContactRow(tx *sql.Tx, vendorID int, cols map[string]string) (string,
 	return strings.TrimSpace(full + " · " + cols["contact_type"]), nil
 }
 
-func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, error) {
+func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, int, error) {
 	code3 := cols["bank_code3"]
 	if strings.TrimSpace(code3) == "" {
 		// Klien lama tidak mengirim singkatannya. Nama banknya sendiri jadi
@@ -201,18 +248,20 @@ func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, er
 		code3 = cols["bank_group"]
 	}
 
-	if _, err := tx.Exec(`INSERT INTO vendor_bank_accounts
+	var id int
+	if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
 		(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
 		 bank_account_number, bank_currency, bank_country, sort_order)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
-		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_bank_accounts WHERE vendor_id = $1), 0))`,
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_bank_accounts WHERE vendor_id = $1), 0))
+		RETURNING id`,
 		vendorID, cols["bank_group"], code3,
 		BankDisplayName(code3, cols["bank_account_number"]),
 		cols["bank_account_name"], cols["bank_account_number"],
-		cols["bank_currency"], countryOr(cols["bank_country"])); err != nil {
-		return "", errors.New("Gagal menambahkan rekening baru")
+		cols["bank_currency"], countryOr(cols["bank_country"])).Scan(&id); err != nil {
+		return "", 0, errors.New("Gagal menambahkan rekening baru")
 	}
-	return strings.TrimSpace(cols["bank_group"] + " · " + cols["bank_account_number"]), nil
+	return strings.TrimSpace(cols["bank_group"] + " · " + cols["bank_account_number"]), id, nil
 }
 
 // groupNewRows memilah kolom-kolom data baru menurut barisnya.

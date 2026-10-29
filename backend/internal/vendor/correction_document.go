@@ -15,7 +15,9 @@ package vendor
 // permintaan ubah data (replaceDocumentFile).
 
 import (
+	"database/sql"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -70,6 +72,11 @@ func CorrectDocument(c *gin.Context) {
 		return
 	}
 
+	if k := outsideScope(v, auth.Role(c), []string{fmt.Sprintf("document.%d", docID)}); k != "" {
+		httpx.Forbidden(c, outsideScopeMessage(v, k))
+		return
+	}
+
 	file, err := c.FormFile("file")
 	if err != nil {
 		httpx.BadRequest(c, "Berkas tidak ditemukan")
@@ -93,55 +100,107 @@ func CorrectDocument(c *gin.Context) {
 		return
 	}
 
+	staf := auth.Username(c)
+	if CorrectionNeedsApproval(auth.Role(c)) {
+		proposeDocumentCorrection(c, v, docID, oldFile, file.Filename, storedName, staf, auth.Role(c))
+		return
+	}
+	rolesToRedo, err := applyDocumentCorrection(v, docID, file.Filename, storedName, staf, "", nil)
+	if err != nil {
+		respondCorrectionError(c, "vendor.CorrectDocument", err)
+		return
+	}
+	httpx.OK(c, gin.H{
+		"ok":            true,
+		"recheck_roles": rolesToRedo,
+		"message":       correctionMessage(1, rolesToRedo),
+	})
+}
+
+// applyDocumentCorrection memasang berkas pengganti pada dokumen registrasi,
+// dengan akibat yang sama dengan applyCorrection. Berkas penggantinya sudah
+// tersimpan di storage; bila pemasangannya gagal sebelum commit, berkas itu
+// dibuang di sini.
+//
+// expectOld (boleh "") = nama berkas lama saat penggantiannya diajukan.
+func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName, editor, expectOld string,
+	inTx func(*sql.Tx) error) ([]string, error) {
+	id := v.ID
 	key := "document." + strconv.Itoa(docID)
 	label := FieldLabel(v, key)
-	staf := auth.Username(c)
+
+	committed := false
+	defer func() {
+		if !committed {
+			storage.Remove(storedName)
+		}
+	}()
 
 	tx, err := database.DB.Begin()
 	if err != nil {
-		storage.Remove(storedName)
-		httpx.Internal(c, "vendor.CorrectDocument/begin", err)
-		return
+		return nil, err
 	}
 	defer tx.Rollback()
 
-	if err := replaceDocumentFile(tx, id, key, file.Filename, storedName); err != nil {
-		storage.Remove(storedName)
-		httpx.BadRequest(c, err.Error())
-		return
+	var oldFile string
+	if err := tx.QueryRow(
+		`SELECT file_name FROM vendor_documents WHERE id = $1 AND vendor_id = $2`,
+		docID, id).Scan(&oldFile); err != nil {
+		return nil, &correctionError{http.StatusNotFound, "Dokumen tidak ditemukan pada registrasi ini"}
 	}
-	LogFieldChange(tx, id, v.Revision, key, label, oldFile, file.Filename, staf+" ("+ActorStaff+")")
+	if expectOld != "" && oldFile != expectOld {
+		return nil, &correctionError{http.StatusConflict, fmt.Sprintf(
+			"Berkas %s sudah diganti sejak usulan ini diajukan (sekarang: %s). "+
+				"Tolak usulan ini dan minta pengusulnya mengajukan ulang.", label, oldFile)}
+	}
+	// inTx lebih dulu: replaceDocumentFile langsung membuang berkas lama dari
+	// storage, jadi tidak boleh ada lagi langkah yang bisa gagal sesudahnya.
+	if inTx != nil {
+		if err := inTx(tx); err != nil {
+			return nil, err
+		}
+	}
+	// Sama dengan edit data (applyCorrection): registrasi yang sudah disetujui
+	// menahan berkas lamanya sampai verifikasi ulang memutuskan berkas baru.
+	simpan := v.Status == workflow.StatusApproved
+	if simpan {
+		if err := rememberStaffEdit(tx, id, key, editor); err != nil {
+			return nil, err
+		}
+	}
+	LogFieldChange(tx, id, v.Revision, key, label, oldFile, fileName, editor+" ("+ActorStaff+")")
+	if err := replaceDocumentFile(tx, id, key, fileName, storedName, !simpan); err != nil {
+		return nil, &correctionError{http.StatusBadRequest, err.Error()}
+	}
+	berubah := []model.EditRequestField{{
+		FieldKey: key, Label: label, OldValue: oldFile, NewValue: fileName, Requested: true,
+	}}
+	if simpan {
+		if err := recordStaffEditChanges(tx, id, berubah); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
-		httpx.Internal(c, "vendor.CorrectDocument/commit", err)
-		return
+		return nil, err
 	}
+	committed = true
 
 	fresh, err := LoadByID(id)
 	if err != nil || fresh == nil {
-		httpx.Internal(c, "vendor.CorrectDocument/reload", err)
-		return
+		return nil, fmt.Errorf("baca ulang vendor %d: %v", id, err)
 	}
 	rolesToRedo, err := reopenForCorrection(fresh)
 	if err != nil {
-		httpx.Internal(c, "vendor.CorrectDocument/reopen", err)
-		return
+		return nil, err
 	}
 
 	catatan := label
 	if len(rolesToRedo) > 0 {
 		catatan += " — perlu dicek ulang."
 	}
-	LogEvent(database.DB, id, v.Revision, "Data dikoreksi tim internal", catatan, staf)
+	LogEvent(database.DB, id, v.Revision, "Data dikoreksi tim internal", catatan, editor)
 
-	berubah := []model.EditRequestField{{
-		FieldKey: key, Label: label, OldValue: oldFile, NewValue: file.Filename, Requested: true,
-	}}
-	notifyReviewers(fresh, rolesToRedo, berubah, staf+" ("+ActorStaff+")")
+	notifyReviewers(fresh, rolesToRedo, berubah, editor+" ("+ActorStaff+")")
 	mailer.DataCorrectedByStaff(NotifyEmail(fresh), fresh, berubah)
-
-	httpx.OK(c, gin.H{
-		"ok":            true,
-		"recheck_roles": rolesToRedo,
-		"message":       correctionMessage(1, rolesToRedo),
-	})
+	return rolesToRedo, nil
 }

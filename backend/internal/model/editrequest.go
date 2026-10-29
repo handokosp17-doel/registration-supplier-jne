@@ -77,6 +77,9 @@ type EditRequestFieldInput struct {
 	// Reason diisi per paket: seluruh anggota satu blok mengirim alasan yang
 	// sama, sedangkan data yang berdiri sendiri punya alasannya masing-masing.
 	Reason string `json:"reason"`
+	// Owner hanya untuk dokumen baru: rekening pemiliknya ("bank.<id>" atau
+	// "bank.baru<N>"). Kosong = dokumen milik vendor.
+	Owner string `json:"owner"`
 }
 
 // EditRequestInput = pengajuan dari supplier.

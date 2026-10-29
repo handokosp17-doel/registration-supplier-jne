@@ -23,7 +23,7 @@ import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDr
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
-import { BOQ_DOC_TYPES, DOC_TYPES } from "@/lib/documentTypes";
+import { BOQ_DOC_TYPES, DOC_TYPES, validFromRequired } from "@/lib/documentTypes";
 import { apiFetch } from "@/lib/apiBase";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
@@ -1081,7 +1081,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
           {adaBerkas && perluMasaBerlaku && (
             <>
-              <Field label={t("Berlaku Dari")}>
+              {/* SKB: tanggal mulainya ikut wajib — pembebasannya hanya berlaku
+                  untuk pembayaran di dalam masa itu. */}
+              <Field label={t("Berlaku Dari")} required={validFromRequired(docType)}>
                 <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
               </Field>
               {/* Wajib karena berkasnya sudah dilampirkan: dokumen bermasa
@@ -1320,6 +1322,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       const d = getDoc(docType);
       if (d.file && isExpiryDoc(docType) && !d.validTo) {
         return tf('Dokumen "{doc}" wajib mengisi Tanggal Berakhir/Berlaku Sampai.', { doc: t(docType) });
+      }
+      if (d.file && validFromRequired(docType) && !d.validFrom) {
+        return tf('Dokumen "{doc}" wajib mengisi Berlaku Dari.', { doc: t(docType) });
+      }
+      if (d.file && d.validFrom && d.validTo && d.validTo < d.validFrom) {
+        return tf('Dokumen "{doc}": Berlaku Sampai tidak boleh sebelum Berlaku Dari.', { doc: t(docType) });
       }
     }
 

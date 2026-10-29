@@ -12,7 +12,7 @@
 // berada serta apa yang masih tersisa.
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldRef, FieldReview, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
+import { FieldRef, FieldReview, FieldReviewEvent, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
 import { adminFetch, hasAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
@@ -70,6 +70,13 @@ export default function ReviewPanel({
 
   const myKeys = useMemo(() => new Set(data.my_field_keys), [data.my_field_keys]);
 
+  // Persetujuan dari putaran sebelumnya atas data yang tidak berubah: terkunci,
+  // tidak diperiksa ulang. Server menolak perubahan atasnya dengan aturan yang sama.
+  const lockedKeys = useMemo(
+    () => new Set(data.reviews.filter((r) => r.locked && myKeys.has(r.field_key)).map((r) => r.field_key)),
+    [data.reviews, myKeys]
+  );
+
   // Field otomatis tidak masuk panel verifikasi: tidak ada yang bisa dicentang
   // dari nilai buatan sistem, dan kalau ikut tampil, penghitung "sisa data"
   // pada navigasi tidak akan pernah bisa mencapai nol.
@@ -116,6 +123,8 @@ export default function ReviewPanel({
   // supaya approver tahu mana yang sedang ditunggu keputusannya, dan mana yang
   // memang sudah selesai dan tidak perlu disentuh lagi.
   const pendingEdit = new Set(data.pending_edit_keys ?? []);
+  const pendingFix = new Set(data.pending_correction_keys ?? []);
+  const staffEdits = data.staff_edit_keys ?? {};
 
   // Pada putaran perbaikan, data yang sudah disetujui sebelumnya tetap sah dan
   // keputusannya sudah terisi. Jadi field bagian saya yang BELUM berkeputusan
@@ -127,6 +136,7 @@ export default function ReviewPanel({
 
   const toggle = (key: string, status: ReviewStatus) =>
     setDecisions((prev) => {
+      if (lockedKeys.has(key)) return prev;
       // Klik ulang pada pilihan yang sama membatalkan keputusan.
       if (prev[key]?.status === status) {
         const next = { ...prev };
@@ -257,7 +267,7 @@ export default function ReviewPanel({
               <>
                 Cukup periksa <span className="font-bold">{recheckCount} data</span> bertanda{" "}
                 <span className="rounded bg-amber-200/70 px-1 py-0.5 font-bold">Perlu dicek ulang</span> — sisanya
-                sudah Anda setujui pada putaran sebelumnya dan tidak berubah.
+                sudah disetujui pada putaran sebelumnya, tidak berubah, dan keputusannya terkunci.
               </>
             ) : (
               <>Tidak ada data bagian Anda yang perlu dicek ulang. Langsung kunci saja.</>
@@ -295,7 +305,10 @@ export default function ReviewPanel({
               ✓ Setujui sisanya
             </button>
             <button
-              onClick={() => setDecisions({})}
+              onClick={() =>
+                // Yang terkunci tidak ikut dikosongkan: keputusannya bukan milik putaran ini.
+                setDecisions((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => lockedKeys.has(k))))
+              }
               className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-500 hover:text-jne-navy"
             >
               Reset
@@ -331,6 +344,8 @@ export default function ReviewPanel({
                     mine={myKeys.has(f.key)}
                     editable={editable}
                     recheck={needsRecheck(f.key)}
+                    locked={lockedKeys.has(f.key)}
+                    history={data.decision_history?.[f.key]}
                     decision={decisions[f.key]}
                     otherDecision={othersDecisions[f.key]}
                     onToggle={(status) => toggle(f.key, status)}
@@ -340,6 +355,9 @@ export default function ReviewPanel({
                     pendingEdit={pendingEdit.has(f.key)}
                     vendor={data.vendor}
                     canFix={data.can_correct && data.vendor.status !== "submitted"}
+                    fixNeedsApproval={data.correction_needs_approval ?? true}
+                    pendingFix={pendingFix.has(f.key)}
+                    staffEditBy={staffEdits[f.key]}
                     onFixed={(pesan) => {
                       if (pesan) setInfo(pesan);
                       onDecided();
@@ -614,6 +632,8 @@ function FieldRow({
   mine,
   editable,
   recheck,
+  locked,
+  history,
   decision,
   otherDecision,
   onToggle,
@@ -623,14 +643,26 @@ function FieldRow({
   pendingEdit,
   vendor,
   canFix,
+  fixNeedsApproval,
+  pendingFix,
+  staffEditBy,
   onFixed,
   onSessionExpired,
 }: {
   field: FieldRef;
   token: string;
   vendor: Vendor;
-  /** Tim verifikator & penyelia boleh mengedit; server menegakkan batas yang sama. */
+  /**
+   * Akun ini boleh mengedit registrasi. Tombolnya hanya muncul pada data bagian
+   * tim sendiri (mine); server menegakkan batas yang sama.
+   */
   canFix: boolean;
+  /** Edit dari akun ini menunggu persetujuan superadmin dulu. */
+  fixNeedsApproval: boolean;
+  /** Data ini punya usulan edit tim internal yang belum diputuskan. */
+  pendingFix: boolean;
+  /** Pengedit, bila data ini sedang dicek ulang karena edit tim internal. */
+  staffEditBy?: string;
   onFixed: (message: string) => void;
   onSessionExpired: () => void;
   mine: boolean;
@@ -639,6 +671,10 @@ function FieldRow({
   pendingEdit: boolean;
   /** true bila data ini perlu dicek ulang pada putaran perbaikan. */
   recheck: boolean;
+  /** Disetujui pada putaran sebelumnya dan datanya tidak berubah: keputusannya terkunci. */
+  locked: boolean;
+  /** Seluruh keputusan yang pernah disimpan untuk data ini, dari yang paling lama. */
+  history?: FieldReviewEvent[];
   decision?: Decision;
   otherDecision?: FieldReview;
   onToggle: (status: ReviewStatus) => void;
@@ -654,7 +690,7 @@ function FieldRow({
       : undefined;
   const rejected = shown?.status === "rejected";
   const approved = shown?.status === "approved";
-  const canEdit = mine && editable;
+  const canEdit = mine && editable && !locked;
 
   // Kotak koreksi dibuka dari baris ini, bukan dari dalam komponennya: tombolnya
   // duduk di kolom kanan, kotaknya melebar penuh di bawah baris.
@@ -686,8 +722,30 @@ function FieldRow({
                 Perlu dicek ulang
               </span>
             )}
+            {locked && mine && (
+              <span
+                className="rounded bg-zinc-200/80 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600"
+                title="Disetujui pada putaran sebelumnya dan datanya tidak berubah"
+              >
+                Terkunci · disetujui sebelumnya
+              </span>
+            )}
+            {staffEditBy !== undefined && (
+              <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900">
+                Hasil edit tim internal{staffEditBy ? ` · ${staffEditBy}` : ""}
+              </span>
+            )}
           </p>
           <FieldValue field={field} />
+          {/* Menolak hasil edit tim internal membatalkan editnya, bukan
+              mengembalikannya ke supplier — verifikator perlu tahu itu
+              sebelum mencentang Tolak. */}
+          {staffEditBy !== undefined && canEdit && (
+            <p className={`mt-1 text-[11px] ${rejected ? "font-semibold text-jne-red" : "text-zinc-500"}`}>
+              Bila ditolak, edit ini dibatalkan dan data kembali ke isi sebelum edit. Supplier tidak
+              diminta memperbaiki.
+            </p>
+          )}
           <FieldWarning field={field} />
 
           {/* fileName memakai stored_name karena ekstensinya terjamin utuh. */}
@@ -702,12 +760,22 @@ function FieldRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-3 text-xs">
-          {/* Koreksi berdiri di luar Setuju/Tolak, dan sengaja terlihat oleh
-              Procurement bahkan pada bagian milik tim lain: salah ketik nomor
-              rekening ditemukan oleh siapa pun yang membacanya, dan yang boleh
-              memperbaikinya tetap satu pintu. */}
-          {canFix && !fixing && (fixKeysOf(field.key).length > 0 || isDocumentKey(field.key)) && (
-            <StaffFixButton onOpen={() => setFixing(true)} />
+          {/* Koreksi berdiri di luar Setuju/Tolak, dan hanya pada data bagian
+              tim sendiri: Procurement mengedit Supplier Identity, Tax data
+              perpajakan, Treasury rekening. Data tim lain cukup dibaca. */}
+          {/* Satu usulan per data: selama yang pertama belum diputuskan
+              superadmin, tombolnya diganti penanda. */}
+          {pendingFix ? (
+            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+              Edit menunggu Head
+            </span>
+          ) : (
+            canFix &&
+            mine &&
+            !fixing &&
+            (fixKeysOf(field.key).length > 0 || isDocumentKey(field.key)) && (
+              <StaffFixButton onOpen={() => setFixing(true)} />
+            )
           )}
           {canEdit ? (
             <>
@@ -783,10 +851,11 @@ function FieldRow({
           enam kolom, dan menolak salah satunya dulu berarti supplier disuruh
           meninjau ulang kelimanya. Tidak mencentang apa pun tetap sah dan
           artinya seluruh baris, persis seperti sebelum ini ada. */}
-      {canFix && fixing && (
+      {canFix && mine && fixing && (
         <StaffFieldFix
           vendor={vendor}
           field={field}
+          needsApproval={fixNeedsApproval}
           onSaved={(pesan) => {
             setFixing(false);
             onFixed(pesan);
@@ -842,7 +911,35 @@ function FieldRow({
           {shown.note}
         </p>
       )}
+      {history && history.length > 1 && <DecisionHistory history={history} />}
     </li>
+  );
+}
+
+/**
+ * Jejak keputusan sebuah data. Hanya muncul bila keputusannya pernah berganti
+ * atau diulang di putaran lain — satu entri saja sama dengan yang sudah tampil.
+ */
+function DecisionHistory({ history }: { history: FieldReviewEvent[] }) {
+  return (
+    <details className="mt-2 text-[11px] text-zinc-500">
+      <summary className="cursor-pointer select-none font-semibold text-jne-navy/70 hover:text-jne-navy">
+        Riwayat keputusan ({history.length})
+      </summary>
+      <ol className="mt-1.5 space-y-1 border-l-2 border-jne-border pl-3">
+        {[...history].reverse().map((e, i) => (
+          <li key={i}>
+            <span className={`font-bold ${e.status === "rejected" ? "text-jne-red" : "text-emerald-700"}`}>
+              {e.status === "rejected" ? "Ditolak" : "Disetujui"}
+            </span>
+            {" · "}
+            {e.role_label} · {e.reviewer} · {e.decided_at}
+            {i === 0 && <span className="ml-1 text-zinc-400">(terbaru)</span>}
+            {e.note && <span className="block text-zinc-600">Alasan: {e.note}</span>}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

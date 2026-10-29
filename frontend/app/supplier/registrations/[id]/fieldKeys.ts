@@ -161,9 +161,10 @@ export function changedProposals(
   proposals: Record<string, string>,
   files: Record<string, File>,
   blocks: FieldBlock[] = [],
-  reasons: Record<string, string> = {}
-): { key: string; new_value: string; reason: string }[] {
-  const out: { key: string; new_value: string; reason: string }[] = [];
+  reasons: Record<string, string> = {},
+  owners: Record<string, string> = {}
+): { key: string; new_value: string; reason: string; owner?: string }[] {
+  const out: { key: string; new_value: string; reason: string; owner?: string }[] = [];
   const reasonFor = (key: string) => reasons[groupKeyOf(key, blocks)] ?? "";
 
   Object.entries(withPairedBankCode(proposals)).forEach(([key, value]) => {
@@ -180,11 +181,14 @@ export function changedProposals(
   // Untuk dokumen BARU, nilainya adalah jenis dokumennya — itulah yang
   // menentukan baris apa yang dibuat server nanti. Untuk penggantian berkas
   // dokumen lama, nilainya kosong karena jenisnya sudah melekat pada barisnya.
+  //
+  // Dokumen baru milik satu rekening membawa pemiliknya (bank.4 / bank.baru1).
   Object.keys(files).forEach((key) =>
     out.push({
       key,
       new_value: isNewDocKey(key) ? (proposals[key] ?? "").trim() : "",
       reason: reasonFor(key),
+      ...(owners[key] ? { owner: owners[key] } : {}),
     })
   );
 

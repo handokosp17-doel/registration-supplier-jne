@@ -17,15 +17,28 @@
 // verifikator tidak menemukan pintu yang setiap kali dibuka menjawab "bukan
 // untuk registrasi ini".
 //
-// Tidak ada formulir "Tambah dokumen": daftar dokumen vendor impor sudah
-// ditentukan saat impor, dengan aturan dokumen wajib yang sama dengan input
-// manual (importer.periksaDokumen). Yang tersisa di sini mengunggah berkas
-// untuk baris yang sudah ada. Menghapus pun tidak ditawarkan: dokumen yang
-// terhapus tidak bisa ditambahkan kembali dari sini.
+// Daftar dokumennya dihitung server dari isian vendornya (`required`, lihat
+// vendor.RequiredDocSlots): NPWP & KTP, NIB / Non PKP / SPPKP sesuai jenisnya,
+// dokumen yang disyaratkan objek pajak, serta buku rekening dan surat
+// pernyataan bank untuk SETIAP rekening. Berkas impor tidak lagi membawa sheet
+// dokumen — nomor dan masa berlakunya diisi di sini, bersamaan dengan
+// berkasnya, karena di sinilah dokumennya sedang dipegang orang.
+//
+// Dokumen opsional (mis. Akta Pendirian) ditambahkan lewat "Tambah dokumen
+// lain" — dulu jalannya lewat sheet dokumen di berkas impor. Pilihannya daftar
+// jenis dokumen yang sama dengan formulir, ditambah jenis yang dibuat
+// superadmin, dikurangi yang sudah ada di kartu: jenis yang sudah ada cukup
+// diganti berkasnya, bukan ditambah kembar.
+//
+// Dokumen di luar daftar wajib (yang opsional, atau baris lama dari impor
+// sebelum ini) tampil di bawahnya dan bisa diganti berkasnya. Menghapus tidak
+// ditawarkan.
 
 import { useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
-import { VendorDocument } from "@/lib/types";
+import { RequiredDocSlot, VendorDocument } from "@/lib/types";
+import { DOC_TYPES, validFromRequired } from "@/lib/documentTypes";
+import { useOptions } from "@/lib/options";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
 import { canSetValidity } from "./ValidityCard";
 
@@ -33,6 +46,7 @@ export default function StaffDocumentsCard({
   vendorId,
   importedBy,
   documents,
+  required,
   myRole,
   onSaved,
   onSessionExpired,
@@ -41,6 +55,8 @@ export default function StaffDocumentsCard({
   vendorId: number;
   importedBy: string;
   documents: VendorDocument[];
+  /** Dokumen wajib menurut isian vendornya, dari server. */
+  required: RequiredDocSlot[];
   myRole: string;
   onSaved: () => void;
   onSessionExpired: () => void;
@@ -55,16 +71,24 @@ export default function StaffDocumentsCard({
   embedded?: boolean;
 }) {
   const boleh = canSetValidity(myRole);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const docOptions = useOptions("document_type");
 
   // Vendor biasa tidak menampilkan kartu ini sama sekali.
   if (!importedBy) return null;
 
+  const rows = pairSlots(required, documents);
+  const kurang = rows.filter((r) => r.slot && !r.doc?.stored_name).length;
+  // Dokumen rekening tidak ditawarkan: keduanya selalu sudah ada per rekening.
+  const bankDocs = required.filter((r) => r.bank_account_id !== null).map((r) => r.doc_type);
+  const opsional = [...DOC_TYPES, ...docOptions.map((o) => o.code)].filter(
+    (t, i, all) =>
+      all.findIndex((x) => sameType(x, t)) === i &&
+      !bankDocs.some((b) => sameType(b, t)) &&
+      !rows.some((r) => sameType(r.docType, t))
+  );
+
   const kirim = async (form: FormData) => {
-    setBusy(true);
-    setError("");
     setNote("");
     try {
       const res = await adminFetch(`/api/vendors/${vendorId}/staff-documents`, {
@@ -76,10 +100,11 @@ export default function StaffDocumentsCard({
       setNote("Dokumen tersimpan.");
       onSaved();
     } catch (e) {
-      if (isSessionExpired(e)) return onSessionExpired();
-      setError(e instanceof Error ? e.message : "Gagal mengunggah");
-    } finally {
-      setBusy(false);
+      if (isSessionExpired(e)) {
+        onSessionExpired();
+        return;
+      }
+      throw e;
     }
   };
 
@@ -94,9 +119,9 @@ export default function StaffDocumentsCard({
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-jne-navy">Dokumen Vendor</h3>
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-zinc-500">
-              Vendor ini masuk lewat impor master data, jadi dokumennya tidak ikut terbawa — berkas tidak bisa disimpan
-              di dalam sel Excel. Unggah berkasnya di sini. Setiap unggahan dan penggantian tercatat di Riwayat
-              Perubahan.
+              Vendor ini masuk lewat impor master data, jadi dokumennya tidak ikut terbawa. Daftar di bawah dihitung
+              dari datanya — negara, tipe supplier, status PKP, objek pajak, dan rekening. Unggah berkasnya sekaligus
+              isi nomor dan masa berlakunya. Setiap unggahan tercatat di Riwayat Perubahan.
             </p>
           </div>
           <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
@@ -105,80 +130,295 @@ export default function StaffDocumentsCard({
         </div>
       )}
 
-      {error && <p className="mt-3 text-xs font-semibold text-jne-red">{error}</p>}
       {note && <p className="mt-3 text-xs font-semibold text-emerald-700">{note}</p>}
+      {kurang > 0 && (
+        <p className="mt-3 text-xs font-semibold text-amber-700">{kurang} dokumen wajib belum diunggah.</p>
+      )}
 
       <div className="mt-4 flex flex-col gap-2">
-        {documents.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-jne-border px-4 py-6 text-center text-xs text-zinc-400">
             Belum ada dokumen.
           </p>
         ) : (
-          documents.map((d) => (
-            <DocRow key={d.id} doc={d} boleh={boleh} busy={busy} onReplace={kirim} />
-          ))
+          rows.map((r) => <DocRow key={r.key} row={r} boleh={boleh} onSubmit={kirim} />)
         )}
       </div>
 
+      {boleh && opsional.length > 0 && <AddDocument types={opsional} onSubmit={kirim} />}
     </section>
   );
 }
 
+interface Row {
+  key: string;
+  docType: string;
+  /** Dokumen wajib yang diwakili baris ini; null = dokumen di luar daftar wajib. */
+  slot: RequiredDocSlot | null;
+  doc: VendorDocument | null;
+}
+
+const sameType = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Memasangkan tiap dokumen wajib dengan dokumen yang sudah ada.
+ *
+ * Dokumen rekening dicocokkan menurut rekeningnya. Baris lama yang belum
+ * terikat rekening (bank_account_id kosong) dianggap milik rekening pertama
+ * yang belum punya — vendor dengan satu rekening memang tidak perlu
+ * menyebutnya.
+ */
+function pairSlots(required: RequiredDocSlot[], documents: VendorDocument[]): Row[] {
+  const used = new Set<number>();
+  const take = (pred: (d: VendorDocument) => boolean) => {
+    // Yang sudah berberkas didahulukan atas baris kosong berjenis sama.
+    const cands = documents.filter((d) => !used.has(d.id) && pred(d));
+    const d = cands.find((x) => x.stored_name) ?? cands[0] ?? null;
+    if (d) used.add(d.id);
+    return d;
+  };
+
+  const rows: Row[] = required.map((slot, i) => {
+    const doc =
+      slot.bank_account_id === null
+        ? take((d) => sameType(d.doc_type, slot.doc_type))
+        : (take((d) => sameType(d.doc_type, slot.doc_type) && d.bank_account_id === slot.bank_account_id) ??
+          take((d) => sameType(d.doc_type, slot.doc_type) && d.bank_account_id === null));
+    return { key: `slot-${i}`, docType: slot.doc_type, slot, doc };
+  });
+  for (const d of documents) {
+    if (!used.has(d.id)) rows.push({ key: `doc-${d.id}`, docType: d.doc_type, slot: null, doc: d });
+  }
+  return rows;
+}
+
 function DocRow({
-  doc,
+  row,
   boleh,
-  busy,
-  onReplace,
+  onSubmit,
 }: {
-  doc: VendorDocument;
+  row: Row;
   boleh: boolean;
-  busy: boolean;
-  onReplace: (form: FormData) => Promise<void>;
+  onSubmit: (form: FormData) => Promise<void>;
 }) {
-  const fileRef = useRef<HTMLInputElement>(null);
+  const { slot, doc } = row;
+  const adaBerkas = !!doc?.stored_name;
+  const [open, setOpen] = useState(false);
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-jne-border bg-white px-3.5 py-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-jne-navy">{doc.doc_type}</p>
-        <p className="truncate text-xs text-zinc-500">
-          {doc.file_name}
-          {doc.doc_number && <span className="ml-2 font-mono text-[11px] text-zinc-400">{doc.doc_number}</span>}
-        </p>
-      </div>
-
-      {boleh && (
-        <>
-          {/* Mengganti berkas memperbarui baris yang sama — nomor dokumen dan
-              masa berlakunya tetap. Membuat baris baru akan menghasilkan dua
-              dokumen berjenis sama yang salah satunya sudah tidak berlaku. */}
-          <FilePicker
-            inputRef={fileRef}
-            hidden
-            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-            /* Tanpa onReject: kotaknya memang disembunyikan, tetapi pesan
-               penolakannya tetap digambar di baris dokumen ini — tempat yang
-               paling dekat dengan tombol yang barusan ditekan. */
-            onPick={(f) => {
-              if (!f) return;
-              const form = new FormData();
-              form.append("file", f);
-              form.append("doc_type", doc.doc_type);
-              form.append("replace_document_id", String(doc.id));
-              void onReplace(form);
-              if (fileRef.current) fileRef.current.value = "";
-            }}
-          />
+    <div className="rounded-xl border border-jne-border bg-white px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-jne-navy">
+            {row.docType}
+            {slot?.bank_label && <span className="ml-1.5 text-xs font-normal text-zinc-500">· {slot.bank_label}</span>}
+          </p>
+          <p className="truncate text-xs text-zinc-500">
+            {adaBerkas ? doc?.file_name : <span className="font-semibold text-amber-700">Berkas belum diunggah</span>}
+            {doc?.doc_number && <span className="ml-2 font-mono text-[11px] text-zinc-400">{doc.doc_number}</span>}
+            {(doc?.valid_from || doc?.valid_to) && (
+              <span className="ml-2 text-[11px] text-zinc-400">
+                {doc?.valid_from ?? "…"} – {doc?.valid_to ?? "…"}
+              </span>
+            )}
+          </p>
+        </div>
+        {!slot && (
+          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-bold text-zinc-500">
+            Di luar daftar wajib
+          </span>
+        )}
+        {boleh && !open && (
           <button
             type="button"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-            className="shrink-0 rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg disabled:opacity-40"
+            onClick={() => setOpen(true)}
+            className={
+              adaBerkas
+                ? "shrink-0 rounded-lg border border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg"
+                : "shrink-0 rounded-lg bg-jne-navy px-3 py-1.5 text-xs font-semibold text-white transition-all hover:opacity-90"
+            }
           >
-            Unggah berkas
+            {adaBerkas ? "Ganti berkas" : "Unggah berkas"}
           </button>
-        </>
+        )}
+      </div>
+
+      {open && (
+        <UploadForm
+          row={row}
+          onCancel={() => setOpen(false)}
+          onSubmit={async (form) => {
+            await onSubmit(form);
+            setOpen(false);
+          }}
+        />
       )}
+    </div>
+  );
+}
+
+/** Tambah satu dokumen opsional: pilih jenisnya, lalu formulir unggah yang sama. */
+function AddDocument({ types, onSubmit }: { types: string[]; onSubmit: (form: FormData) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [jenis, setJenis] = useState("");
+
+  const tutup = () => {
+    setOpen(false);
+    setJenis("");
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-3 rounded-lg border border-dashed border-jne-border px-3 py-1.5 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg"
+      >
+        + Tambah dokumen lain
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-jne-border bg-white px-3.5 py-2.5">
+      <label className="text-[11px] font-semibold text-zinc-600">
+        Jenis dokumen
+        <select
+          value={jenis}
+          onChange={(e) => setJenis(e.target.value)}
+          className="mt-1 w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-xs text-jne-navy focus:border-jne-navy focus:outline-none"
+        >
+          <option value="">Pilih jenis dokumen…</option>
+          {types.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </label>
+      {jenis ? (
+        <UploadForm
+          key={jenis}
+          row={{ key: "baru", docType: jenis, slot: null, doc: null }}
+          onCancel={tutup}
+          onSubmit={async (form) => {
+            await onSubmit(form);
+            tutup();
+          }}
+        />
+      ) : (
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={tutup}
+            className="rounded-lg border border-jne-border px-3 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-jne-bg"
+          >
+            Batal
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Berkas, nomor, dan masa berlaku dikirim bersama. Mengganti berkas memperbarui
+ * baris yang sama (replace_document_id) — membuat baris baru akan menghasilkan
+ * dua dokumen berjenis sama yang salah satunya sudah tidak berlaku.
+ */
+function UploadForm({
+  row,
+  onCancel,
+  onSubmit,
+}: {
+  row: Row;
+  onCancel: () => void;
+  onSubmit: (form: FormData) => Promise<void>;
+}) {
+  const { slot, doc } = row;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [nomor, setNomor] = useState(doc?.doc_number ?? "");
+  const [dari, setDari] = useState(doc?.valid_from ?? "");
+  const [sampai, setSampai] = useState(doc?.valid_to ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const dariWajib = !!slot?.valid_from_required || validFromRequired(row.docType);
+  const sampaiWajib = dariWajib || !!slot?.valid_to_required;
+
+  const simpan = async () => {
+    if (!file) return setError("Pilih berkasnya dulu.");
+    if (dariWajib && !dari) return setError("Berlaku Dari wajib diisi untuk dokumen ini.");
+    if (sampaiWajib && !sampai) return setError("Berlaku Sampai wajib diisi untuk dokumen ini.");
+    if (dari && sampai && sampai < dari) return setError("Berlaku Sampai tidak boleh sebelum Berlaku Dari.");
+    const form = new FormData();
+    form.append("file", file);
+    form.append("doc_type", row.docType);
+    form.append("doc_number", nomor.trim());
+    form.append("valid_from", dari);
+    form.append("valid_to", sampai);
+    const rekening = slot?.bank_account_id ?? doc?.bank_account_id;
+    if (rekening) form.append("bank_account_id", String(rekening));
+    if (doc) form.append("replace_document_id", String(doc.id));
+    setBusy(true);
+    setError("");
+    try {
+      await onSubmit(form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal mengunggah");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input =
+    "w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-xs text-jne-navy focus:border-jne-navy focus:outline-none";
+
+  return (
+    <div className="mt-2.5 rounded-lg border border-jne-border bg-jne-bg/40 p-3">
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="text-[11px] font-semibold text-zinc-600">
+          Nomor dokumen
+          <input value={nomor} onChange={(e) => setNomor(e.target.value)} className={`mt-1 ${input}`} />
+        </label>
+        <label className="text-[11px] font-semibold text-zinc-600">
+          Berlaku Dari / Terbit{dariWajib && <span className="text-jne-red"> *</span>}
+          <input type="date" value={dari} onChange={(e) => setDari(e.target.value)} className={`mt-1 ${input}`} />
+        </label>
+        <label className="text-[11px] font-semibold text-zinc-600">
+          Berlaku Sampai{sampaiWajib && <span className="text-jne-red"> *</span>}
+          <input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} className={`mt-1 ${input}`} />
+        </label>
+      </div>
+      <p className="mt-1.5 text-[11px] text-zinc-400">Kosongkan tanggal bila dokumennya tidak punya masa berlaku.</p>
+      <div className="mt-2.5">
+        <FilePicker
+          inputRef={fileRef}
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          onPick={setFile}
+          className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+        />
+      </div>
+
+      {error && <p className="mt-2 text-[11px] font-semibold text-jne-red">{error}</p>}
+
+      <div className="mt-3 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg border border-jne-border px-3 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-white"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled={busy || !file}
+          onClick={simpan}
+          className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
+        >
+          {busy ? "Mengunggah…" : "Simpan"}
+        </button>
+      </div>
     </div>
   );
 }

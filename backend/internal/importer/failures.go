@@ -60,7 +60,7 @@ func BuildFailureWorkbook(f *File, res Result) ([]byte, error) {
 
 	// Sheet anak: seluruh baris milik vendor yang gagal, apa adanya.
 	//
-	// Keempatnya, bukan sebagian. Berkas perbaikan yang kehilangan sheet
+	// Ketiganya, bukan sebagian. Berkas perbaikan yang kehilangan sheet
 	// kontaknya akan gagal lagi karena alasan yang berbeda dari yang tertulis
 	// di dalamnya — dan yang memperbaikinya tidak punya cara menduga bahwa
 	// yang hilang adalah sesuatu yang tadinya ada.
@@ -71,7 +71,6 @@ func BuildFailureWorkbook(f *File, res Result) ([]byte, error) {
 		{SheetBank, f.Bank},
 		{SheetTax, f.Tax},
 		{SheetContact, f.Contact},
-		{SheetDocument, f.Document},
 	} {
 		if len(anak.s.rows) == 0 {
 			continue
@@ -108,8 +107,8 @@ func barisGagal(s sheetRows, res Result) [][]string {
 			continue
 		}
 		baris := make([]string, 0, len(s.header)+1)
-		for _, h := range s.header {
-			baris = append(baris, m[h])
+		for _, k := range s.kolom {
+			baris = append(baris, m[k])
 		}
 		// Keluhan digabung dengan "; " — satu sel, satu baris, terbaca tanpa
 		// perlu melebarkan kolom atau menggulung teksnya.
@@ -127,8 +126,8 @@ func barisAnak(s sheetRows, gagal map[string]bool) [][]string {
 			continue
 		}
 		baris := make([]string, 0, len(s.header))
-		for _, h := range s.header {
-			baris = append(baris, m[h])
+		for _, k := range s.kolom {
+			baris = append(baris, m[k])
 		}
 		out = append(out, baris)
 	}

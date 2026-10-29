@@ -89,14 +89,6 @@ def baca_peta(nama):
     return re.findall(r'\{"([^"]+)", "([^"]+)"\}', src[mulai:akhir])
 
 
-def baca_digit_dokumen():
-    """Mengurai docNumberDigits dari rules.go — NIK 16 angka, NIB 13."""
-    src = RULES_GO.read_text()
-    mulai = src.index("var docNumberDigits = map[string]int{")
-    akhir = src.index("\n}\n", mulai)
-    return {k: int(v) for k, v in re.findall(r'"([^"]+)":\s*(\d+)', src[mulai:akhir])}
-
-
 def periksa_jalur_pencarian():
     """Menuntut validate.go memakai pencarian key KANONIK, bukan key perbaikan.
 
@@ -119,7 +111,6 @@ ATURAN = baca_aturan()
 KOLOM_VENDOR = baca_peta("kolomVendor")
 KOLOM_BANK = baca_peta("kolomBank")
 KOLOM_KONTAK = baca_peta("kolomKontak")
-DIGIT_DOKUMEN = baca_digit_dokumen()
 
 
 def baca_hubungan():
@@ -131,32 +122,6 @@ def baca_hubungan():
 HUBUNGAN = baca_hubungan()
 
 
-def baca_nama_dokumen():
-    """Mengurai konstanta nama dokumen (DocNPWP, DocKTP, …) dari rules.go."""
-    src = RULES_GO.read_text()
-    return dict(re.findall(r'\b(Doc\w+)\s*=\s*"([^"]+)"', src))
-
-
-DOK = baca_nama_dokumen()
-# Dua dokumen yang wajib menempel pada setiap rekening (vendor.BankDocTypes).
-DOK_BANK = [DOK["DocPassbook"], DOK["DocBankStatement"]]
-
-
-def dokumen_wajib(country, record_type, tax_category, pkp_status):
-    """Cerminan vendor.MandatoryDocTypes — lihat rules.go untuk alasannya."""
-    if (country or "ID").strip() not in ("", "ID"):
-        return []
-    corporate = (record_type or "").strip().lower() == "corporate"
-    badan = corporate or (tax_category or "").strip() == "Badan"
-    pkp = (pkp_status or "").strip() == "PKP"
-    out = [DOK["DocNPWP"], DOK["DocKTP"]]
-    if badan:
-        out.append(DOK["DocNIB"])
-    if corporate and not pkp:
-        out.append(DOK["DocNonPKP"])
-    if pkp:
-        out.append(DOK["DocSPPKP"])
-    return out
 PPH = json.loads(PPH_SEED.read_text())
 
 
@@ -197,12 +162,28 @@ def kunci(m):
     return (m.get("Row Key") or m.get("Registration No") or "").strip()
 
 
+def bentuk_templat(ws):
+    """Baris judul sheet ini: 1 untuk hasil Export, lebih dari 1 bila judulnya
+    ada di bawah baris catatan (bentuk templat)."""
+    return next((r for r in range(1, 6) if str(ws.cell(r, 1).value or "").strip() == "Row Key"), 1)
+
+
 def rows(ws):
-    """Baris data beserta nomornya — mulai 1, baris judul tidak dihitung."""
-    header = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    """Baris data beserta nomornya — mulai 1, baris judul tidak dihitung.
+
+    Berkas berbentuk templat dibaca seperti server membacanya: judulnya
+    diterjemahkan lewat aliasKolom, dan baris contoh Row Key 1 dilewati.
+    """
+    judul_di = bentuk_templat(ws)
+    templat = judul_di > 1
+    alias = baca_alias(baca_konstanta()).get(ws.title, {}) if templat else {}
+    header = [str(c.value).strip() if c.value is not None else "" for c in ws[judul_di]]
+    header = [alias.get(h, h) for h in header]
     n = 0
-    for baris in ws.iter_rows(min_row=2, values_only=True):
+    for baris in ws.iter_rows(min_row=judul_di + 1, values_only=True):
         m = {h: (str(v).strip() if v is not None else "") for h, v in zip(header, baris) if h}
+        if templat and m.get("Row Key") == "1":
+            continue
         if any(m.values()):
             n += 1
             yield n, m
@@ -211,39 +192,82 @@ def rows(ws):
 TEMPLATE_GO = AKAR / "internal/importer/template.go"
 
 
+FORMAT_GO = AKAR / "internal/importer/format.go"
+PARSE_GO = AKAR / "internal/importer/parse.go"
+
+
+def baca_konstanta():
+    """Konstanta string importer (KolomKunci, KunciContoh, KolomSertifikat, ...)."""
+    src = "".join(f.read_text() for f in (PARSE_GO, FORMAT_GO, TEMPLATE_GO, VALIDATE_GO))
+    return dict(re.findall(r'\b((?:Kolom|Kunci)\w+)\s*=\s*"([^"]*)"', src))
+
+
+def baca_alias(konst):
+    """aliasKolom di format.go: judul templat → judul hasil Export, per sheet."""
+    src = FORMAT_GO.read_text()
+    mulai = src.index("var aliasKolom = ")
+    akhir = src.index("\n}\n", mulai)
+    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax",
+            "SheetContact": "Contact Person", "SheetBank": "Bank Account"}
+    out = {}
+    for m in re.finditer(r"(Sheet\w+): \{(.*?)\n\t\}", src[mulai:akhir], re.S):
+        out[nama[m.group(1)]] = {
+            a: (b or konst[c])
+            for a, b, c in re.findall(r'"([^"]+)":\s+(?:"([^"]*)"|(\w+)),', m.group(2))
+        }
+    return out
+
+
 def baca_templat():
     """Membaca baris contoh di template.go, tanpa menjalankan Go.
 
     Templat yang kita serahkan ke tim Procurement harus lolos aturannya sendiri.
     Baris contoh yang ditolak validator adalah petunjuk yang mengajari cara yang
     salah — dan yang mengikutinya akan menyalahkan dirinya sendiri.
+
+    Judulnya diterjemahkan lewat aliasKolom (format.go), persis seperti pembaca
+    berkas di server, jadi yang diperiksa memakai judul hasil Export.
     """
     src = TEMPLATE_GO.read_text()
+    konst = baca_konstanta()
+    alias = baca_alias(konst)
+
+    def nilai(tok):
+        return konst.get(tok, tok)
+
+    def kolom(isi):
+        """(judul, contoh) dari isi literal kolomTpl{...}."""
+        j = re.search(r'judul: (?:"([^"]*)"|(\w+))', isi)
+        c = re.search(r'contoh: (?:"([^"]*)"|(\w+))', isi)
+        judul = j.group(1) if j.group(1) is not None else nilai(j.group(2))
+        contoh = "" if not c else (c.group(1) if c.group(1) is not None else nilai(c.group(2)))
+        return judul, contoh
+
+    # Kolom bersama: kolomKunci(), kolomNamaBantu(), kolomNo("...").
+    bersama = {
+        m.group(1): kolom(m.group(2))
+        for m in re.finditer(r"func (kolom\w+)\([^)]*\) kolomTpl \{\n\treturn kolomTpl\{(.*?)\n\}", src, re.S)
+    }
+
+    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax",
+            "SheetContact": "Contact Person", "SheetBank": "Bank Account"}
+    badan = src[src.index("func susunLembar()"):]
+    badan = badan[:badan.index("\n}\n")]
+    potong = re.split(r"\n\t\t\{\n\t\t\tsheet:\s*(Sheet\w+),", badan)
     out = {}
-    # Tiap blok: sheet: <konstanta>, header: []string{...},
-    # contoh: [][]string{{...}, {...}} — contohnya boleh lebih dari satu baris.
-    for m in re.finditer(
-        r"sheet:\s*(\w+),\s*\n\s*header:\s*\[\]string\{(.*?)\},\s*\n\s*contoh:\s*\[\]\[\]string\{(.*?)\},\s*\n\s*\}",
-        src, re.S,
-    ):
-        konst, head_src, isi_src = m.group(1), m.group(2), m.group(3)
-        nama = {
-            "SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax",
-            "SheetContact": "Contact Person", "SheetBank": "Bank Account",
-            "SheetDocument": "Vendor Documents",
-        }[konst]
-        head = [h for h in re.findall(r'"([^"]*)"', head_src)]
-        # KolomKunci & KolomKualifikasi ditulis sebagai konstanta, bukan literal.
-        head = ["Row Key" if h == "" else h for h in head]
-        for konstanta, nilai in (("KolomKunci", "Row Key"), ("KolomKualifikasi", "Qualification / Condition")):
-            head = [nilai if h == konstanta else h for h in head]
-        urut = []
-        for tok in re.findall(r'"([^"]*)"|\b(KolomKunci|KolomKualifikasi)\b', head_src):
-            urut.append(tok[0] if tok[1] == "" else
-                        {"KolomKunci": "Row Key", "KolomKualifikasi": "Qualification / Condition"}[tok[1]])
-        # Satu {...} per baris contoh.
-        baris = [re.findall(r'"([^"]*)"', b) for b in re.findall(r"\{([^{}]*)\}", isi_src)]
-        out[nama] = (urut, baris)
+    for konst_sheet, isi in zip(potong[1::2], potong[2::2]):
+        lembar = nama[konst_sheet]
+        kol = []
+        for m in re.finditer(r"(kolom\w+)\([^)]*\)|\{(judul: .*?)\}", isi, re.S):
+            kol.append(bersama[m.group(1)] if m.group(1) else kolom(m.group(2)))
+        head = [alias.get(lembar, {}).get(j, j) for j, _ in kol]
+        baris = [[c for _, c in kol]]
+        g = re.search(r"contohLain: \[\]\[\]string\{(.*?)\}\},", isi, re.S)
+        if g:
+            for b in re.findall(r"\{([^{}]*)\}?", g.group(1) + "}"):
+                baris.append([t[0] if t[1] == "" else nilai(t[1])
+                              for t in re.findall(r'"([^"]*)"|\b(Kunci\w+|Kolom\w+)\b', b)])
+        out[lembar] = (head, baris)
     return out
 
 
@@ -259,6 +283,34 @@ def dari_templat():
     return hasil
 
 
+# Kolom pilihan yang ditulis di templat seperti tampilannya di portal
+# ("Indonesia", "Kantor Pusat", "BCA", "IDR - Rupiah") dan diterjemahkan server
+# ke nilai simpanannya lewat dropdown di database (importer/normalize.go).
+# Skrip ini tidak menyentuh database, jadi pada mode templat kolom-kolom ini
+# tidak dinilai di sini.
+DITERJEMAHKAN = {"Country", "Address Type", "Bank Country", "Bank Group", "Bank Currency"}
+
+
+def lengkapi_dari_anak(vendors, contacts, taxes, banks):
+    """Sama dengan importer.lengkapiDariAnak: kolom tingkat vendor yang pada
+    templat ditulis di sheet anaknya."""
+    for _, d in vendors:
+        k = kunci(d)
+        if not d.get("Vendor Tax Category"):
+            kat = {t.get("Vendor Tax Category", "") for _, t in taxes if kunci(t) == k} - {""}
+            if len(kat) == 1:
+                d["Vendor Tax Category"] = kat.pop()
+        ct = [c for _, c in contacts if kunci(c) == k]
+        if not d.get("Contact Name") and ct:
+            d["Contact Name"] = " ".join(x for x in (ct[0].get("First Name"), ct[0].get("Last Name")) if x)
+            d["Contact Type"] = ct[0].get("Contact Type", "")
+            d["Phone"] = ct[0].get("Phone", "")
+        if not d.get("Payment Method"):
+            d["Payment Method"] = next(
+                (b["Payment Method"] for _, b in banks if kunci(b) == k and b.get("Payment Method")),
+                "Bank Transfer")
+
+
 def main(path):
     if path == "--templat":
         print(f"Memeriksa baris contoh di {TEMPLATE_GO.name}\n")
@@ -267,14 +319,21 @@ def main(path):
         banks = lembar.get("Bank Account", [])
         taxes = lembar.get("Vendor Tax", [])
         contacts = lembar.get("Contact Person", [])
-        docs = lembar.get("Vendor Documents", [])
+        lengkapi_dari_anak(vendors, contacts, taxes, banks)
+        if not vendors:
+            print("Baris contoh templat tidak terbaca — bentuk template.go berubah?")
+            return 1
     else:
         wb = load_workbook(path)
         vendors = list(rows(wb["Vendor Master"]))
         banks = list(rows(wb["Bank Account"])) if "Bank Account" in wb.sheetnames else []
         taxes = list(rows(wb["Vendor Tax"])) if "Vendor Tax" in wb.sheetnames else []
         contacts = list(rows(wb["Contact Person"])) if "Contact Person" in wb.sheetnames else []
-        docs = list(rows(wb["Vendor Documents"])) if "Vendor Documents" in wb.sheetnames else []
+        if bentuk_templat(wb["Vendor Master"]) > 1:
+            lengkapi_dari_anak(vendors, contacts, taxes, banks)
+    # Berkas berbentuk templat menulis pilihan seperti tampilannya di portal;
+    # terjemahannya butuh database (lihat DITERJEMAHKAN).
+    terjemah = path == "--templat" or bentuk_templat(load_workbook(path)["Vendor Master"]) > 1
 
     # Nomor yang sudah terlihat di baris sebelumnya, untuk menahan vendor yang
     # sama masuk dua kali. Yang di database tidak bisa diperiksa dari sini —
@@ -288,6 +347,8 @@ def main(path):
         if not kunci(d):
             errs.append("Row Key kosong")
         for judul, key in KOLOM_VENDOR:
+            if terjemah and judul in DITERJEMAHKAN:
+                continue
             if e := periksa_nilai(key, d.get(judul, "")):
                 errs.append(f"{judul}: {e}")
 
@@ -310,7 +371,7 @@ def main(path):
         elif not boleh_kategori(d.get("Record Type", ""), kat):
             errs.append(f'Vendor Tax Category: "{kat}" tidak berlaku untuk Record Type "{d.get("Record Type", "")}"')
 
-        if (d.get("Country") or "ID") == "ID":
+        if (d.get("Country") or "ID") in ("ID", "Indonesia"):
             if e := periksa_nilai("vendor.npwp_nitku", d.get("NITKU", "")):
                 errs.append(f"NITKU: {e}")
 
@@ -319,6 +380,8 @@ def main(path):
             errs.append("Tidak ada rekening bank")
         for i, b in enumerate(milik, start=1):
             for judul, key in KOLOM_BANK:
+                if terjemah and judul in DITERJEMAHKAN:
+                    continue
                 if e := periksa_nilai(key, b.get(judul, "")):
                     errs.append(f"Rekening #{i} · {judul}: {e}")
 
@@ -329,54 +392,13 @@ def main(path):
                 if e := periksa_nilai(key, ct.get(judul, "")):
                     errs.append(f"Kontak #{i} · {judul}: {e}")
 
-        milik_dok = [x for _, x in docs if kunci(x) == kunci(d)]
-        punya = {(x.get("Document Type") or "").strip().lower() for x in milik_dok}
-        kurang = [j for j in dokumen_wajib(d.get("Country"), d.get("Record Type"),
-                                           d.get("Vendor Tax Category"), d.get("PKP Status"))
-                  if j.lower() not in punya]
-        if kurang:
-            errs.append(f"Dokumen wajib belum ada: {', '.join(kurang)}")
-
-        # Cerminan periksaDokumenBank: tiap rekening wajib punya keduanya.
-        if milik:
-            ada_bank = [set() for _ in milik]
-            for x in milik_dok:
-                jenis = (x.get("Document Type") or "").strip()
-                if jenis.lower() not in {j.lower() for j in DOK_BANK}:
-                    continue
-                angka = re.sub(r"\D", "", x.get("Bank Account") or "")
-                if not angka:
-                    idx = 0 if len(milik) == 1 else None
-                else:
-                    idx = next((i for i, b in enumerate(milik)
-                                if re.sub(r"\D", "", b.get("Bank Account Number") or "")
-                                and re.sub(r"\D", "", b.get("Bank Account Number") or "") in angka), None)
-                if idx is not None:
-                    ada_bank[idx].add(jenis.lower())
-            for i, b in enumerate(milik):
-                for j in DOK_BANK:
-                    if j.lower() not in ada_bank[i]:
-                        errs.append(f"Rekening #{i + 1}: dokumen {j} belum ada")
-
-        for i, dok in enumerate(milik_dok, start=1):
-            jenis = dok.get("Document Type", "")
-            if not jenis:
-                errs.append(f"Dokumen #{i}: Document Type kosong")
-                continue
-            n = DIGIT_DOKUMEN.get(jenis)
-            nomor = dok.get("Document Number", "")
-            if n and nomor and (len(nomor) != n or not nomor.isdigit()):
-                errs.append(f"Dokumen #{i}: Nomor {jenis} harus {n} angka, tanpa spasi atau tanda baca")
-            for kolom in ("Valid From / Issued", "Valid To"):
-                v = dok.get(kolom, "")
-                if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-                    errs.append(f'Dokumen #{i} · {kolom}: tanggal "{v}" tidak terbaca, tulis sebagai YYYY-MM-DD')
-
         pajak = [t for _, t in taxes if kunci(t) == kunci(d)]
         if not pajak:
             errs.append("Tidak ada objek pajak")
         for i, t in enumerate(pajak, start=1):
             nomor = f"Objek pajak #{i}"
+            if e := periksa_nilai("mapping.kode_boq", t.get("Kode Pajak BOQ", "")):
+                errs.append(f"{nomor}: Kode Pajak BOQ: {e}")
             tk = t.get("Vendor Tax Category", "")
             if not boleh_kategori(d.get("Record Type", ""), tk):
                 errs.append(f'{nomor}: Subjek Pajak "{tk}" tidak berlaku untuk Record Type "{d.get("Record Type", "")}"')

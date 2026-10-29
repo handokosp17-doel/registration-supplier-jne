@@ -331,8 +331,11 @@ var rules = map[string]*FieldRule{
 		Hint: "Kosongkan untuk ikut kategori tabel, mis. PPh 23 atau PPh 4 (2).",
 	},
 	"mapping.kode_boq": {
-		Label: "Kode Pajak dalam BOQ", Input: InputText, MaxLen: 40,
-		Hint: "Kosongkan bila objek pajak ini tidak terikat BOQ tertentu.",
+		// Wajib untuk setiap objek pajak: kodenya yang dipakai menerbitkan
+		// bukti potong. Formulir sudah lama menuntutnya; aturan ini menyamakan
+		// jalur lain (impor massal, input tim internal, perubahan data).
+		Label: "Kode Pajak dalam BOQ", Input: InputText, Required: true, MaxLen: 40,
+		Hint: "Sesuai kode bukti potong yang dimiliki supplier, mis. 24-100-01.",
 	},
 }
 

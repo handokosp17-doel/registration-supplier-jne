@@ -5,7 +5,9 @@
 import {
   FieldRef,
   FieldReview,
+  FieldReviewEvent,
   RegistrationStatus,
+  RequiredDocSlot,
   ReviewSignoff,
   ReviewStatus,
   RoleProgress,
@@ -16,6 +18,8 @@ import {
 /** Bentuk respons GET /api/vendors/:id/review */
 export interface ReviewResponse {
   vendor: Vendor;
+  /** Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor. */
+  required_documents?: RequiredDocSlot[];
   /** Seluruh field registrasi — termasuk yang bukan bagian role ini, sebagai konteks. */
   fields: FieldRef[];
   reviews: FieldReview[];
@@ -39,6 +43,20 @@ export interface ReviewResponse {
    * daftar field.
    */
   pending_edit_keys?: string[];
+  /** Edit dari akun ini menunggu persetujuan superadmin dulu. */
+  correction_needs_approval?: boolean;
+  /** Field yang punya usulan edit tim internal yang belum diputuskan. */
+  pending_correction_keys?: string[];
+  /**
+   * Data yang sedang dicek ulang karena edit tim internal → pengeditnya.
+   * Menolaknya membatalkan edit itu: datanya kembali ke isi sebelum edit.
+   */
+  staff_edit_keys?: Record<string, string>;
+  /**
+   * Seluruh keputusan yang pernah disimpan per field, urut dari yang paling
+   * lama. Mengubah Setuju jadi Tolak (atau sebaliknya) tidak menghapus jejaknya.
+   */
+  decision_history?: Record<string, FieldReviewEvent[]>;
 
   /** true bila role ini sudah mengunci bagiannya untuk registrasi ini. */
   signed_off: boolean;

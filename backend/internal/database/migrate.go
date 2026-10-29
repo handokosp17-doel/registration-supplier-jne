@@ -27,6 +27,8 @@ func Migrate() {
 		{"masa berlaku data vendor", schemaValidity},
 		{"audit log", schemaAudit},
 		{"pilihan dropdown", schemaDropdownOptions},
+		{"persetujuan edit tim internal", schemaCorrectionRequests},
+		{"riwayat & kunci keputusan verifikasi", schemaReviewHistory},
 		// Selalu TERAKHIR: ia bekerja atas tabel yang sudah ada, jadi tabel apa
 		// pun yang ditambahkan di langkah sebelumnya ikut tertutup.
 		{"kunci akses tabel (RLS)", schemaRowLevelSecurity},
@@ -539,6 +541,10 @@ ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS reason TEXT NOT 
 -- group_key = id blok (mis. "alamat") atau key datanya sendiri bila berdiri
 -- sendiri. Dipakai untuk mengelompokkan kembali saat ditampilkan.
 ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS group_key TEXT NOT NULL DEFAULT '';
+-- owner_key = rekening pemilik dokumen baru ("bank.<id>" / "bank.baru<N>");
+-- kosong untuk dokumen vendor. Buku rekening milik rekening yang ditambahkan
+-- permintaan yang sama baru mendapat id rekeningnya saat disetujui.
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS owner_key TEXT NOT NULL DEFAULT '';
 
 -- Hanya boleh ada satu permintaan yang MENUNGGU KEPUTUSAN per registrasi, supaya
 -- Procurement tidak menerima antrean permintaan kembar dari supplier yang sama.
@@ -664,6 +670,40 @@ BEGIN
 	RAISE NOTICE 'RLS aktif untuk % tabel di schema %', n, current_schema();
 END $$;`
 
+// ---------- Riwayat & kunci keputusan verifikasi ----------
+const schemaReviewHistory = `
+-- Keputusan yang sudah disetujui pada putaran sebelumnya dikunci saat
+-- registrasi kembali masuk verifikasi (kirim ulang supplier, edit tim internal,
+-- permintaan ubah data). Yang diperiksa ulang hanya data yang berubah atau
+-- dulu ditolak — persetujuan atas data yang tidak disentuh tidak dibuka lagi.
+ALTER TABLE vendor_field_reviews ADD COLUMN IF NOT EXISTS locked BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Satu baris = satu keputusan yang pernah disimpan untuk sebuah field.
+-- vendor_field_reviews hanya memegang keputusan TERAKHIR; mengubah Setuju
+-- menjadi Tolak (atau sebaliknya) menimpanya. Tabel ini yang menyimpan jejak
+-- keputusan sebelumnya, termasuk yang barisnya sudah dibuang saat kirim ulang.
+CREATE TABLE IF NOT EXISTS vendor_field_review_history (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	role TEXT NOT NULL DEFAULT '',
+	field_key TEXT NOT NULL,
+	status TEXT NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	columns TEXT NOT NULL DEFAULT '',
+	reviewer TEXT NOT NULL DEFAULT '',
+	decided_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_review_history_vendor ON vendor_field_review_history(vendor_id, field_key, id);
+
+-- Keputusan yang sudah ada sebelum tabel riwayat dibuat menjadi entri
+-- pertamanya. Hanya untuk field yang belum punya riwayat, jadi aman dijalankan
+-- di setiap start.
+INSERT INTO vendor_field_review_history (vendor_id, role, field_key, status, note, columns, reviewer, decided_at)
+SELECT r.vendor_id, r.role, r.field_key, r.status, r.note, r.columns, r.reviewer, r.updated_at
+FROM vendor_field_reviews r
+WHERE NOT EXISTS (SELECT 1 FROM vendor_field_review_history h
+	WHERE h.vendor_id = r.vendor_id AND h.field_key = r.field_key);`
+
 // ---------- Audit log ----------
 
 const schemaAudit = `
@@ -732,6 +772,60 @@ CREATE TABLE IF NOT EXISTS dropdown_options (
 -- Dropdown selalu bertanya "anak-anak induk ini, yang aktif, urut tampil".
 CREATE INDEX IF NOT EXISTS idx_dropdown_options_parent
 	ON dropdown_options(list, parent_code, sort_order);`
+
+// ---------- Persetujuan edit tim internal ----------
+
+const schemaCorrectionRequests = `
+-- Edit data registrasi oleh tim verifikator yang menunggu persetujuan
+-- superadmin. Datanya belum berubah selama barisnya berstatus pending; lihat
+-- vendor/correction_request.go.
+CREATE TABLE IF NOT EXISTS vendor_correction_requests (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	-- fields = edit kolom (Fields berisi key → nilai baru);
+	-- document = ganti berkas satu dokumen (document_id + berkas usulan).
+	kind TEXT NOT NULL DEFAULT 'fields',
+	fields JSONB NOT NULL DEFAULT '{}'::jsonb,
+	-- Isi tiap field saat diajukan, untuk menolak persetujuan atas data yang
+	-- sudah berubah lewat jalur lain.
+	before_values JSONB NOT NULL DEFAULT '{}'::jsonb,
+	-- "Sebelum → sesudah" yang dibaca penyetuju.
+	changes JSONB NOT NULL DEFAULT '[]'::jsonb,
+	document_id INT,
+	old_file_name TEXT NOT NULL DEFAULT '',
+	file_name TEXT NOT NULL DEFAULT '',
+	stored_name TEXT NOT NULL DEFAULT '',
+	requested_by TEXT NOT NULL,
+	requested_role TEXT NOT NULL DEFAULT '',
+	-- pending | approved | rejected
+	status TEXT NOT NULL DEFAULT 'pending',
+	decided_by TEXT NOT NULL DEFAULT '',
+	decision_note TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	decided_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_correction_requests_status
+	ON vendor_correction_requests(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_correction_requests_vendor
+	ON vendor_correction_requests(vendor_id, status);
+
+-- Isi data SEBELUM edit tim internal pada registrasi yang sudah disetujui,
+-- satu baris per data verifikasi (vendor.<kolom>, contact.<id>, bank.<id>,
+-- mapping.<id>, document.<id>). Bila verifikator menolak hasil editnya, data
+-- dikembalikan dari sini; begitu verifikasi ulangnya selesai barisnya dihapus.
+-- Lihat vendor/staffedit_undo.go.
+CREATE TABLE IF NOT EXISTS vendor_staff_edit_undo (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	review_key TEXT NOT NULL,
+	-- Kolom-kolom barisnya sebelum diedit (row_to_json).
+	snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+	-- "Sebelum → sesudah" untuk pemberitahuan bila editnya dibatalkan.
+	changes JSONB NOT NULL DEFAULT '[]'::jsonb,
+	editor TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	UNIQUE (vendor_id, review_key)
+);`
 
 // ---------- Antrean email ----------
 

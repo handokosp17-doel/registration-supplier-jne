@@ -3,9 +3,10 @@
 // Impor massal master data vendor.
 //
 // Untuk vendor yang sudah lama berjalan di ERP dan tidak perlu mendaftar ulang
-// satu per satu. Templatnya adalah berkas hasil Export — sheet dan judul
-// kolomnya sama persis — jadi tim bisa mengekspor apa yang ada, menyuntingnya,
-// lalu mengunggahnya kembali, dan tidak ada templat kedua yang harus dirawat.
+// satu per satu. Dua bentuk berkas diterima: templat Procurement (judul
+// berbahasa Indonesia, baris contoh ber-Row Key 1 yang dilewati) dan berkas
+// hasil Export (judul Inggris) yang disunting lalu diunggah kembali — lihat
+// backend/internal/importer/format.go.
 //
 // Alurnya dua langkah, dan langkah pertama tidak menyimpan apa pun: pratinjau
 // menjawab "kalau saya tekan Jalankan, apa yang akan terjadi" dengan menyebut
@@ -23,11 +24,12 @@
 // objek di akhir. Berkas lima ratus vendor butuh waktu, dan layar yang hanya
 // berputar selama itu tidak memberi tahu apa pun.
 //
-// Kelima sheet hasil Export dibaca. Yang tidak bisa dibawa utuh hanya dokumen:
-// dokumen pada akhirnya adalah BERKAS, dan berkas tidak muat di dalam sel. Yang
-// ikut darinya nomor dan masa berlakunya, dan barisnya ditandai "berkas belum
-// diunggah" di panel verifikasi. Vendor hasil impor tetap masuk antrean
-// verifikasi tiga tim, dengan asal-usulnya terbaca.
+// Empat sheet dibaca: Vendor Master, Vendor Tax, Contact Person, Bank Account.
+// Dokumen tidak lewat berkas impor — sheet Vendor Documents hasil Export
+// diabaikan. Dokumen wajibnya dihitung dari isian vendornya, dan berkas beserta
+// nomor dan masa berlakunya diunggah di kartu Dokumen Vendor setelah vendornya
+// masuk. Vendor hasil impor tetap masuk antrean verifikasi tiga tim, dengan
+// asal-usulnya terbaca.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
@@ -304,20 +306,20 @@ function Importer() {
       <div className="mb-4 rounded-2xl border border-jne-border bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-sm font-bold text-jne-navy">Berkas</h2>
         <p className="mt-1 max-w-3xl text-xs leading-relaxed text-zinc-500">
-          Gunakan berkas <span className="font-semibold text-jne-navy">hasil Export</span> sebagai templat — sheet dan judul
-          kolomnya sudah pasti cocok. Kelima sheetnya dibaca:{" "}
+          Gunakan <span className="font-semibold text-jne-navy">templat</span> di bawah, atau berkas{" "}
+          <span className="font-semibold text-jne-navy">hasil Export</span> yang disunting. Keempat sheetnya dibaca:{" "}
           <span className="font-mono text-[11px]">Vendor Master</span>,{" "}
           <span className="font-mono text-[11px]">Vendor Tax</span>,{" "}
-          <span className="font-mono text-[11px]">Contact Person</span>,{" "}
-          <span className="font-mono text-[11px]">Bank Account</span>, dan{" "}
-          <span className="font-mono text-[11px]">Vendor Documents</span>. Kolom dicocokkan menurut judulnya, bukan
-          urutannya.
+          <span className="font-mono text-[11px]">Contact Person</span>, dan{" "}
+          <span className="font-mono text-[11px]">Bank Account</span>. Kolom dicocokkan menurut judulnya, bukan
+          urutannya. Sheet <span className="font-mono text-[11px]">Vendor Documents</span> tidak perlu diisi — bila
+          ada, diabaikan.
         </p>
         <p className="mt-2 max-w-3xl text-xs leading-relaxed text-zinc-500">
           Kolom <span className="font-mono text-[11px]">Row Key</span> hanya menghubungkan satu vendor dengan
-          baris-barisnya di sheet lain — isi <span className="font-mono text-[11px]">1</span>,{" "}
-          <span className="font-mono text-[11px]">2</span>, <span className="font-mono text-[11px]">3</span>, lalu
-          pakai angka yang sama di sheet Tax, Contact, Bank, dan Documents.{" "}
+          baris-barisnya di sheet lain — pakai angka yang sama di sheet Tax, Contact, dan Bank. Pada templat, baris
+          ber-Row Key <span className="font-mono text-[11px]">1</span> hanya contoh dan tidak ikut diimpor: isi mulai
+          dari <span className="font-mono text-[11px]">2</span> tanpa menghapus contohnya.{" "}
           <span className="font-semibold text-jne-navy">Nomor registrasinya dibuat sistem</span> setelah tersimpan,
           sama seperti pendaftaran dari supplier. Berkas hasil Export tetap terbaca: kolom{" "}
           <span className="font-mono text-[11px]">Registration No</span>-nya dipakai sebagai Row Key.
@@ -337,7 +339,7 @@ function Importer() {
             {unduhTemplat ? "Menyusun templat…" : "⬇ Unduh templat kosong (.xlsx)"}
           </button>
           <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-            Berisi kelima sheet dengan judul kolom yang benar, satu baris contoh, dan sheet{" "}
+            Berisi keempat sheet dengan judul kolom yang benar, baris contoh ber-Row Key 1, dan sheet{" "}
             <span className="font-mono text-[11px]">Petunjuk</span> yang menyebut tiap kolom: wajib atau tidak,
             formatnya, dan pilihannya.
           </p>
@@ -671,10 +673,10 @@ function Warning() {
       <p className="text-xs font-semibold text-amber-900">Yang perlu diketahui sebelum menjalankan</p>
       <ul className="mt-1 list-inside list-disc text-xs leading-relaxed text-amber-800">
         <li>
-          <span className="font-semibold">Berkas dokumen tidak ikut.</span> Dari sheet{" "}
-          <span className="font-mono text-[11px]">Vendor Documents</span> yang terbawa hanya nomor dan masa
-          berlakunya — berkas tidak muat di dalam sel. Barisnya muncul di panel verifikasi bertanda{" "}
-          <em>berkas belum diunggah</em>, dan berkasnya dilengkapi lewat kartu Dokumen.
+          <span className="font-semibold">Dokumen diunggah setelah vendornya masuk.</span> Kartu Dokumen Vendor di
+          halaman registrasinya menampilkan dokumen wajibnya menurut isian berkas ini — NPWP, KTP, NIB, SPPKP / Non
+          PKP, dokumen objek pajak, serta buku rekening dan surat pernyataan bank untuk tiap rekening. Nomor dan masa
+          berlakunya diisi di sana, bersamaan dengan berkasnya.
         </li>
         <li>
           <span className="font-semibold">Vendor yang sama tidak bisa masuk dua kali.</span> Baris ditolak bila{" "}

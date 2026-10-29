@@ -86,6 +86,11 @@ func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesTo
 	}
 	cleared, _ := res.RowsAffected()
 
+	// Persetujuan yang tersisa adalah atas data yang tidak disentuh: terkunci.
+	if err := lockCarriedApprovals(v.ID); err != nil {
+		return 0, nil, err
+	}
+
 	// 2. Kumpulkan field yang masih punya keputusan.
 	decided, err := decidedFieldKeys(v.ID)
 	if err != nil {
@@ -120,6 +125,21 @@ func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesTo
 		v.ID, cleared, remainingSignoffs, rolesToRedo)
 
 	return remainingSignoffs, rolesToRedo, nil
+}
+
+// lockCarriedApprovals mengunci persetujuan yang dibawa ke putaran verifikasi
+// berikutnya.
+//
+// Dipanggil setelah keputusan yang tidak berlaku lagi dibuang (penolakan, dan
+// field yang datanya berubah — lihat invalidateFieldReview). Yang tersisa
+// berstatus disetujui adalah data yang tidak disentuh sejak disetujui; tim
+// tidak memeriksanya ulang dan keputusannya tidak bisa diubah. Field yang
+// berubah tidak punya baris lagi, jadi keputusan barunya lahir tanpa kunci.
+func lockCarriedApprovals(vendorID int) error {
+	_, err := database.DB.Exec(`UPDATE vendor_field_reviews SET locked = TRUE
+		WHERE vendor_id = $1 AND status = $2 AND NOT locked`,
+		vendorID, workflow.DecisionApproved)
+	return err
 }
 
 // decidedFieldKeys mengembalikan key field yang sudah punya keputusan.

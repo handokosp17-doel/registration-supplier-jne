@@ -284,7 +284,7 @@ func Failures(c *gin.Context) {
 
 // Template — GET /api/import/template
 //
-// Berkas kosong berisi kelima sheet, judul kolom yang benar, satu baris contoh,
+// Berkas kosong berisi keempat sheet data, judul kolom yang benar, satu baris contoh,
 // dan sheet Petunjuk yang menyebut tiap kolom: wajib atau tidak, formatnya, dan
 // pilihannya. Jawaban atas "kolomnya diisi apa?" yang sebelumnya hanya bisa
 // didapat dengan mengekspor vendor yang sudah ada — cara yang tidak bekerja
@@ -371,7 +371,17 @@ func bacaReferensi() (Reference, error) {
 	if err != nil {
 		return Reference{}, err
 	}
-	return Reference{Pph: pph, Npwp: npwp, VendorID: kode, KategoriPph: kategori}, nil
+	pilihan, err := BacaPilihan()
+	if err != nil {
+		return Reference{}, err
+	}
+	// Hanya yang aktif, dengan alasan yang sama dengan objek pajak di atas.
+	sertifikat, err := vendor.SpecialProvisions(true)
+	if err != nil {
+		return Reference{}, err
+	}
+	return Reference{Pph: pph, Npwp: npwp, VendorID: kode, KategoriPph: kategori,
+		Pilihan: pilihan, Sertifikat: sertifikat}, nil
 }
 
 // kategoriKhusus = kategori PPh dari ketentuan khusus, yang juga sah dipakai
@@ -452,6 +462,16 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		}
 	}
 
+	// Nama Bank selalu dirakit sistem dari singkatan bank dan nomor rekening,
+	// sama dengan formulir. Isian kolom Nama Bank di berkas tidak dipakai bila
+	// banknya dikenali — templat memang meminta kolom itu diabaikan.
+	namaBank := func(b map[string]string) string {
+		if k := b[kolomKode3]; k != "" {
+			return vendor.BankDisplayName(k, b["Bank Account Number"])
+		}
+		return b["Bank Name"]
+	}
+
 	var id int
 	err := tx.QueryRow(`
 		INSERT INTO vendors (
@@ -482,7 +502,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		d["District"], d["Village"], d["Postal Code"],
 		d["Contact Name"], d["Contact Type"], d["Email"], d["Phone"],
 		d["NPWP Name"], d["NPWP Address"], d["NPWP 16 / TIN"], d["NITKU"], d["PKP Status"],
-		d["Payment Method"], utama["Bank Group"], utama["Bank Name"],
+		d["Payment Method"], utama["Bank Group"], namaBank(utama),
 		utama["Bank Account Name"], utama["Bank Account Number"],
 		currencyOr(utama["Bank Currency"]), countryOr(utama["Bank Country"]),
 		d["Vendor ID"], d["Vendor Group"], d["Business Relationship"],
@@ -540,18 +560,14 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		}
 	}
 
-	banks := rekeningOf(row)
-	// id tiap rekening, sejajar dengan banks: dokumen rekening ditautkan ke
-	// sini supaya panel Treasury tahu buku rekening itu milik rekening mana.
-	bankIDs := make([]int, len(banks))
-	for i, b := range banks {
-		if err := tx.QueryRow(`
+	for i, b := range rekeningOf(row) {
+		if _, err := tx.Exec(`
 			INSERT INTO vendor_bank_accounts
-				(vendor_id, bank_group, bank_name, bank_account_name, bank_account_number,
+				(vendor_id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
 				 bank_currency, bank_country, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-			id, b["Bank Group"], b["Bank Name"], b["Bank Account Name"], b["Bank Account Number"],
-			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i).Scan(&bankIDs[i]); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			id, b["Bank Group"], b[kolomKode3], namaBank(b), b["Bank Account Name"], b["Bank Account Number"],
+			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i); err != nil {
 			return 0, err
 		}
 	}
@@ -585,56 +601,25 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if i < len(row.TaxCats) {
 			kategori = row.TaxCats[i]
 		}
+		var sertifikat any
+		if i < len(row.TaxProvs) && row.TaxProvs[i] > 0 {
+			sertifikat = row.TaxProvs[i]
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default, note,
-				rate_override, pph_category_override)
-			VALUES ($1,$2,$3,FALSE,$4,$5,$6)`,
-			id, refID, t["Kode Pajak BOQ"], strings.TrimSpace(t["Keterangan"]), tarif, kategori); err != nil {
+				rate_override, pph_category_override, special_provision_id)
+			VALUES ($1,$2,$3,FALSE,$4,$5,$6,$7)`,
+			id, refID, strings.TrimSpace(t["Kode Pajak BOQ"]), strings.TrimSpace(t["Keterangan"]),
+			tarif, kategori, sertifikat); err != nil {
 			return 0, err
 		}
 	}
 
-	// Dokumen: nomor dan masa berlakunya saja.
-	//
-	// Berkasnya tidak ikut — berkas tidak muat di dalam sel — jadi stored_name
-	// dan file_name sengaja dibiarkan kosong, dan panel verifikasi membacanya
-	// sebagai "berkas belum diunggah". Nomornya tetap berharga: NPWP dan NIB
-	// yang tercatat di sini bisa dicocokkan verifikator dengan kolom lain
-	// sebelum berkasnya sampai.
-	for _, doc := range row.Docs {
-		jenis := strings.TrimSpace(doc["Document Type"])
-		if jenis == "" {
-			continue
-		}
-		var rekening any
-		if isBankDoc(jenis) {
-			if idx, salah := rekeningDokumen(banks, doc["Bank Account"]); salah == "" {
-				rekening = bankIDs[idx]
-			}
-		}
-		if _, err := tx.Exec(`
-			INSERT INTO vendor_documents
-				(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, bank_account_id)
-			VALUES ($1,$2,$3,'','',$4,$5,$6)`,
-			id, jenis, strings.TrimSpace(doc["Document Number"]),
-			tanggalAtauNil(doc["Valid From / Issued"]), tanggalAtauNil(doc["Valid To"]), rekening); err != nil {
-			return 0, err
-		}
-	}
+	// Dokumen TIDAK disimpan di sini. Daftar dokumen wajibnya dihitung dari
+	// isian vendor ini (vendor.RequiredDocSlots), dan berkas beserta nomor dan
+	// masa berlakunya diunggah tim internal lewat kartu Dokumen Vendor.
 
 	return id, nil
-}
-
-// tanggalAtauNil mengubah sel tanggal menjadi nilai yang bisa masuk kolom DATE.
-//
-// Sel kosong menjadi NULL, bukan string kosong: kolom DATE menolak "" dan
-// seluruh impor akan batal karena satu dokumen yang memang tidak punya masa
-// berlaku — dan banyak dokumen (NPWP, Akta) memang tidak punya.
-func tanggalAtauNil(v string) any {
-	if v = strings.TrimSpace(v); v != "" {
-		return v
-	}
-	return nil
 }
 
 func currencyOr(v string) string {

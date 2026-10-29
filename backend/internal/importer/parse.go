@@ -22,19 +22,21 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// Kelima sheet hasil Export, semuanya dibaca.
+// Empat sheet yang dibaca.
 //
-// Sheet Vendor Documents adalah satu-satunya yang tidak bisa dibawa utuh:
-// dokumen pada akhirnya adalah BERKAS, dan berkas tidak muat di dalam sel. Yang
-// diambil darinya nomor dan masa berlakunya — itu saja sudah membuat
-// verifikator bisa mencocokkan NPWP dan NIB dengan yang tertulis di kolom
-// lain — sedangkan berkasnya diunggah belakangan lewat kartu Dokumen.
+// Sheet Vendor Documents hasil Export TIDAK dibaca. Dokumen vendor hasil impor
+// ditentukan oleh isian vendornya sendiri — negara, Record Type, PKP Status,
+// objek pajak, rekening (vendor.RequiredDocSlots) — dan nomor serta masa
+// berlakunya diisi bersamaan dengan berkasnya di kartu Dokumen Vendor. Dulu
+// sheet itulah yang menentukan dokumen mana yang muncul untuk diunggah, dan
+// berkas yang sheetnya hanya memuat NPWP dan KTP melahirkan vendor yang hanya
+// menuntut keduanya. Berkas hasil Export yang masih membawa sheet itu tetap
+// terbaca; sheetnya diabaikan.
 const (
-	SheetVendor   = "Vendor Master"
-	SheetBank     = "Bank Account"
-	SheetTax      = "Vendor Tax"
-	SheetContact  = "Contact Person"
-	SheetDocument = "Vendor Documents"
+	SheetVendor  = "Vendor Master"
+	SheetBank    = "Bank Account"
+	SheetTax     = "Vendor Tax"
+	SheetContact = "Contact Person"
 )
 
 // KolomKunci menghubungkan satu vendor dengan baris-barisnya di sheet lain.
@@ -65,6 +67,17 @@ func kunci(m map[string]string) string {
 // judul mana pun dari kedua yang dikenal, jadi ia diperiksa tersendiri.
 var requiredVendorColumns = []string{"Vendor Name"}
 
+// judulTemplat = judul templat untuk sebuah judul kanonik, untuk pesan
+// kesalahan yang dibaca pemakai templat. Kosong bila tidak ada padanannya.
+func judulTemplat(sheet, kanon string) string {
+	for asal, ke := range aliasKolom[sheet] {
+		if ke == kanon {
+			return asal
+		}
+	}
+	return ""
+}
+
 // sheetRows = satu sheet yang sudah dipetakan: judul kolom → nilai.
 type sheetRows struct {
 	// Nomor baris DATA (mulai 1), bukan nomor baris Excel.
@@ -83,16 +96,26 @@ type sheetRows struct {
 	// persis dengan berkas yang diunggah, supaya yang memperbaikinya di Excel
 	// menemukan kolom di tempat yang ia ingat.
 	header []string
+	// templat = judul sheet ini ada di bawah baris catatan (bentuk templat);
+	// hanya bentuk inilah yang punya baris contoh.
+	templat bool
+	// indo = judulnya judul templat berbahasa Indonesia — juga pada berkas
+	// baris-gagal yang disusun dari templat, yang judulnya ada di baris 1.
+	// Pesan kesalahan lalu menyebut kolom dengan judul yang sama.
+	indo bool
+	// kolom = judul kanonik tiap judul di header, sejajar indeksnya. Isi rows
+	// dikunci dengan judul kanonik (lihat aliasKolom), header tetap judul
+	// aslinya — berkas baris-gagal ditulis dengan judul yang dikenal pengisinya.
+	kolom []string
 }
 
 // File = seluruh isi berkas yang sudah dibaca, siap diperiksa.
 type File struct {
-	Digest   string // sha256 isi berkas; lihat handler.go
-	Vendor   sheetRows
-	Bank     sheetRows
-	Tax      sheetRows
-	Contact  sheetRows
-	Document sheetRows
+	Digest  string // sha256 isi berkas; lihat handler.go
+	Vendor  sheetRows
+	Bank    sheetRows
+	Tax     sheetRows
+	Contact sheetRows
 }
 
 // Read membaca berkas Excel dari r.
@@ -113,7 +136,7 @@ func Read(r io.Reader) (*File, error) {
 
 	if !hasSheet(f, SheetVendor) {
 		return nil, fmt.Errorf("sheet %q tidak ada di berkas ini. "+
-			"Gunakan berkas hasil Export sebagai templat", SheetVendor)
+			"Gunakan templat dari tombol Unduh templat, atau berkas hasil Export", SheetVendor)
 	}
 	if out.Vendor, err = readSheet(f, SheetVendor); err != nil {
 		return nil, err
@@ -123,7 +146,7 @@ func Read(r io.Reader) (*File, error) {
 			SheetVendor, strings.Join(missing, ", "))
 	}
 
-	// Keempat sheet sisanya boleh tidak ada. Yang mana yang benar-benar wajib
+	// Ketiga sheet sisanya boleh tidak ada. Yang mana yang benar-benar wajib
 	// diputuskan pemeriksanya, bukan pembacanya: berkas satu-sheet pun masih
 	// membawa kontak dan rekening di kolom Vendor Master.
 	for _, s := range []struct {
@@ -133,7 +156,6 @@ func Read(r io.Reader) (*File, error) {
 		{SheetBank, &out.Bank},
 		{SheetTax, &out.Tax},
 		{SheetContact, &out.Contact},
-		{SheetDocument, &out.Document},
 	} {
 		if !hasSheet(f, s.nama) {
 			continue
@@ -171,17 +193,29 @@ func readSheet(f *excelize.File, name string) (sheetRows, error) {
 		return out, nil
 	}
 
-	header := make([]string, len(raw[0]))
-	for i, h := range raw[0] {
-		header[i] = strings.TrimSpace(h)
+	// Baris judul: baris 1 pada hasil Export, baris 3 pada templat (di bawah
+	// dua baris catatan). Bila kolom kunci tidak ditemukan di mana pun, baris
+	// 1 dipakai — pemeriksa kolom wajib yang kemudian menyebut apa yang hilang.
+	judulDi := cariBarisJudul(raw)
+	templat := judulDi > 0
+	if judulDi < 0 {
+		judulDi = 0
 	}
-	for _, h := range header {
-		if h != "" {
+	out.templat = templat
+
+	header := make([]string, len(raw[judulDi]))
+	for i, h := range raw[judulDi] {
+		if h = rapikanJudul(h); h != "" {
+			header[i] = kanonik(name, h)
+			if header[i] != h {
+				out.indo = true
+			}
 			out.header = append(out.header, h)
+			out.kolom = append(out.kolom, header[i])
 		}
 	}
 
-	for i := 1; i < len(raw); i++ {
+	for i := judulDi + 1; i < len(raw); i++ {
 		cells := raw[i]
 		row := map[string]string{}
 		isi := false
@@ -198,6 +232,10 @@ func readSheet(f *excelize.File, name string) (sheetRows, error) {
 		if !isi {
 			continue
 		}
+		// Baris contoh templat tidak ikut diimpor, di sheet mana pun.
+		if templat && kunci(row) == KunciContoh {
+			continue
+		}
 		out.lineNo = append(out.lineNo, len(out.rows)+1)
 		out.rows = append(out.rows, row)
 	}
@@ -208,7 +246,7 @@ func missingColumns(s sheetRows) []string {
 	// Judul dibaca dari baris pertama; bila sheetnya kosong sama sekali, tidak
 	// ada satu pun kolom — itu juga "kehilangan kolom wajib".
 	ada := map[string]bool{}
-	for _, k := range s.header {
+	for _, k := range s.kolom {
 		ada[k] = true
 	}
 	var missing []string
@@ -217,6 +255,9 @@ func missingColumns(s sheetRows) []string {
 	}
 	for _, c := range requiredVendorColumns {
 		if !ada[c] {
+			if t := judulTemplat(SheetVendor, c); t != "" {
+				c = t + " / " + c
+			}
 			missing = append(missing, c)
 		}
 	}

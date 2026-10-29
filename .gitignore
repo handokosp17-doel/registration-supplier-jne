@@ -44,6 +44,9 @@ backend/uploads/
 *.pptx
 *.pdf
 *.md
+!/README.md
+!/backend/README.md
 
 # Misc
 *.log
+__pycache__/

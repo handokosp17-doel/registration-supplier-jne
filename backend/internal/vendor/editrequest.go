@@ -336,10 +336,10 @@ func CreateEditRequest(c *gin.Context) {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_edit_request_fields
 				(request_id, field_key, requested, old_value, new_value,
-				 new_file_name, new_stored_name, reason, group_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+				 new_file_name, new_stored_name, reason, group_key, owner_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 			requestID, p.Key, p.Requested, p.OldValue, p.NewValue,
-			p.FileName, p.StoredName, p.Reason, p.GroupKey); err != nil {
+			p.FileName, p.StoredName, p.Reason, p.GroupKey, p.Owner); err != nil {
 			httpx.Internal(c, "vendor.CreateEditRequest/fields", err)
 			return
 		}
@@ -384,8 +384,11 @@ type proposal struct {
 	NewValue   string
 	FileName   string // nama asli berkas pengganti (dokumen)
 	StoredName string // nama berkas di direktori unggahan
-	Reason     string // alasan cluster yang memuat data ini
-	GroupKey   string // id blok, atau key datanya sendiri
+	// Owner: pemilik dokumen baru — "" (vendor), "bank.<id>", atau
+	// "bank.baru<N>" untuk rekening yang ditambahkan permintaan yang sama.
+	Owner    string
+	Reason   string // alasan cluster yang memuat data ini
+	GroupKey string // id blok, atau key datanya sendiri
 }
 
 // collectProposals memvalidasi seluruh data yang diajukan beserta isinya.
@@ -406,6 +409,7 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 
 	// Nilai yang dikirim supplier, dikunci pada key perbaikannya.
 	sent := map[string]string{}
+	owners := map[string]string{}
 	askedReview := []string{}
 	seenReview := map[string]bool{}
 
@@ -433,6 +437,9 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		}
 
 		sent[key] = f.NewValue
+		if IsNewDocKey(key) {
+			owners[key] = strings.TrimSpace(f.Owner)
+		}
 		if r := strings.TrimSpace(f.Reason); r != "" {
 			reasons[groupKeyOf(key)] = r
 		}
@@ -547,10 +554,9 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 			// Data baru tidak punya isi sebelumnya; itu yang membedakannya dari
 			// perubahan, dan panel Procurement menampilkannya sebagai "(kosong)".
 			OldValue: currentValueOf(v, key),
-			Reason:    reason,
-			GroupKey:  group,
+			Reason:   reason,
+			GroupKey: group,
 		}
-
 
 		if strings.HasPrefix(key, "document.") {
 			file, stored, err := saveProposedFile(c, v.ID, key)
@@ -578,6 +584,19 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 				// Jenis dokumen harus bertahan sampai penerapan — itulah yang
 				// menentukan baris apa yang dibuat nanti.
 				p.NewValue = strings.TrimSpace(sent[key])
+				owner, err := checkDocOwner(v, owners[key], sent)
+				if err != nil {
+					return nil, err
+				}
+				p.Owner = owner
+				// Buku rekening tanpa rekeningnya tidak bisa dibedakan satu
+				// sama lain di panel Procurement.
+				switch {
+				case IsNewRowReviewKey(owner):
+					p.Label += " (" + NewRowLabel(owner) + ")"
+				case owner != "":
+					p.Label += " (" + FieldLabel(v, owner) + ")"
+				}
 			} else {
 				p.NewValue = file
 			}
@@ -613,6 +632,9 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 	if len(out) == 0 {
 		return nil, errors.New("Tidak ada data yang bisa diubah dari pilihan Anda")
 	}
+	if err := requireNewMandatoryDocs(v, out); err != nil {
+		return nil, err
+	}
 
 	// Setiap cluster yang benar-benar berubah harus punya alasannya sendiri.
 	// Diperiksa setelah penyaringan, supaya cluster yang ternyata tidak jadi
@@ -625,6 +647,53 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		}
 	}
 	return out, nil
+}
+
+// requireNewMandatoryDocs menolak perubahan yang menambah dokumen wajib tanpa
+// membawa berkasnya. Kasusnya dihitung DocNeedsForChange: Non-PKP → PKP,
+// objek pajak atau Sertifikat Khusus yang mewajibkan dokumen, rekening baru,
+// nomor rekening yang diganti, dan seterusnya.
+func requireNewMandatoryDocs(v *model.Vendor, ps []proposal) error {
+	usul := map[string]string{}
+	for _, p := range ps {
+		if !strings.HasPrefix(p.Key, "document.") {
+			usul[p.Key] = p.NewValue
+		}
+	}
+
+	needs, err := docNeedsOf(v, usul)
+	if err != nil {
+		return err
+	}
+	kurang := []string{}
+	for _, n := range needs {
+		if !docNeedMet(n, ps) {
+			kurang = append(kurang, n.Name())
+		}
+	}
+	if len(kurang) == 0 {
+		return nil
+	}
+	return fmt.Errorf("Perubahan ini mewajibkan dokumen %s. Unggah berkasnya di baris dokumen tersebut "+
+		"pada kelompok Dokumen, lalu ajukan lagi", strings.Join(kurang, ", "))
+}
+
+// docNeedMet: berkas pengganti untuk baris dokumen yang ditunjuk, atau
+// dokumen baru berjenis sama untuk pemilik yang sama.
+func docNeedMet(n DocNeed, ps []proposal) bool {
+	for _, p := range ps {
+		if p.StoredName == "" {
+			continue
+		}
+		if n.ReplaceDocID > 0 && p.Key == fmt.Sprintf("document.%d", n.ReplaceDocID) {
+			return true
+		}
+		if IsNewDocKey(p.Key) && p.Owner == n.Owner &&
+			strings.EqualFold(strings.TrimSpace(p.NewValue), strings.TrimSpace(n.DocType)) {
+			return true
+		}
+	}
+	return false
 }
 
 // groupKeyOf menentukan cluster sebuah data: id blok bila ia anggota blok,
@@ -829,7 +898,7 @@ func reasonSummary(ps []proposal) string {
 			continue
 		}
 		seen[p.GroupKey] = true
-		parts = append(parts, groupTitle(p) + ": " + p.Reason)
+		parts = append(parts, groupTitle(p)+": "+p.Reason)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1046,10 +1115,10 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	}
 	defer tx.Rollback()
 
-	type applied struct{ key, oldValue, newValue, fileName, storedName string }
+	type applied struct{ key, oldValue, newValue, fileName, storedName, owner string }
 
 	rows, err := tx.Query(`
-		SELECT field_key, old_value, new_value, new_file_name, new_stored_name
+		SELECT field_key, old_value, new_value, new_file_name, new_stored_name, owner_key
 		FROM vendor_edit_request_fields WHERE request_id = $1 ORDER BY field_key`, req.ID)
 	if err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/fields", err)
@@ -1058,7 +1127,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	list := []applied{}
 	for rows.Next() {
 		var a applied
-		if err := rows.Scan(&a.key, &a.oldValue, &a.newValue, &a.fileName, &a.storedName); err != nil {
+		if err := rows.Scan(&a.key, &a.oldValue, &a.newValue, &a.fileName, &a.storedName, &a.owner); err != nil {
 			rows.Close()
 			httpx.Internal(c, "vendor.DecideEditRequest/scan", err)
 			return
@@ -1072,6 +1141,10 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	// Kolomnya tersimpan terpisah seperti perubahan biasa, tetapi tidak bisa
 	// diterapkan satu per satu: sebuah kontak lahir sekali dengan seluruh
 	// kolomnya, bukan lima kali sebagian-sebagian.
+	//
+	// Id barunya dicatat: dokumen milik rekening baru (buku rekening) menunjuk
+	// "bank.baru1", dan baru di sini nomor sungguhannya diketahui.
+	idBaru := map[string]int{}
 	{
 		kunci := make([]string, 0, len(list))
 		isi := map[string]string{}
@@ -1081,11 +1154,12 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		}
 		urut, perBaris := groupNewRows(kunci, func(k string) string { return isi[k] })
 		for _, row := range urut {
-			ringkas, err := insertNewRow(tx, v.ID, row, perBaris[row])
+			ringkas, newID, err := insertNewRow(tx, v.ID, row, perBaris[row])
 			if err != nil {
 				httpx.BadRequest(c, err.Error())
 				return
 			}
+			idBaru[row] = newID
 			LogFieldChange(tx, v.ID, v.Revision, row, NewRowLabel(row), "", ringkas, ActorSupplier)
 		}
 	}
@@ -1101,7 +1175,12 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		// Dokumen yang belum pernah ada dibuat barisnya, bukan ditukar
 		// berkasnya — tidak ada berkas lama untuk ditukar.
 		if IsNewDocKey(a.key) {
-			if err := insertNewDocument(tx, v.ID, a.newValue, a.fileName, a.storedName); err != nil {
+			bank, err := docOwnerBank(a.owner, idBaru)
+			if err != nil {
+				httpx.BadRequest(c, err.Error())
+				return
+			}
+			if err := insertNewDocument(tx, v.ID, a.newValue, a.fileName, a.storedName, bank); err != nil {
 				httpx.BadRequest(c, err.Error())
 				return
 			}
@@ -1111,7 +1190,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		}
 
 		if a.storedName != "" {
-			if err := replaceDocumentFile(tx, v.ID, a.key, a.fileName, a.storedName); err != nil {
+			if err := replaceDocumentFile(tx, v.ID, a.key, a.fileName, a.storedName, true); err != nil {
 				httpx.BadRequest(c, err.Error())
 				return
 			}
@@ -1195,7 +1274,11 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 // Nomor dokumen, masa berlaku, dan keterikatannya pada objek pajak sengaja
 // dipertahankan — yang diganti hanya berkasnya. Cara lama menghapus baris lalu
 // membuat baris baru dari nol, sehingga ketiganya hilang tanpa disadari.
-func replaceDocumentFile(tx *sql.Tx, vendorID int, reviewKey, fileName, storedName string) error {
+//
+// removeOld=false menahan berkas lama di storage: edit tim internal atas
+// registrasi yang sudah disetujui masih bisa dibatalkan verifikasi ulang
+// (lihat staffedit_undo.go).
+func replaceDocumentFile(tx *sql.Tx, vendorID int, reviewKey, fileName, storedName string, removeOld bool) error {
 	docID, err := strconv.Atoi(strings.TrimPrefix(reviewKey, "document."))
 	if err != nil {
 		return fmt.Errorf("Dokumen tidak valid: %s", reviewKey)
@@ -1222,7 +1305,7 @@ func replaceDocumentFile(tx *sql.Tx, vendorID int, reviewKey, fileName, storedNa
 		return errors.New("Gagal memperbarui status verifikasi dokumen ini")
 	}
 
-	if oldStored != "" && oldStored != storedName {
+	if removeOld && oldStored != "" && oldStored != storedName {
 		storage.Remove(oldStored)
 	}
 	return nil

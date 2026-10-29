@@ -1,0 +1,101 @@
+package vendor
+
+import (
+	"strings"
+	"testing"
+
+	"backend/internal/model"
+)
+
+// vendorUji = badan usaha Non-PKP yang dokumennya sudah lengkap.
+func vendorUji() *model.Vendor {
+	bank := 7
+	return &model.Vendor{
+		Country: "ID", RecordType: "Corporate", VendorTaxCategory: "Badan", PkpStatus: "Non-PKP",
+		Mappings:     []model.TaxMapping{{ID: 3, PphReferenceID: 10, RequiredDoc: "Surat PKS"}},
+		BankAccounts: []model.BankAccount{{ID: bank, BankGroup: "BCA", AccountNo: "123456"}},
+		Documents: []model.VendorDocument{
+			{ID: 1, DocType: DocNPWP, StoredName: "a"},
+			{ID: 2, DocType: DocKTP, StoredName: "b"},
+			{ID: 3, DocType: DocNIB, StoredName: "c"},
+			{ID: 4, DocType: DocNonPKP, StoredName: "d"},
+			{ID: 5, DocType: DocPassbook, StoredName: "e", BankAccountID: &bank},
+			{ID: 6, DocType: DocBankStatement, StoredName: "f", BankAccountID: &bank},
+		},
+	}
+}
+
+func namaKebutuhan(ns []DocNeed) string {
+	out := []string{}
+	for _, n := range ns {
+		out = append(out, n.DocType+"|"+n.Owner)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestDocNeedsForChange(t *testing.T) {
+	refs := []model.PphReference{{ID: 20, RequiredDoc: "SKET"}}
+	provs := []model.SpecialProvision{{ID: 4, RequiredDoc: "SKB", RequiresValidity: true}}
+
+	kasus := []struct {
+		nama string
+		usul map[string]string
+		mau  string
+	}{
+		{"alamat saja", map[string]string{"vendor.address": "Jl. Baru"}, ""},
+		{"Non-PKP ke PKP", map[string]string{"vendor.pkp_status": "PKP"}, DocSPPKP + "|"},
+		{"Individual tidak menuntut NIB baru bila sudah badan", map[string]string{"vendor.record_type": "Individual"}, ""},
+		{"objek pajak diganti", map[string]string{"mapping.3.pph_reference_id": "20"}, "SKET Legalisir KPP|"},
+		{"Sertifikat Khusus dipasang", map[string]string{"mapping.3.special_provision_id": "4"}, DocSKB + "|"},
+		{"Sertifikat Khusus dilepas", map[string]string{"mapping.3.special_provision_id": ""}, ""},
+		{"rekening baru", map[string]string{
+			"bank.baru1.bank_group": "BRI", "bank.baru1.bank_account_number": "999",
+		}, DocPassbook + "|bank.baru1, " + DocBankStatement + "|bank.baru1"},
+		{"nomor rekening diganti", map[string]string{"bank.7.bank_account_number": "654321"},
+			DocPassbook + "|bank.7, " + DocBankStatement + "|bank.7"},
+		{"nama pemilik rekening diganti", map[string]string{"bank.7.bank_account_name": "PT Lain"}, ""},
+	}
+	for _, k := range kasus {
+		got := namaKebutuhan(DocNeedsForChange(vendorUji(), k.usul, refs, provs))
+		if got != k.mau {
+			t.Errorf("%s: dapat %q, mau %q", k.nama, got, k.mau)
+		}
+	}
+}
+
+func TestDocNeedsForeignToIndonesia(t *testing.T) {
+	v := &model.Vendor{Country: "SG", RecordType: "Corporate", VendorTaxCategory: "Badan", PkpStatus: "Non-PKP"}
+	got := namaKebutuhan(DocNeedsForChange(v, map[string]string{"vendor.country": "ID"}, nil, nil))
+	for _, jenis := range []string{DocNPWP, DocKTP, DocNIB, DocNonPKP} {
+		if !strings.Contains(got, jenis+"|") {
+			t.Errorf("%s tidak dituntut: %q", jenis, got)
+		}
+	}
+}
+
+// Nomor rekening diganti: buku rekening LAMA yang harus diganti berkasnya,
+// bukan dokumen baru di sampingnya.
+func TestDocNeedReplacesExistingBankDoc(t *testing.T) {
+	ns := DocNeedsForChange(vendorUji(), map[string]string{"bank.7.bank_account_number": "654321"}, nil, nil)
+	if len(ns) != 2 || ns[0].ReplaceDocID != 5 || ns[1].ReplaceDocID != 6 {
+		t.Fatalf("dapat %+v", ns)
+	}
+	if !docNeedMet(ns[0], []proposal{{Key: "document.5", StoredName: "x"}}) {
+		t.Error("berkas pengganti document.5 tidak dianggap memenuhi")
+	}
+	if docNeedMet(ns[0], []proposal{{Key: "document.5"}}) {
+		t.Error("document.5 tanpa berkas dianggap memenuhi")
+	}
+}
+
+func TestDocNeedMetByNewDocForNewBank(t *testing.T) {
+	n := DocNeed{DocType: DocPassbook, Owner: "bank.baru1"}
+	ok := []proposal{{Key: "document.baru2", NewValue: DocPassbook, Owner: "bank.baru1", StoredName: "x"}}
+	if !docNeedMet(n, ok) {
+		t.Error("buku rekening rekening baru tidak dianggap memenuhi")
+	}
+	salahPemilik := []proposal{{Key: "document.baru2", NewValue: DocPassbook, Owner: "bank.baru2", StoredName: "x"}}
+	if docNeedMet(n, salahPemilik) {
+		t.Error("buku rekening rekening lain dianggap memenuhi")
+	}
+}

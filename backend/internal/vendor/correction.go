@@ -2,6 +2,12 @@ package vendor
 
 // Koreksi data registrasi oleh tim internal.
 //
+// Dari tim verifikator, koreksi tidak langsung berlaku: ia diajukan dan baru
+// diterapkan setelah superadmin menyetujuinya — yang mengedit dan yang
+// menyetujui dua orang berbeda (lihat correction_request.go). Edit superadmin
+// langsung berlaku karena dialah penyetujunya. Aturan di bawah berlaku saat
+// koreksinya DITERAPKAN, lewat jalur mana pun.
+//
 // Berlaku untuk SEMUA registrasi — yang didaftarkan supplier sendiri maupun
 // yang masuk lewat impor dan input tim internal. Sebelumnya jalur ini hanya
 // terbuka untuk vendor impor, dengan alasan yang terdengar masuk akal: kalau
@@ -30,8 +36,11 @@ package vendor
 // yang cepat tidak memeriksa apa pun.
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -53,7 +62,7 @@ const ActorStaff = "Tim Internal"
 
 // CanCorrect menjawab siapa yang boleh mengedit data registrasi: seluruh tim
 // verifikator (Procurement, Tax, Treasury) serta akun penyelia yang mewakili
-// semuanya.
+// semuanya. Data mana yang boleh diedit tiap tim dibatasi outsideScope.
 //
 // Dulu hanya Procurement, dengan alasan yang menilai tidak sekaligus menulis
 // apa yang ia nilai. Yang menjaga itu kini aturan cek ulang: data yang diedit
@@ -61,11 +70,51 @@ const ActorStaff = "Tim Internal"
 // dan setiap edit tercatat di riwayat atas nama petugasnya.
 func CanCorrect(role string) bool { return len(workflow.ActingRolesOf(role)) > 0 }
 
+// outsideScope mengembalikan key pertama yang BUKAN bagian akun ini, atau ""
+// bila semuanya boleh diedit.
+//
+// Edit tim internal mengikuti pembagian verifikasi: Procurement mengedit
+// Supplier Identity, Tax data perpajakan, Treasury rekening — masing-masing
+// data yang memang ia verifikasi. Superadmin memegang semuanya. Key yang tidak
+// dikenal dianggap di luar bagian: lebih baik ditolak daripada lolos tanpa
+// pemilik.
+func outsideScope(v *model.Vendor, role string, keys []string) string {
+	if role == workflow.RoleAdmin {
+		return ""
+	}
+	scopeOf := map[string]string{}
+	for _, f := range listFields(v) {
+		scopeOf[f.Key] = f.Scope
+	}
+	mine := map[string]bool{}
+	for _, r := range workflow.ActingRolesOf(role) {
+		for _, s := range workflow.ScopesOf(r) {
+			mine[s] = true
+		}
+	}
+	for _, k := range keys {
+		if s, ok := scopeOf[reviewKeyOfRequest(k)]; !ok || !mine[s] {
+			return k
+		}
+	}
+	return ""
+}
+
+// outsideScopeMessage = penjelasan untuk edit di luar bagian tim.
+func outsideScopeMessage(v *model.Vendor, key string) string {
+	return fmt.Sprintf("%s bukan bagian tim Anda. Tim internal hanya bisa mengedit data yang "+
+		"diverifikasinya sendiri; minta tim pemilik data ini yang mengeditnya.", FieldLabel(v, reviewKeyOfRequest(key)))
+}
+
 type correctionInput struct {
 	Fields map[string]string `json:"fields" binding:"required"`
 }
 
 // PUT /api/vendors/:id/correction — koreksi data registrasi oleh tim internal.
+//
+// Dari tim verifikator, koreksi ini hanya DIAJUKAN: datanya belum berubah
+// sampai superadmin menyetujuinya (lihat correction_request.go). Superadmin
+// sendiri adalah penyetujunya, jadi editnya langsung berlaku.
 func Correct(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -98,38 +147,100 @@ func Correct(c *gin.Context) {
 		return
 	}
 
+	keys := make([]string, 0, len(in.Fields))
+	for k := range in.Fields {
+		keys = append(keys, k)
+	}
+	if k := outsideScope(v, auth.Role(c), keys); k != "" {
+		httpx.Forbidden(c, outsideScopeMessage(v, k))
+		return
+	}
+
+	staf := auth.Username(c)
+	if CorrectionNeedsApproval(auth.Role(c)) {
+		proposeCorrection(c, v, in.Fields, staf, auth.Role(c))
+		return
+	}
+
+	rolesToRedo, err := applyCorrection(v, in.Fields, staf, nil, nil)
+	if err != nil {
+		respondCorrectionError(c, "vendor.Correct", err)
+		return
+	}
+	httpx.OK(c, gin.H{
+		"ok":            true,
+		"updated":       len(in.Fields),
+		"recheck_roles": rolesToRedo,
+		"message":       correctionMessage(len(in.Fields), rolesToRedo),
+	})
+}
+
+// correctionError = koreksi yang ditolak karena isinya (400) atau keadaannya
+// (409), dibedakan dari galat server.
+type correctionError struct {
+	status int
+	msg    string
+}
+
+func (e *correctionError) Error() string { return e.msg }
+
+func respondCorrectionError(c *gin.Context, where string, err error) {
+	var ce *correctionError
+	if errors.As(err, &ce) {
+		c.JSON(ce.status, gin.H{"error": ce.msg})
+		return
+	}
+	httpx.Internal(c, where, err)
+}
+
+// applyCorrection menulis koreksi ke data registrasi, lalu menjalankan
+// seluruh akibatnya: verifikasi field yang disentuh diulang, tim yang
+// bagiannya terbuka lagi dikabari, dan supplier diberi tahu apa yang berubah.
+//
+// expectBefore (boleh nil) = isi tiap field saat koreksinya diajukan. Bila
+// isinya sudah lain saat disetujui, koreksinya dibatalkan: persetujuan itu
+// diberikan atas "sebelum → sesudah" yang sudah tidak berlaku.
+//
+// inTx (boleh nil) dijalankan di transaksi yang sama sebelum commit — dipakai
+// persetujuan untuk menandai usulannya, supaya data dan status usulan tidak
+// pernah berbeda pendapat.
+func applyCorrection(v *model.Vendor, fields map[string]string, editor string,
+	expectBefore map[string]string, inTx func(*sql.Tx) error) ([]string, error) {
+	id := v.ID
 	tx, err := database.DB.Begin()
 	if err != nil {
-		httpx.Internal(c, "vendor.Correct/begin", err)
-		return
+		return nil, err
 	}
 	defer tx.Rollback()
 
-	staf := auth.Username(c)
+	// Registrasi yang sudah disetujui menyimpan isi sebelum editnya: bila
+	// verifikasi ulang menolak hasil edit ini, datanya dikembalikan ke sana
+	// (lihat staffedit_undo.go).
+	simpan := v.Status == workflow.StatusApproved
+
 	// Yang berubah, untuk email pemberitahuan ke supplier sesudah commit.
-	berubah := make([]model.EditRequestField, 0, len(in.Fields))
-	for key, value := range in.Fields {
+	berubah := make([]model.EditRequestField, 0, len(fields))
+	for key, value := range fields {
 		label := labelOfFix(v, key)
-		before, err := writeField(tx, id, v.Revision, key, value, label, staf+" ("+ActorStaff+")")
+		if simpan {
+			if err := rememberStaffEdit(tx, id, reviewKeyOf(key), editor); err != nil {
+				return nil, err
+			}
+		}
+		before, err := writeField(tx, id, v.Revision, key, value, label, editor+" ("+ActorStaff+")")
 		if err != nil {
-			httpx.BadRequest(c, err.Error())
-			return
+			return nil, &correctionError{http.StatusBadRequest, err.Error()}
 		}
-		sesudah := describeProposedValue(key, value)
-		if IsStaffOnlyField(key) {
-			// Tarif/kategori khusus yang kosong berarti ikut tabel — ditulis
-			// begitu, bukan "(kosong)", supaya supplier tidak mengira tarifnya
-			// dihapus.
-			if strings.TrimSpace(before) == "" {
-				before = "(ikut tabel)"
-			}
-			if strings.TrimSpace(sesudah) == "" {
-				sesudah = "(ikut tabel)"
-			}
+		if expectBefore != nil && strings.TrimSpace(before) != strings.TrimSpace(expectBefore[key]) {
+			return nil, &correctionError{http.StatusConflict, fmt.Sprintf(
+				"%s sudah berubah sejak koreksi ini diajukan (sekarang: %s). "+
+					"Tolak usulan ini dan minta pengusulnya mengajukan ulang dari data terbaru.",
+				label, kosongkan(before))}
 		}
-		if strings.TrimSpace(before) != strings.TrimSpace(sesudah) {
+		lama, baru := correctionChange(key, before, value)
+		if lama != baru {
 			berubah = append(berubah, model.EditRequestField{
-				FieldKey: key, Label: label, OldValue: before, NewValue: sesudah, Requested: true,
+				FieldKey: key, Label: label, OldValue: lama, NewValue: baru, Requested: true,
 			})
 		}
 		// Keputusan SELURUH tim atas field ini dibatalkan — invalidateFieldReview
@@ -137,8 +248,7 @@ func Correct(c *gin.Context) {
 		// dikehendaki: yang berubah bukan bagian satu tim saja, melainkan data
 		// yang ketiganya pernah lihat.
 		if err := invalidateFieldReview(tx, id, reviewKeyOf(key)); err != nil {
-			httpx.Internal(c, "vendor.Correct/invalidate", err)
-			return
+			return nil, err
 		}
 	}
 
@@ -147,45 +257,50 @@ func Correct(c *gin.Context) {
 	// dipakai export dan staging ke ERP, dan salinan yang basi di sana tidak
 	// akan pernah terlihat dari halaman ini.
 	if err := syncPrimaryContactFromContacts(tx, id); err != nil {
-		httpx.Internal(c, "vendor.Correct/sync-contact", err)
-		return
+		return nil, err
 	}
 	if err := syncPrimaryBankFromAccounts(tx, id); err != nil {
-		httpx.Internal(c, "vendor.Correct/sync-bank", err)
-		return
+		return nil, err
+	}
+	if simpan {
+		if err := recordStaffEditChanges(tx, id, berubah); err != nil {
+			return nil, err
+		}
+	}
+	if inTx != nil {
+		if err := inTx(tx); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		httpx.Internal(c, "vendor.Correct/commit", err)
-		return
+		return nil, err
 	}
 
 	// Dibaca ulang dari database: sign-off mana yang masih berlaku dihitung dari
 	// keputusan yang tersisa, dan keputusan itu baru saja berubah.
 	fresh, err := LoadByID(id)
 	if err != nil || fresh == nil {
-		httpx.Internal(c, "vendor.Correct/reload", err)
-		return
+		return nil, fmt.Errorf("baca ulang vendor %d: %v", id, err)
 	}
 	rolesToRedo, err := reopenForCorrection(fresh)
 	if err != nil {
-		httpx.Internal(c, "vendor.Correct/reopen", err)
-		return
+		return nil, err
 	}
 
 	// Catatan riwayat dibaca supplier juga, jadi tidak menyebut tim mana yang
 	// harus bekerja lagi — alasannya di vendor.resubmitMessage. Daftar timnya
 	// tetap ada di pesan yang dijawab ke layar staf (correctionMessage) dan di
 	// email ke verifikatornya.
-	catatan := labelList(v, in.Fields)
+	catatan := labelList(v, fields)
 	if len(rolesToRedo) > 0 {
 		catatan += " — perlu dicek ulang."
 	}
-	LogEvent(database.DB, id, v.Revision, "Data dikoreksi tim internal", catatan, staf)
+	LogEvent(database.DB, id, v.Revision, "Data dikoreksi tim internal", catatan, editor)
 
 	// Tim yang sign-off-nya dicabut diberi tahu. Tanpa ini, pekerjaan yang
 	// kembali ke antrean mereka hanya terlihat oleh yang kebetulan membuka
 	// dashboard.
-	notifyReviewers(fresh, rolesToRedo, editFieldsOf(fresh, in.Fields), staf+" ("+ActorStaff+")")
+	notifyReviewers(fresh, rolesToRedo, editFieldsOf(fresh, fields), editor+" ("+ActorStaff+")")
 
 	// Supplier diberi tahu bahwa datanya diubah dari dalam.
 	//
@@ -201,13 +316,32 @@ func Correct(c *gin.Context) {
 	if len(berubah) > 0 {
 		mailer.DataCorrectedByStaff(NotifyEmail(fresh), fresh, berubah)
 	}
+	return rolesToRedo, nil
+}
 
-	httpx.OK(c, gin.H{
-		"ok":            true,
-		"updated":       len(in.Fields),
-		"recheck_roles": rolesToRedo,
-		"message":       correctionMessage(len(in.Fields), rolesToRedo),
-	})
+// correctionChange menyusun "sebelum → sesudah" sebuah koreksi dalam bentuk
+// yang dibaca orang.
+func correctionChange(key, before, value string) (string, string) {
+	sesudah := describeProposedValue(key, value)
+	if IsStaffOnlyField(key) {
+		// Tarif/kategori khusus yang kosong berarti ikut tabel — ditulis
+		// begitu, bukan "(kosong)", supaya supplier tidak mengira tarifnya
+		// dihapus.
+		if strings.TrimSpace(before) == "" {
+			before = "(ikut tabel)"
+		}
+		if strings.TrimSpace(sesudah) == "" {
+			sesudah = "(ikut tabel)"
+		}
+	}
+	return strings.TrimSpace(before), strings.TrimSpace(sesudah)
+}
+
+func kosongkan(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "(kosong)"
+	}
+	return s
 }
 
 // reopenForCorrection mengembalikan registrasi ke antrean verifikasi setelah
@@ -218,6 +352,9 @@ func Correct(c *gin.Context) {
 // karena tim internal memperbaiki satu kolom lain akan menghilangkan alasan
 // penolakan dari layar supplier yang sedang mengerjakannya.
 func reopenForCorrection(v *model.Vendor) ([]string, error) {
+	if err := lockCarriedApprovals(v.ID); err != nil {
+		return nil, err
+	}
 	decided, err := decidedFieldKeys(v.ID)
 	if err != nil {
 		return nil, err

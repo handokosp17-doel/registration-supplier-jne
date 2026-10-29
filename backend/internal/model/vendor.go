@@ -66,8 +66,10 @@ type TaxMapping struct {
 	RateNote       string   `json:"rate_note"`
 	PphCategory    string   `json:"pph_category"`
 	RequiredDoc    string   `json:"required_doc"`
-	KodeBoq        string   `json:"kode_boq"`
-	IsDefault      bool     `json:"is_default"`
+	// RequiresValidity: dokumen yang dituntut RequiredDoc wajib bermasa berlaku.
+	RequiresValidity bool   `json:"requires_validity"`
+	KodeBoq          string `json:"kode_boq"`
+	IsDefault        bool   `json:"is_default"`
 	// Note = keterangan bebas supplier, wajib bila objek pajaknya "Lain-lain".
 	// Kosong untuk objek pajak yang namanya sudah menjelaskan dirinya sendiri.
 	Note string `json:"note"`

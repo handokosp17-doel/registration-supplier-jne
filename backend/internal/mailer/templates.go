@@ -406,6 +406,88 @@ portal supplier — tim JNE akan meninjaunya:
 	SendAsync(to, fmt.Sprintf("[JNE] Data %s diperbarui oleh tim JNE", v.RegistrationNo), body)
 }
 
+// CorrectionApprovalNeeded dikirim ke superadmin: ada edit tim internal yang
+// menunggu persetujuannya.
+func CorrectionApprovalNeeded(to string, v *model.Vendor, fields []model.EditRequestField, proposer string) {
+	body := fmt.Sprintf(`Halo Head Department,
+
+%s (tim internal) mengajukan edit data registrasi berikut.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Perubahan yang diusulkan (%d data):
+
+%s
+Status: MENUNGGU PERSETUJUAN HEAD DEPARTMENT.
+
+Perubahan ini BELUM berlaku. Bila disetujui, data yang berubah akan
+diverifikasi ulang oleh tim pemiliknya dan suppliernya dikabari.
+
+Buka Pengaturan → Persetujuan Edit untuk memutuskan:
+%s%s`,
+		proposer, v.RegistrationNo, v.VendorName, len(fields), changeList(fields),
+		staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Edit Data %s — menunggu persetujuan Head Department", v.RegistrationNo), body)
+}
+
+// CorrectionDecided dikirim ke pengusul edit tim internal setelah superadmin
+// memutuskan.
+func CorrectionDecided(to string, v *model.Vendor, fields []model.EditRequestField, approved bool, note, decidedBy string) {
+	hasil, lanjut := "DITOLAK", "Data registrasi tidak berubah."
+	if approved {
+		hasil, lanjut = "DISETUJUI", "Perubahannya sudah diterapkan, dan data yang berubah masuk antrean verifikasi ulang."
+	}
+	catatan := ""
+	if strings.TrimSpace(note) != "" {
+		catatan = "\nCatatan Head Department:\n" + note + "\n"
+	}
+	body := fmt.Sprintf(`Halo,
+
+Usulan edit Anda untuk registrasi berikut %s oleh %s.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang diusulkan (%d):
+
+%s%s
+%s
+
+%s%s`,
+		hasil, decidedBy, v.RegistrationNo, v.VendorName, len(fields), changeList(fields), catatan,
+		lanjut, staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Edit Data %s %s", v.RegistrationNo, strings.ToLower(hasil)), body)
+}
+
+// StaffEditRejectedInReview dikirim ke pengedit: hasil edit tim internal
+// ditolak saat verifikasi ulang, dan datanya sudah dikembalikan.
+func StaffEditRejectedInReview(to string, v *model.Vendor, fields []model.EditRequestField, note, reviewer string) {
+	catatan := ""
+	if strings.TrimSpace(note) != "" {
+		catatan = "\nAlasan dari verifikator:\n" + note + "\n"
+	}
+	body := fmt.Sprintf(`Halo,
+
+Edit data Anda untuk registrasi berikut DITOLAK saat verifikasi ulang oleh %s.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang diedit (%d):
+
+%s%s
+Datanya sudah dikembalikan ke isi sebelum edit, dan supplier tidak diminta
+memperbaiki apa pun. Ajukan edit baru bila masih ada yang perlu dibetulkan:
+%s%s`,
+		reviewer, v.RegistrationNo, v.VendorName, len(fields), changeList(fields), catatan,
+		staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Edit Data %s ditolak verifikator", v.RegistrationNo), body)
+}
+
 // EditRequestRejected dikirim ke supplier saat Procurement menolak permintaan.
 func EditRequestRejected(to string, v *model.Vendor, note string) {
 	body := fmt.Sprintf(`Halo %s,
@@ -526,14 +608,14 @@ const workflowProcurementLabel = "Procurement"
 
 // DigestData adalah isi satu email ringkasan harian.
 type DigestData struct {
-	RoleLabel  string    // "Procurement", "Tax", "Treasury"
-	ScopeLabel string    // bagian yang jadi tanggung jawabnya
-	From       time.Time // hari pertama yang dirangkum (Senin: Jumat)
-	Date       time.Time // hari terakhir yang dirangkum
-	NewToday   int       // registrasi yang masuk dalam rentang itu
-	Names      []string  // sebagian nama supplier, untuk gambaran cepat
-	MoreNames  int       // sisa nama yang tidak ditulis
-	PendingMine int      // total antrean yang menunggu bagian tim ini
+	RoleLabel   string    // "Procurement", "Tax", "Treasury"
+	ScopeLabel  string    // bagian yang jadi tanggung jawabnya
+	From        time.Time // hari pertama yang dirangkum (Senin: Jumat)
+	Date        time.Time // hari terakhir yang dirangkum
+	NewToday    int       // registrasi yang masuk dalam rentang itu
+	Names       []string  // sebagian nama supplier, untuk gambaran cepat
+	MoreNames   int       // sisa nama yang tidak ditulis
+	PendingMine int       // total antrean yang menunggu bagian tim ini
 }
 
 // DailyDigest mengabarkan berapa registrasi yang masuk kemarin.

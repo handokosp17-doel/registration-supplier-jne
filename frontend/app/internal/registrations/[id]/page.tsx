@@ -19,6 +19,7 @@ import StaffDocumentsCard from "./StaffDocumentsCard";
 import ValidityCard from "./ValidityCard";
 import RelationshipCard from "./RelationshipCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
+import CorrectionRequestsPanel from "../../CorrectionRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
 import { taxObjectGroup } from "@/lib/taxObjects";
 
@@ -214,6 +215,8 @@ export default function VendorDetailPage() {
             dulu lalu menyetujui perubahan berarti memeriksa data yang sudah
             kedaluwarsa. */}
         <EditRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
+        {/* Edit tim internal yang menunggu superadmin — muncul hanya bila ada. */}
+        <CorrectionRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
         <ReviewPanel data={data} onDecided={load} onSessionExpired={onSessionExpired} />
 
         {/* Unggah dokumen oleh tim internal — kartunya menyembunyikan dirinya
@@ -223,6 +226,7 @@ export default function VendorDetailPage() {
           vendorId={v.id}
           importedBy={v.imported_by}
           documents={v.documents ?? []}
+          required={data.required_documents ?? []}
           myRole={data.my_role}
           onSaved={load}
           onSessionExpired={onSessionExpired}

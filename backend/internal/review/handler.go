@@ -18,6 +18,7 @@ package review
 // ada email yang dikirim — supplier cukup memperbaiki satu kali.
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -76,6 +77,11 @@ func Get(c *gin.Context) {
 		httpx.Internal(c, "review.Get/signoffs", err)
 		return
 	}
+	history, err := LoadHistory(id)
+	if err != nil {
+		httpx.Internal(c, "review.Get/history", err)
+		return
+	}
 
 	role := auth.Role(c)
 	fields := Fields(v)
@@ -83,11 +89,17 @@ func Get(c *gin.Context) {
 	alreadySigned := rc.allSignedIn(signoffs)
 
 	httpx.OK(c, gin.H{
-		"vendor":   v,
-		"fields":   fields,
-		"reviews":  reviews,
-		"signoffs": signoffs,
-		"progress": buildProgress(fields, reviews, signoffs),
+		"vendor": v,
+		// Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor
+		// untuk vendor hasil impor, yang dokumennya diunggah tim internal.
+		"required_documents": vendor.RequiredDocSlots(v),
+		"fields":             fields,
+		"reviews":            reviews,
+		// Seluruh keputusan yang pernah disimpan per field, termasuk yang sudah
+		// ditimpa — mengubah Setuju jadi Tolak tidak menghapus jejak yang lama.
+		"decision_history": history,
+		"signoffs":         signoffs,
+		"progress":           buildProgress(fields, reviews, signoffs),
 
 		"roles":          workflow.Roles(),
 		"role_count":     workflow.RoleCount(),
@@ -108,6 +120,15 @@ func Get(c *gin.Context) {
 		// Boleh mengedit data (tombol Edit di panel). Dihitung di sini supaya
 		// layar dan server memakai satu aturan yang sama.
 		"can_correct": vendor.CanCorrect(role),
+		// Edit dari akun ini menunggu persetujuan superadmin dulu (lihat
+		// vendor/correction_request.go); layar menyebutnya sebelum Simpan.
+		"correction_needs_approval": vendor.CorrectionNeedsApproval(role),
+		// Field yang punya usulan edit tim internal yang belum diputuskan.
+		"pending_correction_keys": vendor.PendingCorrectionKeys(v.ID),
+		// Data yang sedang dicek ulang karena edit tim internal → pengeditnya.
+		// Menolaknya membatalkan edit itu (lihat vendor/staffedit_undo.go),
+		// jadi panel menyebutnya sebelum verifikator memutuskan.
+		"staff_edit_keys": vendor.StaffEditKeys(v.ID),
 
 		// Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
 		//
@@ -261,6 +282,12 @@ func Submit(c *gin.Context) {
 		ownerRole := workflow.OwnerOfScope(scopeByField[d.FieldKey])
 		if err := saveDecision(tx, id, workflow.RoleIndex(ownerRole), ownerRole,
 			d.FieldKey, d.Status, strings.TrimSpace(d.Note), reviewer, d.Columns); err != nil {
+			var le *LockedError
+			if errors.As(err, &le) {
+				httpx.Conflict(c, fmt.Sprintf("%s sudah disetujui pada putaran verifikasi sebelumnya dan datanya "+
+					"tidak berubah, jadi keputusannya terkunci.", labelOf(myFields, le.FieldKey)))
+				return
+			}
 			httpx.Internal(c, "review.Submit/save", err)
 			return
 		}
@@ -349,6 +376,35 @@ func Submit(c *gin.Context) {
 	// boleh terhitung sebagai data yang belum diputuskan.
 	_, allRejections := summarize(model.DecidableFields(allFields), decisions)
 
+	// Penolakan atas hasil edit tim internal membatalkan editnya: datanya
+	// kembali ke isi sebelum edit dan keputusannya jadi disetujui. Hanya
+	// penolakan sisanya yang dikembalikan ke supplier.
+	ditolak := map[string]string{}
+	for k, d := range decisions {
+		if d.Status == workflow.DecisionRejected {
+			ditolak[k] = d.Note
+		}
+	}
+	undone, buang, err := vendor.SettleStaffEdits(tx, id, v.Revision, ditolak)
+	if err != nil {
+		httpx.Internal(c, "review.Submit/staff-edits", err)
+		return
+	}
+	if len(undone) > 0 {
+		if decisions, err = decisionsByField(tx, id); err != nil {
+			httpx.Internal(c, "review.Submit/decisions", err)
+			return
+		}
+		_, allRejections = summarize(model.DecidableFields(allFields), decisions)
+		for role := range done {
+			_, rej := summarize(fieldsInScope(allFields, workflow.ScopesOf(role)), decisions)
+			if err := setRejectionFlag(tx, id, role, len(rej) > 0); err != nil {
+				httpx.Internal(c, "review.Submit/signoff-flag", err)
+				return
+			}
+		}
+	}
+
 	finalStatus := workflow.StatusApproved
 	if len(allRejections) > 0 {
 		finalStatus = workflow.StatusRejected
@@ -376,8 +432,9 @@ func Submit(c *gin.Context) {
 		return
 	}
 
-	log.Printf("verifikasi selesai: vendor=%d oleh=%s → status=%s (%d penolakan)",
-		id, reviewer, finalStatus, len(allRejections))
+	log.Printf("verifikasi selesai: vendor=%d oleh=%s → status=%s (%d penolakan, %d edit internal dibatalkan)",
+		id, reviewer, finalStatus, len(allRejections), len(undone))
+	vendor.AfterStaffEditsSettled(v, undone, buang, reviewer)
 
 	// Masuk riwayat supaya supplier bisa menelusuri kapan datanya dikembalikan
 	// dan berapa banyak yang harus diperbaiki, bukan hanya melihat status akhir.
@@ -396,8 +453,16 @@ func Submit(c *gin.Context) {
 		"status":   finalStatus,
 		"final":    true,
 		"rejected": allRejections,
-		"message":  finalMessage(finalStatus, len(allRejections)),
+		"undone":   len(undone),
+		"message":  finalMessage(finalStatus, len(allRejections)) + undoneMessage(len(undone)),
 	})
+}
+
+func undoneMessage(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" %d data hasil edit tim internal ditolak dan sudah dikembalikan ke isi sebelum edit.", n)
 }
 
 func finalMessage(status string, rejections int) string {
@@ -611,4 +676,15 @@ func pathID(c *gin.Context) (int, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// labelOf mengembalikan label tampilan sebuah field, atau key-nya bila tidak
+// ditemukan.
+func labelOf(fields []model.FieldRef, key string) string {
+	for _, f := range fields {
+		if f.Key == key {
+			return f.Label
+		}
+	}
+	return key
 }

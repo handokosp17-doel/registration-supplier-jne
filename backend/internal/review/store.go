@@ -18,7 +18,7 @@ import (
 func LoadAll(vendorID int) ([]model.FieldReview, error) {
 	rows, err := database.DB.Query(`
 		SELECT stage, role, field_key, status, note, reviewer,
-		       to_char(updated_at, 'YYYY-MM-DD HH24:MI'), columns
+		       to_char(updated_at, 'YYYY-MM-DD HH24:MI'), columns, locked
 		FROM vendor_field_reviews
 		WHERE vendor_id = $1
 		ORDER BY stage, id`, vendorID)
@@ -32,7 +32,7 @@ func LoadAll(vendorID int) ([]model.FieldReview, error) {
 		var r model.FieldReview
 		var cols string
 		if err := rows.Scan(&r.Stage, &r.Role, &r.FieldKey, &r.Status,
-			&r.Note, &r.Reviewer, &r.UpdatedAt, &cols); err != nil {
+			&r.Note, &r.Reviewer, &r.UpdatedAt, &cols, &r.Locked); err != nil {
 			return nil, err
 		}
 		r.Columns = splitColumns(cols)
@@ -74,7 +74,19 @@ func decisionsByField(tx *sql.Tx, vendorID int) (map[string]decision, error) {
 	return out, rows.Err()
 }
 
-// saveDecision menyimpan (atau memperbarui) satu keputusan.
+// LockedError = percobaan mengubah keputusan yang terkunci karena sudah
+// disetujui pada putaran verifikasi sebelumnya.
+type LockedError struct{ FieldKey string }
+
+func (e *LockedError) Error() string { return "keputusan terkunci: " + e.FieldKey }
+
+// saveDecision menyimpan (atau memperbarui) satu keputusan, lalu mencatatnya
+// di riwayat.
+//
+// Keputusan yang isinya sama dengan yang tersimpan dilewati: layar mengirim
+// ulang seluruh keputusan setiap kali disimpan, dan menimpanya akan menggeser
+// nama serta waktu pemeriksa ke orang yang hanya menekan Simpan — sekaligus
+// memenuhi riwayat dengan entri yang tidak mengubah apa pun.
 func saveDecision(tx *sql.Tx, vendorID, roleIndex int, role, fieldKey, status, note, reviewer string, columns []string) error {
 	// Kolom hanya berarti pada penolakan. Menyimpannya pada persetujuan akan
 	// menyisakan daftar yang tidak pernah dibaca — dan yang lebih buruk, akan
@@ -83,7 +95,26 @@ func saveDecision(tx *sql.Tx, vendorID, roleIndex int, role, fieldKey, status, n
 	if status == workflow.DecisionRejected {
 		cols = joinColumns(columns)
 	}
-	_, err := tx.Exec(`INSERT INTO vendor_field_reviews
+
+	var prevStatus, prevNote, prevCols string
+	var locked bool
+	err := tx.QueryRow(`SELECT status, note, columns, locked FROM vendor_field_reviews
+		WHERE vendor_id = $1 AND stage = $2 AND field_key = $3 FOR UPDATE`,
+		vendorID, roleIndex, fieldKey).Scan(&prevStatus, &prevNote, &prevCols, &locked)
+	switch {
+	case err == sql.ErrNoRows:
+	case err != nil:
+		return err
+	default:
+		if prevStatus == status && prevNote == note && prevCols == cols {
+			return nil
+		}
+		if locked {
+			return &LockedError{FieldKey: fieldKey}
+		}
+	}
+
+	if _, err := tx.Exec(`INSERT INTO vendor_field_reviews
 		(vendor_id, stage, role, field_key, status, note, reviewer, columns, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
 		ON CONFLICT (vendor_id, stage, field_key) DO UPDATE
@@ -93,8 +124,42 @@ func saveDecision(tx *sql.Tx, vendorID, roleIndex int, role, fieldKey, status, n
 			    reviewer = EXCLUDED.reviewer,
 			    columns = EXCLUDED.columns,
 			    updated_at = now()`,
-		vendorID, roleIndex, role, fieldKey, status, note, reviewer, cols)
+		vendorID, roleIndex, role, fieldKey, status, note, reviewer, cols); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO vendor_field_review_history
+		(vendor_id, role, field_key, status, note, columns, reviewer)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		vendorID, role, fieldKey, status, note, cols, reviewer)
 	return err
+}
+
+// LoadHistory mengambil riwayat keputusan seluruh field sebuah registrasi,
+// dikelompokkan per field dan urut dari yang paling lama.
+func LoadHistory(vendorID int) (map[string][]model.FieldReviewEvent, error) {
+	rows, err := database.DB.Query(`
+		SELECT field_key, role, status, note, columns, reviewer,
+		       to_char(decided_at, 'YYYY-MM-DD HH24:MI')
+		FROM vendor_field_review_history
+		WHERE vendor_id = $1
+		ORDER BY id`, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string][]model.FieldReviewEvent{}
+	for rows.Next() {
+		var key, cols string
+		var e model.FieldReviewEvent
+		if err := rows.Scan(&key, &e.Role, &e.Status, &e.Note, &cols, &e.Reviewer, &e.DecidedAt); err != nil {
+			return nil, err
+		}
+		e.RoleLabel = workflow.RoleLabel(e.Role)
+		e.Columns = splitColumns(cols)
+		out[key] = append(out[key], e)
+	}
+	return out, rows.Err()
 }
 
 // splitColumns & joinColumns memindahkan daftar kolom antara satu sel TEXT dan
@@ -158,6 +223,15 @@ func saveSignoff(tx *sql.Tx, vendorID int, role, reviewer string, hasRejection b
 			    has_rejection = EXCLUDED.has_rejection,
 			    signed_at = now()`,
 		vendorID, role, reviewer, hasRejection)
+	return err
+}
+
+// setRejectionFlag memperbarui penanda penolakan sebuah sign-off tanpa
+// mengganti siapa dan kapan sign-off-nya — dipakai setelah edit tim internal
+// yang ditolak dibatalkan dan penolakannya hilang.
+func setRejectionFlag(tx *sql.Tx, vendorID int, role string, hasRejection bool) error {
+	_, err := tx.Exec(`UPDATE vendor_review_signoffs SET has_rejection = $1
+		WHERE vendor_id = $2 AND role = $3`, hasRejection, vendorID, role)
 	return err
 }
 

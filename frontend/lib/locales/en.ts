@@ -627,6 +627,9 @@ export const en: Record<string, string> = {
   "Dokumen \"{doc}\" wajib diupload.": "The \"{doc}\" document must be uploaded.",
   "Dokumen \"{doc}\" wajib mengisi Tanggal Berakhir/Berlaku Sampai.":
     "The \"{doc}\" document needs an expiry / valid-until date.",
+  "Dokumen \"{doc}\" wajib mengisi Berlaku Dari.": "The \"{doc}\" document needs a valid-from date.",
+  "Dokumen \"{doc}\": Berlaku Sampai tidak boleh sebelum Berlaku Dari.":
+    "The \"{doc}\" document: valid-until cannot be before valid-from.",
   "{label} untuk dokumen \"{doc}\" wajib diisi.": "{label} for the \"{doc}\" document is required.",
   "Surat kedua ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) belum diupload.":
     "The second letter ({doc}) for Tax Object #{n} (BOQ {boq}) hasn't been uploaded.",
@@ -878,6 +881,12 @@ export const en: Record<string, string> = {
   "Belum diunggah — opsional": "Not uploaded — optional",
   "Dokumen ini tidak wajib dan belum pernah diunggah. Centang bila ingin melampirkannya sekarang.":
     "This document is not required and has never been uploaded. Tick it if you want to attach it now.",
+  "Wajib diunggah": "Upload required",
+  "Perubahan yang Anda ajukan mewajibkan dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.":
+    "The change you are requesting makes this document mandatory. Attach the file so the request can be sent.",
+  "Perubahan yang Anda ajukan mewajibkan berkas baru untuk dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.":
+    "Your requested change requires a new file for this document. Attach it so the request can be sent.",
+  "Rekening baru": "New bank account",
   "Ada dokumen baru yang berkasnya belum dilampirkan": "A new document has no file attached yet",
   "Dokumen Perpajakan Luar Negeri": "Foreign Tax Documents",
   "Form DGT": "Form DGT",

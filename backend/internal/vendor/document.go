@@ -90,6 +90,14 @@ func UploadDocument(c *gin.Context) {
 		httpx.BadRequest(c, "Format tanggal berakhir salah (YYYY-MM-DD)")
 		return
 	}
+	// Penggantian berkas mempertahankan masa berlaku lamanya, jadi yang
+	// diperiksa hanya unggahan baru.
+	if strings.TrimSpace(c.PostForm("replace_document_id")) == "" {
+		if msg := CheckValidity(docType, c.PostForm("valid_from"), c.PostForm("valid_to")); msg != "" {
+			httpx.BadRequest(c, msg)
+			return
+		}
+	}
 
 	file, err := c.FormFile("file")
 	if err != nil {

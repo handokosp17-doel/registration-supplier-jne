@@ -191,6 +191,23 @@ type FieldReview struct {
 	// Kosong berarti seluruh baris. Itu perilaku lama, dan tetap benar untuk
 	// field bernilai tunggal yang memang tidak punya kolom.
 	Columns []string `json:"columns,omitempty"`
+
+	// Locked = persetujuan yang dibawa dari putaran verifikasi sebelumnya.
+	// Datanya tidak berubah sejak disetujui, jadi keputusannya tidak dibuka
+	// lagi (lihat vendor.lockCarriedApprovals).
+	Locked bool `json:"locked,omitempty"`
+}
+
+// FieldReviewEvent = satu keputusan yang pernah disimpan untuk sebuah field,
+// termasuk yang sudah ditimpa keputusan berikutnya.
+type FieldReviewEvent struct {
+	Role      string   `json:"role"`
+	RoleLabel string   `json:"role_label"`
+	Status    string   `json:"status"`
+	Note      string   `json:"note,omitempty"`
+	Columns   []string `json:"columns,omitempty"`
+	Reviewer  string   `json:"reviewer"`
+	DecidedAt string   `json:"decided_at"`
 }
 
 type ReviewDecisionInput struct {

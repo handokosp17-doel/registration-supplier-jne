@@ -1,0 +1,269 @@
+package vendor
+
+// Dokumen yang menjadi wajib karena sebuah permintaan ubah data.
+//
+// Dokumen wajib vendor dihitung dari isian datanya (RequiredDocSlots), jadi
+// mengubah isian bisa melahirkan kewajiban baru:
+//
+//	Status PKP Non-PKP → PKP           SPPKP
+//	Tipe Supplier → Corporate          NIB, Surat Keterangan Non PKP
+//	Negara luar negeri → Indonesia     NPWP, KTP
+//	objek pajak diganti                dokumen objek pajak yang baru (mis. SKET)
+//	Sertifikat Khusus dipasang         dokumen sertifikatnya (mis. SKB PPh 23)
+//	rekening ditambah                  buku rekening & surat pernyataan bank
+//	nomor rekening / bank diganti      buku rekening & surat pernyataan BARU
+//
+// Tanpa pemeriksaan ini perubahannya disetujui tanpa buktinya, dan kekurangan
+// itu baru ketahuan di hilir — faktur pajak ditolak, transfer ke rekening yang
+// tidak pernah dibuktikan.
+//
+// Yang dituntut hanya yang LAHIR dari perubahan ini. Kekurangan lama yang tidak
+// berhubungan tidak boleh menahan perubahan alamat atau kontak.
+//
+// Halaman supplier menanyakan hal yang sama lewat PreviewDocNeeds saat usulan
+// diketik, supaya slot unggahnya muncul saat itu juga — bukan baru ketika
+// server menolak. Satu hitungan untuk keduanya: salinan aturan di frontend
+// akan berbeda tepat ketika objek pajak atau Sertifikat Khusus baru ditambah.
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"backend/internal/httpx"
+	"backend/internal/model"
+)
+
+// DocNeed = satu berkas yang harus ikut dalam permintaan.
+type DocNeed struct {
+	DocType string `json:"doc_type"`
+	// Owner: "" untuk dokumen vendor, "bank.<id>" untuk rekening yang sudah
+	// ada, "bank.baru<N>" untuk rekening yang ditambahkan permintaan ini.
+	Owner string `json:"owner"`
+	// ReplaceDocID: baris dokumen yang sudah ada dan harus diganti berkasnya
+	// (buku rekening lama milik rekening yang nomornya diganti). 0 = dokumen
+	// baru.
+	ReplaceDocID int `json:"replace_document_id"`
+	// BankLabel menyebut rekeningnya di pesan.
+	BankLabel string `json:"bank_label"`
+}
+
+// Name = nama dokumen untuk pesan, lengkap dengan rekeningnya.
+func (n DocNeed) Name() string {
+	if n.BankLabel == "" {
+		return n.DocType
+	}
+	return n.DocType + " (rekening " + n.BankLabel + ")"
+}
+
+// bankChangeCols = kolom rekening yang membuat buku rekeningnya tidak lagi
+// membuktikan rekening yang sama. Nama pemilik dan mata uang tidak termasuk:
+// salah ketik nama tidak mengubah rekeningnya.
+var bankChangeCols = []string{"bank_account_number", "bank_group"}
+
+// DocNeedsForChange menghitung dokumen yang menjadi wajib bila usulan
+// diterapkan pada v. usul = key perbaikan → nilai baru (tanpa slot dokumen).
+//
+// refs & provs dipakai untuk membaca dokumen wajib objek pajak dan Sertifikat
+// Khusus yang dipilih; boleh nil bila usulannya tidak menyentuh objek pajak.
+func DocNeedsForChange(v *model.Vendor, usul map[string]string,
+	refs []model.PphReference, provs []model.SpecialProvision) []DocNeed {
+	nilai := func(key, sekarang string) string {
+		if x, ok := usul[key]; ok {
+			return x
+		}
+		return sekarang
+	}
+
+	after := *v
+	after.Country = nilai("vendor.country", v.Country)
+	after.RecordType = nilai("vendor.record_type", v.RecordType)
+	after.VendorTaxCategory = nilai("vendor.vendor_tax_category", v.VendorTaxCategory)
+	after.PkpStatus = nilai("vendor.pkp_status", v.PkpStatus)
+
+	after.Mappings = make([]model.TaxMapping, len(v.Mappings))
+	for i, m := range v.Mappings {
+		if x, ok := usul[fmt.Sprintf("mapping.%d.pph_reference_id", m.ID)]; ok {
+			if id, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
+				for _, r := range refs {
+					if r.ID == id {
+						m.RequiredDoc, m.RequiresValidity = r.RequiredDoc, r.RequiresValidity
+					}
+				}
+			}
+			// Mengganti objek pajak melepas Sertifikat Khususnya (lihat
+			// fixMappingRef), kecuali sertifikatnya ikut diajukan.
+			m.ProvisionDoc, m.ProvisionValidity = "", false
+		}
+		if x, ok := usul[fmt.Sprintf("mapping.%d.special_provision_id", m.ID)]; ok {
+			m.ProvisionDoc, m.ProvisionValidity = "", false
+			if id, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
+				for _, sp := range provs {
+					if sp.ID == id {
+						m.ProvisionDoc, m.ProvisionValidity = sp.RequiredDoc, sp.RequiresValidity
+					}
+				}
+			}
+		}
+		after.Mappings[i] = m
+	}
+
+	// Rekening baru mendapat id negatif sementara: RequiredDocSlots
+	// membedakan rekening lewat id-nya, dan id asli selalu positif.
+	after.BankAccounts = append([]model.BankAccount{}, v.BankAccounts...)
+	baru := map[int]string{}
+	for i, row := range newBankRows(usul) {
+		id := -(i + 1)
+		baru[id] = row
+		after.BankAccounts = append(after.BankAccounts, model.BankAccount{
+			ID:        id,
+			BankGroup: usul[row+".bank_group"],
+			AccountNo: usul[row+".bank_account_number"],
+		})
+	}
+	berubah := map[int]bool{}
+	for i, b := range v.BankAccounts {
+		for _, col := range bankChangeCols {
+			key := fmt.Sprintf("bank.%d.%s", b.ID, col)
+			if x, ok := usul[key]; ok && strings.TrimSpace(x) != "" {
+				berubah[b.ID] = true
+				// Labelnya memakai nomor yang baru — itulah rekening yang
+				// buku tabungannya diminta.
+				after.BankAccounts[i].AccountNo = nilai(fmt.Sprintf("bank.%d.bank_account_number", b.ID), b.AccountNo)
+				after.BankAccounts[i].BankGroup = nilai(fmt.Sprintf("bank.%d.bank_group", b.ID), b.BankGroup)
+			}
+		}
+	}
+
+	sebelum := map[string]bool{}
+	for _, s := range RequiredDocSlots(v) {
+		if s.BankAccountID == nil {
+			sebelum[strings.ToLower(s.DocType)] = true
+		}
+	}
+
+	out := []DocNeed{}
+	for _, s := range RequiredDocSlots(&after) {
+		switch {
+		case s.BankAccountID == nil:
+			if sebelum[strings.ToLower(s.DocType)] {
+				continue
+			}
+			d := findDoc(v, s.DocType, nil)
+			if d != nil && strings.TrimSpace(d.StoredName) != "" {
+				continue
+			}
+			n := DocNeed{DocType: s.DocType}
+			if d != nil {
+				n.ReplaceDocID = d.ID
+			}
+			out = append(out, n)
+
+		case *s.BankAccountID < 0:
+			out = append(out, DocNeed{DocType: s.DocType, Owner: baru[*s.BankAccountID], BankLabel: s.BankLabel})
+
+		case berubah[*s.BankAccountID]:
+			n := DocNeed{DocType: s.DocType, Owner: fmt.Sprintf("bank.%d", *s.BankAccountID), BankLabel: s.BankLabel}
+			if d := findDoc(v, s.DocType, s.BankAccountID); d != nil {
+				n.ReplaceDocID = d.ID
+			}
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// TouchesTaxObjects menjawab apakah usulan memilih objek pajak atau
+// Sertifikat Khusus lain — hanya saat itu daftar referensinya perlu dibaca.
+func TouchesTaxObjects(usul map[string]string) bool {
+	for k := range usul {
+		if strings.HasSuffix(k, ".pph_reference_id") || strings.HasSuffix(k, ".special_provision_id") {
+			return true
+		}
+	}
+	return false
+}
+
+// newBankRows = key baris rekening baru dalam usulan (bank.baru1, ...), urut.
+func newBankRows(usul map[string]string) []string {
+	ada := map[string]bool{}
+	for k := range usul {
+		if IsNewRowKey(k) && strings.HasPrefix(k, "bank.") {
+			ada[k[:strings.LastIndex(k, ".")]] = true
+		}
+	}
+	out := make([]string, 0, len(ada))
+	for k := range ada {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// findDoc mencari baris dokumen berjenis docType milik vendor (bank nil) atau
+// milik satu rekening.
+func findDoc(v *model.Vendor, docType string, bank *int) *model.VendorDocument {
+	for i := range v.Documents {
+		d := &v.Documents[i]
+		if !strings.EqualFold(strings.TrimSpace(d.DocType), strings.TrimSpace(docType)) {
+			continue
+		}
+		if bank == nil || (d.BankAccountID != nil && *d.BankAccountID == *bank) {
+			return d
+		}
+	}
+	return nil
+}
+
+// docNeedsOf membaca referensi seperlunya lalu menghitung kebutuhannya.
+func docNeedsOf(v *model.Vendor, usul map[string]string) ([]DocNeed, error) {
+	var refs []model.PphReference
+	var provs []model.SpecialProvision
+	if TouchesTaxObjects(usul) {
+		var err error
+		if refs, err = PphReferences(false); err != nil {
+			return nil, errors.New("Gagal membaca daftar objek pajak")
+		}
+		if provs, err = SpecialProvisions(false); err != nil {
+			return nil, errors.New("Gagal membaca daftar Sertifikat Khusus")
+		}
+	}
+	return DocNeedsForChange(v, usul, refs, provs), nil
+}
+
+// PreviewDocNeeds menjawab "dokumen apa yang wajib ikut bila usulan ini
+// diajukan" tanpa menyimpan apa pun. Isinya = key perbaikan → nilai baru.
+func PreviewDocNeeds(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Fields map[string]string `json:"fields"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, "Data tidak valid: "+err.Error())
+		return
+	}
+	v := loadOwned(c, id)
+	if v == nil {
+		return
+	}
+	usul := map[string]string{}
+	for k, x := range in.Fields {
+		if !strings.HasPrefix(k, "document.") && strings.TrimSpace(x) != "" {
+			usul[k] = strings.TrimSpace(x)
+		}
+	}
+	needs, err := docNeedsOf(v, usul)
+	if err != nil {
+		httpx.Internal(c, "vendor.PreviewDocNeeds", err)
+		return
+	}
+	c.JSON(http.StatusOK, needs)
+}
