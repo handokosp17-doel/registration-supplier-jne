@@ -36,7 +36,7 @@ import FilePicker from "@/components/FilePicker";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { StaffIdentity } from "@/lib/types";
+import { StaffIdentity, can } from "@/lib/types";
 import { adminFetch, adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
@@ -80,7 +80,7 @@ function Importer() {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [role, setRole] = useState("");
+  const [boleh, setBoleh] = useState(false);
   const [checked, setChecked] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
@@ -102,12 +102,11 @@ function Importer() {
 
   useEffect(() => {
     adminJson<StaffIdentity>("/api/auth/me")
-      .then((me) => setRole(me.role ?? ""))
-      .catch(() => setRole(""))
+      .then((me) => setBoleh(can(me, "internal_create")))
+      .catch(() => setBoleh(false))
       .finally(() => setChecked(true));
   }, []);
 
-  const boleh = role === "procurement" || role === "admin";
 
   /**
    * Berkasnya diunggah dua kali, sekali untuk tiap langkah.
@@ -292,7 +291,7 @@ function Importer() {
     return (
       <Shell>
         <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
-          <p className="text-sm text-zinc-500">Impor master data hanya untuk tim Procurement.</p>
+          <p className="text-sm text-zinc-500">Impor master data hanya untuk role dengan tanggung jawab Internal Creation.</p>
           <Link href={staffUrl()} className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
             ← Kembali ke Dashboard
           </Link>

@@ -60,15 +60,15 @@ import (
 // tampak seolah suppliernya sendiri yang mengetiknya.
 const ActorStaff = "Tim Internal"
 
-// CanCorrect menjawab siapa yang boleh mengedit data registrasi: seluruh tim
-// verifikator (Procurement, Tax, Treasury) serta akun penyelia yang mewakili
-// semuanya. Data mana yang boleh diedit tiap tim dibatasi outsideScope.
+// CanCorrect menjawab siapa yang boleh mengedit data registrasi: role yang
+// memegang tanggung jawab Edit Internal, serta superadmin. Data mana yang
+// boleh diedit dibatasi outsideScope — data milik tim role-nya sendiri.
 //
-// Dulu hanya Procurement, dengan alasan yang menilai tidak sekaligus menulis
-// apa yang ia nilai. Yang menjaga itu kini aturan cek ulang: data yang diedit
+// Yang menilai tidak sekaligus menulis apa yang ia nilai: data yang diedit
 // siapa pun kehilangan keputusan KETIGA tim, termasuk tim pengeditnya sendiri,
-// dan setiap edit tercatat di riwayat atas nama petugasnya.
-func CanCorrect(role string) bool { return len(workflow.ActingRolesOf(role)) > 0 }
+// editnya menunggu Head Department timnya, dan setiap edit tercatat di riwayat
+// atas nama petugasnya.
+func CanCorrect(role string) bool { return workflow.Can(role, workflow.PermEditInternal) }
 
 // outsideScope mengembalikan key pertama yang BUKAN bagian akun ini, atau ""
 // bila semuanya boleh diedit.
@@ -87,10 +87,8 @@ func outsideScope(v *model.Vendor, role string, keys []string) string {
 		scopeOf[f.Key] = f.Scope
 	}
 	mine := map[string]bool{}
-	for _, r := range workflow.ActingRolesOf(role) {
-		for _, s := range workflow.ScopesOf(r) {
-			mine[s] = true
-		}
+	for _, s := range workflow.ScopesOf(role) {
+		mine[s] = true
 	}
 	for _, k := range keys {
 		if s, ok := scopeOf[reviewKeyOfRequest(k)]; !ok || !mine[s] {
@@ -123,8 +121,7 @@ func Correct(c *gin.Context) {
 	// Izin diperiksa sebelum apa pun dibaca: jawaban "tidak boleh" tidak perlu
 	// tahu registrasinya ada atau tidak, dan yang tidak berhak tidak berhak
 	// pula memancing keberadaan sebuah id lewat bedanya pesan error.
-	if !CanCorrect(auth.Role(c)) {
-		httpx.Forbidden(c, "Hanya tim verifikator internal yang boleh mengedit data registrasi.")
+	if !requirePermission(c, workflow.PermEditInternal, "mengedit data registrasi") {
 		return
 	}
 

@@ -18,7 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"backend/internal/auth"
-	"backend/internal/httpx"
 	"backend/internal/workflow"
 )
 
@@ -28,10 +27,7 @@ const InternalOriginKey = "jne_internal_origin"
 
 // CreateByStaff — POST /api/internal/vendors
 func CreateByStaff(c *gin.Context) {
-	role := auth.Role(c)
-	if !CanSetValidity(role) {
-		httpx.Forbidden(c, "Hanya "+workflow.RoleLabel(RoleProcurement)+
-			" yang boleh menginput supplier. Role Anda: "+workflow.RoleLabel(role))
+	if !requirePermission(c, workflow.PermInternalCreate, "menginput supplier") {
 		return
 	}
 

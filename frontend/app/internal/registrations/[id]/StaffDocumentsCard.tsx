@@ -36,18 +36,17 @@
 
 import { useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
-import { RequiredDocSlot, VendorDocument } from "@/lib/types";
+import { Permission, RequiredDocSlot, VendorDocument } from "@/lib/types";
 import { DOC_TYPES, validFromRequired } from "@/lib/documentTypes";
 import { useOptions } from "@/lib/options";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
-import { canSetValidity } from "./ValidityCard";
 
 export default function StaffDocumentsCard({
   vendorId,
   importedBy,
   documents,
   required,
-  myRole,
+  permissions,
   onSaved,
   onSessionExpired,
   embedded = false,
@@ -57,7 +56,8 @@ export default function StaffDocumentsCard({
   documents: VendorDocument[];
   /** Dokumen wajib menurut isian vendornya, dari server. */
   required: RequiredDocSlot[];
-  myRole: string;
+  /** Tanggung jawab akun ini; unggah dokumen butuh Internal Creation. */
+  permissions: Permission[];
   onSaved: () => void;
   onSessionExpired: () => void;
   /**
@@ -70,7 +70,7 @@ export default function StaffDocumentsCard({
    */
   embedded?: boolean;
 }) {
-  const boleh = canSetValidity(myRole);
+  const boleh = permissions.includes("internal_create");
   const [note, setNote] = useState("");
   const docOptions = useOptions("document_type");
 

@@ -19,7 +19,6 @@ package vendor
 // data yang sudah dinyatakan benar, bukan pemeriksaan ulang isinya.
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -69,11 +68,7 @@ func SetRelationship(c *gin.Context) {
 		return
 	}
 
-	role := auth.Role(c)
-	if !CanSetValidity(role) {
-		httpx.Forbidden(c, fmt.Sprintf(
-			"Hanya %s yang boleh menetapkan hubungan bisnis vendor. Role Anda: %s",
-			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
+	if !requirePermission(c, workflow.PermSetupRelationship, "menetapkan hubungan bisnis vendor") {
 		return
 	}
 

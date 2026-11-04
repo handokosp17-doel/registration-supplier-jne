@@ -597,7 +597,7 @@ console.log("\nMasa berlaku — sisi server:");
 const valGo = fs.readFileSync("../backend/internal/vendor/validity.go", "utf8");
 cek("hanya untuk registrasi yang sudah disetujui",
     /v\.Status != workflow\.StatusApproved/.test(valGo), true);
-cek("hanya Procurement", /func CanSetValidity/.test(valGo) && /r == RoleProcurement/.test(valGo), true);
+cek("hanya role dengan Setup Aging", /func CanSetValidity/.test(valGo) && /workflow\.Can\(role, workflow\.PermSetupAging\)/.test(valGo), true);
 cek("tanggal mundur ditolak", /d\.Before\(today\)/.test(valGo), true);
 cek("tanggal terlalu jauh ditolak", /d\.After\(today\.AddDate\(maxValidityYears/.test(valGo), true);
 cek("perubahannya masuk riwayat", /LogFieldChange\(database\.DB, id, v\.Revision, "vendor\.valid_until"/.test(valGo), true);
@@ -650,7 +650,7 @@ cek("urutannya memakai agingRank", /agingRank\(agingFor\(b\)\) - agingRank\(agin
 // detail, padahal keputusannya sendiri satu klik.
 cek("penyaring masa berlaku sudah dicabut", /"expiry"/.test(dash), false);
 cek("sel Aging bisa jadi tombol", /onSet\?: \(\) => void;/.test(dash), true);
-cek("hanya untuk yang berhak", /const canSetValidity = myRole === "procurement" \|\| myRole === "admin";/.test(dash), true);
+cek("hanya untuk yang berhak", /const canSetValidity = can\(me, "setup_aging"\);/.test(dash), true);
 // Barisnya sendiri sudah bisa diklik untuk membuka registrasi; tanpa
 // stopPropagation, menekan Aging akan melakukan dua hal sekaligus.
 cek("klik Aging tidak ikut membuka registrasi", /onSetValidity && e\.stopPropagation\(\)/.test(dash), true);
@@ -1614,7 +1614,7 @@ for (const t of ["admin_users", "pph_reference", "special_provisions"]) {
 }
 // Hapus ada, tetapi bersyarat di kedua sisi.
 // Empat: akun, objek pajak, Sertifikat Khusus, dan pilihan dropdown.
-cek("rute hapus tersedia", (rtrSA.match(/a\.DELETE\(/g) ?? []).length, 4);
+cek("rute hapus tersedia", ["/users/:id", "/pph/:id", "/provisions/:id", "/options/:list/:id"].every((r) => rtrSA.includes(`a.DELETE("${r}"`)), true);
 cek("baris pajak yang masih dipakai tidak bisa dihapus",
     /SELECT count\(\*\) FROM vendor_tax_mappings WHERE pph_reference_id = \$1/.test(adminTax), true);
 cek("sertifikat yang masih dipakai juga dihitung dulu",
@@ -1754,7 +1754,7 @@ cek("nilai lain ditolak", /Hubungan bisnis hanya boleh/.test(rel), true);
 cek("mengosongkan berarti mencabut penetapan", /if v == "" \{\n\t\treturn true/.test(rel), true);
 // Aturan aksesnya sama persis dengan masa berlaku — keduanya keputusan
 // pengadaan atas data yang sudah dinyatakan benar.
-cek("hanya Procurement yang boleh", /if !CanSetValidity\(role\) \{/.test(rel), true);
+cek("hanya role dengan Setup Business Relationship", /requirePermission\(c, workflow\.PermSetupRelationship,/.test(rel), true);
 cek("hanya untuk registrasi yang sudah disetujui",
     /if v\.Status != workflow\.StatusApproved \{/.test(rel), true);
 // Ini keputusan yang membuka atau menutup pintu pembayaran; siapa dan kapan
@@ -1776,8 +1776,8 @@ cek("popup dirender sekali di tingkat halaman",
 // Kolom baru di daftar registrasi, dengan syarat yang sama seperti Aging.
 cek("kolom Hubungan Bisnis ada di tabel", /\{t\("Hubungan Bisnis"\)\}/.test(dsh2), true);
 cek("selnya jadi tombol hanya untuk yang berhak", /if \(!onSet\) \{\n\s*if \(!value\) return/.test(dsh2), true);
-cek("syaratnya sama dengan Aging",
-    (dsh2.match(/canSetValidity && statusOf\(v\) === "approved"/g) ?? []).length, 4);
+cek("syaratnya tanggung jawab sendiri",
+    (dsh2.match(/canSetRelationship && statusOf\(v\) === "approved"/g) ?? []).length, 2);
 cek("klik selnya tidak ikut membuka registrasi",
     (dsh2.match(/onSetRelationship && e\.stopPropagation\(\)/g) ?? []).length, 2);
 // Lebar minimum tabel ikut naik: enam kolom di dalam 860px membuat dua di
@@ -1785,7 +1785,7 @@ cek("klik selnya tidak ikut membuka registrasi",
 cek("lebar minimum tabel ikut disesuaikan", /min-w-\[1000px\]/.test(dsh2), true);
 cek("baris kosong menutupi seluruh kolom", (dsh2.match(/colSpan=\{6\}/g) ?? []).length, 2);
 cek("kolomnya memang sudah ikut ke export ERP",
-    /v\.RecordType, v\.BusinessRelationship, v\.VendorTaxCategory/.test(
+    /"Business Relationship":\s+v\.BusinessRelationship/.test(
       fs.readFileSync("../backend/internal/export/excel.go", "utf8")), true);
 
 // ─── Impor massal master data vendor ───────────────────────────────────────
@@ -1827,8 +1827,8 @@ cek("sidik jarinya sha256 isi berkas", /sha256\.Sum256\(raw\)/.test(impParse), t
 cek("seluruh berkas dalam satu transaksi", /tx, err := database\.DB\.Begin\(\)/.test(impHand), true);
 cek("gagal berarti tidak ada yang masuk", /defer func\(\) \{ _ = tx\.Rollback\(\) \}\(\)/.test(impHand), true);
 // Hak aksesnya sama dengan masa berlaku & hubungan bisnis.
-cek("hanya Procurement yang boleh mengimpor",
-    /func CanImport\(role string\) bool \{ return vendor\.CanSetValidity\(role\) \}/.test(impHand), true);
+cek("hanya role dengan Internal Creation yang boleh mengimpor",
+    /func CanImport\(role string\) bool \{ return workflow\.Can\(role, workflow\.PermInternalCreate\) \}/.test(impHand), true);
 
 // Yang diperiksa: hal yang kalau salah merusak data lain.
 // ─── Nomor registrasi dibuat sistem, bukan dibawa berkas ───────────────────
@@ -2182,7 +2182,7 @@ const sdCard = fs.readFileSync("app/internal/registrations/[id]/StaffDocumentsCa
 cek("hanya untuk vendor hasil impor", /if importedBy == "" \{/.test(sd), true);
 cek("penolakannya menjelaskan jalur yang benar",
     /dokumennya diunggah supplier/.test(sd), true);
-cek("hanya Procurement yang boleh", /if !CanSetValidity\(role\) \{/.test(sd), true);
+cek("hanya role dengan Internal Creation", /requirePermission\(c, workflow\.PermInternalCreate,/.test(sd), true);
 // Jalur supplier tidak ikut dilonggarkan.
 cek("aturan lama untuk registrasi biasa tetap",
     /Staf hanya membaca dan memverifikasi/.test(rtrSA), true);
@@ -2243,7 +2243,7 @@ cek("dokumen internal lewat staff-documents",
 cek("mode internal melewati langkah submit", /if \(!internal\) \{/.test(frm), true);
 
 // Backend: handlernya tipis, pekerjaannya diserahkan ke Create yang sudah ada.
-cek("hanya Procurement yang boleh menginput", /if !CanSetValidity\(role\) \{/.test(intCreate), true);
+cek("hanya role dengan Internal Creation yang boleh menginput", /requirePermission\(c, workflow\.PermInternalCreate,/.test(intCreate), true);
 cek("asal-usulnya dipasang lalu diserahkan",
     /c\.Set\(InternalOriginKey, auth\.Username\(c\)\)\n\tCreate\(c\)/.test(intCreate), true);
 cek("tidak menyalin logika pembuatan registrasi", /INSERT INTO vendors/.test(intCreate), false);
@@ -2448,11 +2448,11 @@ const staffDocTsx = fs.readFileSync("app/internal/registrations/[id]/StaffDocume
 cek("registrasi supplier tidak lagi ditolak", /IsMasterData/.test(koreksiGo), false);
 cek("penjaga lama benar-benar dicabut",
     fs.existsSync("../backend/internal/vendor/masterdata.go"), false);
-cek("semua tim verifikator & penyelia", /func CanCorrect\(role string\) bool \{ return len\(workflow\.ActingRolesOf\(role\)\) > 0 \}/.test(koreksiGo), true);
+cek("role dengan Edit Internal & superadmin", /func CanCorrect\(role string\) bool \{ return workflow\.Can\(role, workflow\.PermEditInternal\) \}/.test(koreksiGo), true);
 // Keduanya dituntut ADA lebih dulu: indexOf menjawab -1 untuk yang tidak
 // ketemu, dan -1 selalu lebih kecil dari indeks mana pun — jadi mencabut
 // pemeriksaan izinnya justru membuat perbandingan urutannya benar.
-const iIzin = koreksiGo.indexOf("CanCorrect(auth.Role(c))");
+const iIzin = koreksiGo.indexOf("requirePermission(c, workflow.PermEditInternal,");
 const iMuat = koreksiGo.indexOf("LoadByID(id)");
 cek("izinnya diperiksa sebelum apa pun dibaca", iIzin >= 0 && iMuat >= 0 && iIzin < iMuat, true);
 
@@ -3146,7 +3146,7 @@ cek("yang kurang disebutkan satu per satu",
     /label := fmt\.Sprintf\("Objek Pajak #%d", i\+1\)/.test(regNote), true);
 cek("bisa diperbaiki belakangan", /"kode_boq": true, "note": true,/.test(fixNoteGo), true);
 cek("tampil di daftar field", /details\.add\("Keterangan Objek Pajak", m\.Note\)/.test(fldNoteGo), true);
-cek("ikut ke export", /"PPh Category", "Keterangan", "Kode Pajak BOQ"/.test(xlsNoteGo), true);
+cek("ikut ke export", /"Keterangan":\s+m\.Note,/.test(xlsNoteGo), true);
 
 // Nomor yang punya panjang baku diperiksa panjangnya, di formulir maupun server.
 cek("NIK 16 & NIB 13 di server",
@@ -4222,6 +4222,53 @@ console.log("\nUAT — edit per tim, kunci persetujuan lama, riwayat keputusan:"
       mg.indexOf('{"riwayat & kunci keputusan verifikasi", schemaReviewHistory}') > 0 &&
       mg.indexOf('{"riwayat & kunci keputusan verifikasi", schemaReviewHistory}') < mg.indexOf('{"kunci akses tabel (RLS)"'), true);
   cek("riwayat dikirim ke panel", /"decision_history": history,/.test(rv) && /<DecisionHistory history=\{history\} \/>/.test(panel), true);
+}
+
+console.log("\nRole & akses, nilai lama saat dicek ulang, export:");
+{
+  const wf = fs.readFileSync("../backend/internal/workflow/roles.go", "utf8");
+  const wfw = fs.readFileSync("../backend/internal/workflow/workflow.go", "utf8");
+  const fl = fs.readFileSync("../backend/internal/review/fields.go", "utf8");
+  const cr = fs.readFileSync("../backend/internal/vendor/correction_request.go", "utf8");
+  const rt = fs.readFileSync("../backend/internal/router/router.go", "utf8");
+  const ch = fs.readFileSync("../backend/internal/review/changes.go", "utf8");
+  const rv = fs.readFileSync("../backend/internal/review/handler.go", "utf8");
+  const ft = fs.readFileSync("../backend/internal/export/filter.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const panel = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+  const exp = fs.readFileSync("app/internal/ExportPanel.tsx", "utf8");
+  const adm = fs.readFileSync("app/internal/admin/page.tsx", "utf8");
+
+  // Tabel role tim Procurement (Suggest role.xlsx): PIC & Head per tim.
+  cek("role bawaan PIC & Head ketiga tim",
+      ["procurement", "tax", "treasury", "head_procurement", "head_tax", "head_treasury"]
+        .every((k) => wf.includes(`Key: "${k}"`)), true);
+  cek("Head tidak bisa Edit Internal secara bawaan",
+      /Key: "head_tax"[^}]*Permissions: \[\]string\{PermVerify, PermApproveEditInternal\}/.test(wf), true);
+  cek("verifikasi atas nama tim, bukan role akun",
+      /return \[\]string\{d\.Department\}/.test(wfw), true);
+  // Edit PIC disetujui Head timnya sendiri, bukan Head tim lain.
+  cek("persetujuan edit per tim",
+      /workflow\.DepartmentOf\(role\) == workflow\.DepartmentOf\(requestedRole\)/.test(cr), true);
+  cek("Head memutuskan di luar /api/admin",
+      /g\.POST\("\/corrections\/:id\/decision", vendor\.DecideCorrectionRequest\)/.test(rt), true);
+  cek("field ownership berlaku untuk verifikasi",
+      /f\.Scope = workflow\.OwnerScope\(item, b\.scope\)/.test(fl) &&
+      /return workflow\.OwnerScope\(DocumentOwnershipKey\(docType\), DefaultScopeOfDocument\(docType\)\)/.test(fl), true);
+  cek("tab Role & Akses di Pengaturan", /<RolesPanel onExpired=\{onExpired\} \/>/.test(adm), true);
+
+  // Field yang diperbaiki menampilkan isi lamanya.
+  cek("perubahan dihitung sejak keputusan sebelumnya", /if t\.Before\(last\) \{\n\t\t\t\tbaseline = t/.test(ch), true);
+  cek("field terkunci tidak membawa nilai lama", /if locked\[key\] \|\| len\(times\) == 0 \{/.test(ch), true);
+  cek("nilai lama dikirim ke panel", /"changes_since_decision": changed,/.test(rv) &&
+      /<ChangedValues changes=\{changes\} \/>/.test(panel), true);
+  cek("registrasi yang sudah dikirim ulang ikut terkunci",
+      /AND r\.status = 'approved' AND NOT r\.locked AND r\.updated_at < v\.submitted_at/.test(mg), true);
+
+  // Export: dasar tanggal dipilih dan disebut, keempat tanggalnya tertulis.
+  cek("dasar tanggal bawaan pengajuan pertama", /f := Filter\{Basis: BasisSubmitted\}/.test(ft), true);
+  cek("pengajuan pertama tidak ikut bergeser", /CREATE TRIGGER vendors_first_submitted/.test(mg), true);
+  cek("panel export mengirim dasarnya", /query\.set\("by", by\);/.test(exp), true);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

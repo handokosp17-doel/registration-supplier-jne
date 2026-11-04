@@ -228,7 +228,10 @@ type Vendor struct {
 	OwnerUserID *int    `json:"owner_user_id"`
 	OwnerEmail  string  `json:"owner_email"`
 	SubmittedAt *string `json:"submitted_at"`
-	ReviewedAt  *string `json:"reviewed_at"`
+	// FirstSubmittedAt = pengajuan PERTAMA; tidak ikut berubah saat kirim
+	// ulang, berbeda dari SubmittedAt yang selalu pengajuan terakhir.
+	FirstSubmittedAt *string `json:"first_submitted_at"`
+	ReviewedAt       *string `json:"reviewed_at"`
 
 	// Masa berlaku data, ditetapkan Procurement setelah registrasi disetujui.
 	//

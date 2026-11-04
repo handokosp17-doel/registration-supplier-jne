@@ -10,8 +10,10 @@
 // diverifikasi atau perlu diperbaiki belum final, jadi tidak boleh ikut ke
 // berkas yang dipakai untuk staging ke ERP.
 //
-// Rentang tanggal mengacu pada TANGGAL DISETUJUI, sehingga cocok untuk laporan
-// periodik seperti "semua vendor yang disetujui bulan Juli".
+// Rentang tanggal mengacu pada dasar yang DIPILIH: tanggal pengajuan pertama
+// (bawaan) atau tanggal disetujui. Dulu dasarnya selalu tanggal disetujui dan
+// tidak disebut di mana pun — yang menarik "1–3 November" lalu menemukan
+// tanggal pengajuan 10 Oktober di berkasnya wajar mengira saringannya rusak.
 
 import { useCallback, useEffect, useState } from "react";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
@@ -22,6 +24,24 @@ interface Preview {
   count: number;
   range: string;
 }
+
+type Basis = "submitted" | "approved";
+
+/** Dasar tanggal beserta penjelasannya — kalimatnya tampil di panel. */
+const BASES: { value: Basis; label: string; from: string; hint: string }[] = [
+  {
+    value: "submitted",
+    label: "Tanggal pengajuan",
+    from: "Diajukan dari",
+    hint: "Tanggal supplier pertama kali menekan Kirim. Tidak berubah meskipun registrasinya dikirim ulang setelah perbaikan.",
+  },
+  {
+    value: "approved",
+    label: "Tanggal disetujui",
+    from: "Disetujui dari",
+    hint: "Tanggal tim terakhir selesai memverifikasi, sehingga registrasinya berstatus Disetujui.",
+  },
+];
 
 /** Pintasan rentang yang paling sering dipakai. */
 const PRESETS: { label: string; range: () => [string, string] }[] = [
@@ -71,13 +91,16 @@ function DownloadIcon() {
 export default function ExportPanel({ onSessionExpired }: { onSessionExpired: () => void }) {
   const { t, tf } = useI18n();
   const [open, setOpen] = useState(false);
+  const [by, setBy] = useState<Basis>("submitted");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
 
+  const basis = BASES.find((b) => b.value === by) ?? BASES[0];
   const query = new URLSearchParams();
+  query.set("by", by);
   if (from) query.set("from", from);
   if (to) query.set("to", to);
   const queryString = query.toString();
@@ -136,8 +159,26 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
           <div className="absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-jne-border bg-white p-4 shadow-lg sm:w-[22rem]">
             <p className="text-sm font-bold text-jne-navy">{t("Export Excel")}</p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-              {t("Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan.")}
+              {t("Hanya registrasi yang sudah disetujui. Keempat tanggalnya ikut tertulis di berkas.")}
             </p>
+
+            <p className="mt-3 text-[11px] font-semibold text-zinc-500">{t("Saring berdasarkan")}</p>
+            <div className="mt-1 grid grid-cols-2 gap-1 rounded-lg bg-jne-bg p-1" role="radiogroup">
+              {BASES.map((b) => (
+                <button
+                  key={b.value}
+                  role="radio"
+                  aria-checked={by === b.value}
+                  onClick={() => setBy(b.value)}
+                  className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition-all ${
+                    by === b.value ? "bg-white text-jne-navy shadow-sm" : "text-zinc-500 hover:text-jne-navy"
+                  }`}
+                >
+                  {t(b.label)}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">{t(basis.hint)}</p>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
               {PRESETS.map((p) => (
@@ -160,7 +201,7 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
                 punya lebar minimum sendiri, dan di bawah itu isinya terpotong. */}
             <div className="mt-3 grid grid-cols-1 gap-2 xs:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("Disetujui dari")}</span>
+                <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t(basis.from)}</span>
                 <input type="date" className={dateCls} value={from} onChange={(e) => setFrom(e.target.value)} />
               </label>
               <label className="block">

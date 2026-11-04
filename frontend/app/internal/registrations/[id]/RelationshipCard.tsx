@@ -22,24 +22,25 @@
 
 import { useState } from "react";
 import RelationshipDialog, { RelationshipBadge } from "../../RelationshipDialog";
-import { canSetValidity } from "./ValidityCard";
+import { Permission } from "@/lib/types";
 
 export default function RelationshipCard({
   vendorId,
   vendorName,
   value,
-  myRole,
+  permissions,
   onSaved,
   onSessionExpired,
 }: {
   vendorId: number;
   vendorName: string;
   value: string;
-  myRole: string;
+  /** Tanggung jawab akun ini; hanya bisa diubah dengan Setup Business Relationship. */
+  permissions: Permission[];
   onSaved: () => void;
   onSessionExpired: () => void;
 }) {
-  const boleh = canSetValidity(myRole);
+  const boleh = permissions.includes("setup_relationship");
   const [open, setOpen] = useState(false);
 
   return (

@@ -256,6 +256,50 @@ func BuildTemplate() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// JudulTemplat = judul kolom satu sheet data templat, urut seperti di templat.
+// Export memakainya supaya berkas hasil export dan templat impor membaca sama.
+func JudulTemplat(sheet string) []string {
+	for _, l := range susunLembar() {
+		if l.sheet != sheet {
+			continue
+		}
+		out := make([]string, len(l.kolom))
+		for i, k := range l.kolom {
+			out[i] = k.judul
+		}
+		return out
+	}
+	return nil
+}
+
+// TulisLembarBergaya menulis satu sheet dengan gaya dan ukuran templat —
+// catatan di atas, judul abu-abu berbingkai, isi berformat Teks. Dipakai
+// export. Kolom yang tidak ada di templat diberi lebar lebarLain.
+//
+// Mengembalikan nomor baris judul; baris data mulai tepat di bawahnya.
+func TulisLembarBergaya(wb *excelize.File, nama string, catatan, header []string, rows [][]string, lebarLain float64) (int, error) {
+	g, err := buatGaya(wb)
+	if err != nil {
+		return 0, err
+	}
+	if err := tulisLembar(wb, nama, catatan, header, rows, g); err != nil {
+		return 0, err
+	}
+	t := tata[nama]
+	for j, h := range header {
+		if _, ok := t.lebar[h]; ok || t.lebarBawaan > 0 {
+			continue
+		}
+		kol, _ := excelize.ColumnNumberToName(j + 1)
+		_ = wb.SetColWidth(nama, kol, kol, lebarLain)
+	}
+	judulDi := len(catatan) + 1
+	_ = wb.SetPanes(nama, &excelize.Panes{
+		Freeze: true, YSplit: judulDi, TopLeftCell: fmt.Sprintf("A%d", judulDi+1), ActivePane: "bottomLeft",
+	})
+	return judulDi, nil
+}
+
 // gayaTpl = gaya sel templat, meniru templat susunan tim Procurement: catatan
 // tebal di atas, judul kolom tebal berlatar abu-abu dan berbingkai, baris
 // contoh berbingkai. Seluruh isinya berformat Teks (lihat tulisLembar).

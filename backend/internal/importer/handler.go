@@ -35,7 +35,7 @@ const maxUploadBytes = 10 << 20
 
 // CanImport: sama dengan yang boleh menetapkan masa berlaku & hubungan bisnis.
 // Ketiganya keputusan atas master data vendor, bukan pemeriksaan isinya.
-func CanImport(role string) bool { return vendor.CanSetValidity(role) }
+func CanImport(role string) bool { return workflow.Can(role, workflow.PermInternalCreate) }
 
 // Preview — POST /api/import/preview (multipart, field "file")
 func Preview(c *gin.Context) {

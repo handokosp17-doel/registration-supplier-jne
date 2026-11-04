@@ -42,11 +42,7 @@ import (
 // requireImportedVendor memastikan pemanggilnya berhak DAN vendornya memang
 // hasil impor. Mengembalikan revisi vendor untuk dipakai mencatat riwayat.
 func requireImportedVendor(c *gin.Context, vendorID int) (revision int, ok bool) {
-	role := auth.Role(c)
-	if !CanSetValidity(role) {
-		httpx.Forbidden(c, fmt.Sprintf(
-			"Hanya %s yang boleh mengunggah dokumen vendor. Role Anda: %s",
-			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
+	if !requirePermission(c, workflow.PermInternalCreate, "mengunggah dokumen vendor hasil input internal") {
 		return 0, false
 	}
 

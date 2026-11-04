@@ -175,8 +175,16 @@ export const en: Record<string, string> = {
   "Export": "Export",
   "Export Excel": "Export to Excel",
   "Export registrasi yang sudah disetujui ke Excel": "Export approved registrations to Excel",
-  "Hanya registrasi yang sudah disetujui, difilter per tanggal persetujuan.":
-    "Approved registrations only, filtered by approval date.",
+  "Hanya registrasi yang sudah disetujui. Keempat tanggalnya ikut tertulis di berkas.":
+    "Approved registrations only. All four dates are included in the file.",
+  "Saring berdasarkan": "Filter by",
+  "Tanggal pengajuan": "Submission date",
+  "Tanggal disetujui": "Approval date",
+  "Diajukan dari": "Submitted from",
+  "Tanggal supplier pertama kali menekan Kirim. Tidak berubah meskipun registrasinya dikirim ulang setelah perbaikan.":
+    "When the supplier first pressed Submit. It does not change when the registration is resubmitted after corrections.",
+  "Tanggal tim terakhir selesai memverifikasi, sehingga registrasinya berstatus Disetujui.":
+    "When the last team finished verifying, making the registration Approved.",
   "Bulan ini": "This month",
   "Bulan lalu": "Last month",
   "Tahun ini": "This year",

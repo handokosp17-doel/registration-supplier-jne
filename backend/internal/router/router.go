@@ -17,6 +17,7 @@ import (
 	"backend/internal/model"
 	"backend/internal/options"
 	"backend/internal/review"
+	"backend/internal/roles"
 	"backend/internal/storage"
 	"backend/internal/vendor"
 )
@@ -168,6 +169,9 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// terbuka untuk semua staf (pengusul perlu tahu usulannya sampai di mana);
 	// keputusannya di grup /admin.
 	g.GET("/corrections", vendor.ListCorrectionRequests)
+	// Diputuskan Head Department tim pemilik datanya (izin Approve Edit
+	// Internal) atau superadmin; pemeriksaannya di dalam handler.
+	g.POST("/corrections/:id/decision", vendor.DecideCorrectionRequest)
 
 	// Registrasi tidak bisa dinonaktifkan maupun dihapus — sengaja tidak ada
 	// endpointnya.
@@ -273,7 +277,17 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	a.DELETE("/options/:list/:id", options.AdminDelete)
 
 	// Persetujuan edit data oleh tim internal — lihat vendor/correction_request.go.
+	// Rute lama; Head Department memakai /api/corrections/:id/decision.
 	a.POST("/corrections/:id/decision", vendor.DecideCorrectionRequest)
+
+	// Role staf (PIC / Head Department per tim, beserta tanggung jawabnya) dan
+	// field ownership — lihat internal/roles.
+	a.GET("/roles", roles.List)
+	a.POST("/roles", roles.Create)
+	a.PUT("/roles/:key", roles.Update)
+	a.DELETE("/roles/:key", roles.Delete)
+	a.GET("/field-ownership", roles.ListOwnership)
+	a.PUT("/field-ownership", roles.SaveOwnership)
 
 	// Audit log: hanya superadmin. Export-nya sendiri ikut tercatat.
 	a.GET("/audit", audit.List)

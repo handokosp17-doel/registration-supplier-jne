@@ -119,10 +119,18 @@ func StaffMe(c *gin.Context) {
 func identity(username, role string) gin.H {
 	scopes := workflow.ScopesOf(role)
 
+	dept := workflow.DepartmentOf(role)
 	body := gin.H{
-		"username":    username,
-		"role":        role,
-		"role_label":  workflow.RoleLabel(role),
+		"username":   username,
+		"role":       role,
+		"role_label": workflow.AccountRoleLabel(role),
+		// Tim akun ini (procurement/tax/treasury); kosong untuk admin. Role
+		// akunnya bisa "head_tax", tetapi antrean dan progresnya milik tim.
+		"department":       dept,
+		"department_label": workflow.DepartmentLabel(dept),
+		// Tanggung jawab yang dipegang — layar memakainya untuk menampilkan
+		// tombol; server tetap memeriksanya sendiri.
+		"permissions": workflow.PermissionsOf(role),
 		"role_index":  workflow.RoleIndex(role),
 		"roles":       workflow.Roles(),
 		"scopes":      scopes,

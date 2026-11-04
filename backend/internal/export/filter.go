@@ -17,16 +17,47 @@ import (
 
 const dateLayout = "2006-01-02"
 
-// Filter menyaring berdasarkan tanggal registrasi DISETUJUI (reviewed_at).
-// Keduanya opsional: kosong berarti tanpa batas di sisi itu.
-type Filter struct {
-	From *time.Time
-	To   *time.Time
+// Dasar tanggal yang disaring.
+//
+// Dulu hanya ada satu — tanggal disetujui — dan kolomnya bahkan tidak ikut di
+// berkas. Tim yang menarik "1–3 November" lalu membaca kolom Submitted At
+// berisi 10 Oktober wajar mengira saringannya rusak: yang tersaring adalah
+// registrasi yang DISETUJUI 1–3 November, yang diajukannya sebulan sebelumnya.
+// Sekarang dasarnya dipilih, dan keempat tanggalnya ikut tertulis di berkas.
+const (
+	// BasisSubmitted = tanggal supplier PERTAMA KALI mengajukan registrasinya
+	// (first_submitted_at). Tidak bergeser saat registrasinya dikirim ulang.
+	BasisSubmitted = "submitted"
+	// BasisApproved = tanggal registrasi disetujui (reviewed_at): saat tim
+	// terakhir menyelesaikan verifikasinya.
+	BasisApproved = "approved"
+)
+
+// BasisLabel = nama dasar tanggal, sama dengan judul kolomnya di berkas.
+var BasisLabel = map[string]string{
+	BasisSubmitted: KolomTglPengajuanPertama,
+	BasisApproved:  KolomTglDisetujui,
 }
 
-// ParseFilter membaca query ?from=YYYY-MM-DD&to=YYYY-MM-DD
-func ParseFilter(from, to string) (Filter, error) {
-	var f Filter
+// Filter menyaring berdasarkan satu dasar tanggal (lihat Basis*).
+// From/To opsional: kosong berarti tanpa batas di sisi itu.
+type Filter struct {
+	Basis string
+	From  *time.Time
+	To    *time.Time
+}
+
+// ParseFilter membaca query ?by=submitted|approved&from=YYYY-MM-DD&to=YYYY-MM-DD.
+// Tanpa by, dasarnya tanggal pengajuan pertama.
+func ParseFilter(basis, from, to string) (Filter, error) {
+	f := Filter{Basis: BasisSubmitted}
+	switch strings.TrimSpace(basis) {
+	case "", BasisSubmitted:
+	case BasisApproved:
+		f.Basis = BasisApproved
+	default:
+		return f, fmt.Errorf("Dasar tanggal tidak dikenal: %q — pilih submitted atau approved", basis)
+	}
 
 	if v, err := parseDay(from); err != nil {
 		return f, fmt.Errorf("Tanggal mulai tidak valid, gunakan format YYYY-MM-DD")
@@ -79,35 +110,47 @@ func (f Filter) matches(v model.Vendor) bool {
 		return true
 	}
 
-	approvedAt, ok := approvalTime(v)
+	at, ok := f.timeOf(v)
 	if !ok {
-		// Disetujui tapi tanpa tanggal (data lama): ikut hanya bila tidak ada
-		// batas tanggal sama sekali — kalau ada, kita tidak bisa memastikannya.
+		// Tanpa tanggal (data lama): ikut hanya bila tidak ada batas tanggal
+		// sama sekali — kalau ada, kita tidak bisa memastikannya.
 		return false
 	}
-	if f.From != nil && approvedAt.Before(*f.From) {
+	if f.From != nil && at.Before(*f.From) {
 		return false
 	}
-	if f.To != nil && approvedAt.After(*f.To) {
+	if f.To != nil && at.After(*f.To) {
 		return false
 	}
 	return true
 }
 
-// approvalTime membaca reviewed_at yang formatnya "YYYY-MM-DD HH:MM".
-func approvalTime(v model.Vendor) (time.Time, bool) {
-	if v.ReviewedAt == nil || *v.ReviewedAt == "" {
+// timeOf membaca tanggal dasar saringan, yang formatnya "YYYY-MM-DD HH:MM".
+func (f Filter) timeOf(v model.Vendor) (time.Time, bool) {
+	s := v.FirstSubmittedAt
+	if f.Basis == BasisApproved {
+		s = v.ReviewedAt
+	}
+	if s == nil || *s == "" {
 		return time.Time{}, false
 	}
-	t, err := time.Parse("2006-01-02 15:04", *v.ReviewedAt)
+	t, err := time.Parse("2006-01-02 15:04", *s)
 	if err != nil {
 		return time.Time{}, false
 	}
 	return t, true
 }
 
-// Describe merangkum saringan untuk nama berkas dan judul di dalam Excel.
+// Describe merangkum saringan untuk nama berkas dan judul di dalam Excel,
+// lengkap dengan dasar tanggalnya: "Tanggal Pengajuan Pertama 2026-11-01 s/d 2026-11-03".
 func (f Filter) Describe() string {
+	if f.From == nil && f.To == nil {
+		return "semua tanggal"
+	}
+	return BasisLabel[f.Basis] + " " + f.describeRange()
+}
+
+func (f Filter) describeRange() string {
 	switch {
 	case f.From != nil && f.To != nil:
 		return f.From.Format(dateLayout) + " s/d " + f.To.Format(dateLayout)

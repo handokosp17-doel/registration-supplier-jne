@@ -1,10 +1,14 @@
 "use client";
 
-// Layar superadmin: akun internal, data pajak, dropdown, persetujuan edit tim
-// internal & audit log.
+// Layar superadmin: akun internal, role & akses, data pajak, dropdown,
+// persetujuan edit tim internal & audit log.
 //
-// Persetujuan Edit: edit data registrasi oleh tim verifikator baru berlaku
-// setelah superadmin menyetujuinya (backend vendor/correction_request.go).
+// Role & Akses (RolesPanel): role PIC / Head Department per tim, tanggung
+// jawabnya, dan field ownership — siapa memegang data apa.
+//
+// Persetujuan Edit: edit data registrasi oleh PIC baru berlaku setelah Head
+// Department timnya — atau superadmin — menyetujuinya (backend
+// vendor/correction_request.go). Tab ini menampilkan seluruh usulan.
 //
 // Dropdown (OptionsPanel) datang belakangan, dengan alasan yang sama dengan
 // Data Pajak di bawah: bank, mata uang, negara, wilayah, dan tipe-tipe isian
@@ -42,8 +46,9 @@ import TaxPanel from "./TaxPanel";
 import AuditPanel from "./AuditPanel";
 import OptionsPanel from "./OptionsPanel";
 import CorrectionRequestsPanel from "../CorrectionRequestsPanel";
+import RolesPanel from "./RolesPanel";
 
-type Tab = "users" | "tax" | "options" | "corrections" | "audit";
+type Tab = "users" | "roles" | "tax" | "options" | "corrections" | "audit";
 
 export default function AdminSettingsPage() {
   const guard = useAdminGuard();
@@ -90,6 +95,7 @@ function Settings() {
     <Shell>
       <div className="mb-4 flex flex-wrap gap-2">
         <TabButton label="Pengguna" active={tab === "users"} onClick={() => setTab("users")} />
+        <TabButton label="Role & Akses" active={tab === "roles"} onClick={() => setTab("roles")} />
         <TabButton label="Data Pajak" active={tab === "tax"} onClick={() => setTab("tax")} />
         <TabButton label="Dropdown" active={tab === "options"} onClick={() => setTab("options")} />
         <TabButton label="Persetujuan Edit" active={tab === "corrections"} onClick={() => setTab("corrections")} />
@@ -98,6 +104,8 @@ function Settings() {
 
       {tab === "users" ? (
         <UsersPanel onExpired={onExpired} />
+      ) : tab === "roles" ? (
+        <RolesPanel onExpired={onExpired} />
       ) : tab === "tax" ? (
         <TaxPanel onExpired={onExpired} />
       ) : tab === "options" ? (
@@ -121,7 +129,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <div className="hidden sm:block h-8 w-px bg-jne-border" />
             <div className="hidden min-w-0 sm:block">
               <h1 className="text-sm font-bold text-jne-navy">Pengaturan</h1>
-              <p className="truncate text-[11px] text-zinc-400">Akun internal, data pajak, dropdown, persetujuan edit & audit log</p>
+              <p className="truncate text-[11px] text-zinc-400">Akun internal, role & akses, data pajak, dropdown, persetujuan edit & audit log</p>
             </div>
           </div>
           <Link

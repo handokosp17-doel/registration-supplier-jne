@@ -12,7 +12,7 @@
 // berada serta apa yang masih tersisa.
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldRef, FieldReview, FieldReviewEvent, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
+import { FieldChange, FieldRef, FieldReview, FieldReviewEvent, ReviewStatus, RoleProgress, STATUS_LABEL, Scope, Vendor } from "@/lib/types";
 import { adminFetch, hasAdminSession, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import DocumentPreview from "@/components/DocumentPreview";
@@ -256,7 +256,7 @@ export default function ReviewPanel({
           <p className="text-xs text-zinc-400">{reviewableFields.length} data perlu diperiksa</p>
         </div>
 
-        {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_role} />}
+        {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_team || data.my_role} />}
 
         <StatusBanner data={data} />
 
@@ -346,6 +346,7 @@ export default function ReviewPanel({
                     recheck={needsRecheck(f.key)}
                     locked={lockedKeys.has(f.key)}
                     history={data.decision_history?.[f.key]}
+                    changes={data.changes_since_decision?.[f.key]}
                     decision={decisions[f.key]}
                     otherDecision={othersDecisions[f.key]}
                     onToggle={(status) => toggle(f.key, status)}
@@ -537,7 +538,7 @@ function ProgressBoard({ progress, myRole }: { progress: RoleProgress[]; myRole:
 }
 
 function StatusBanner({ data }: { data: ReviewResponse }) {
-  const waiting = data.progress.filter((p) => !p.done && p.role !== data.my_role);
+  const waiting = data.progress.filter((p) => !p.done && p.role !== (data.my_team || data.my_role));
   const waitingNames = waiting.map((p) => p.role_label).join(" dan ");
 
   // Sudah mengunci, tapi verifikasi keseluruhan belum selesai: keputusan masih
@@ -634,6 +635,7 @@ function FieldRow({
   recheck,
   locked,
   history,
+  changes,
   decision,
   otherDecision,
   onToggle,
@@ -675,6 +677,8 @@ function FieldRow({
   locked: boolean;
   /** Seluruh keputusan yang pernah disimpan untuk data ini, dari yang paling lama. */
   history?: FieldReviewEvent[];
+  /** Isi lama kolom-kolom yang berubah sejak data ini terakhir diputuskan. */
+  changes?: FieldChange[];
   decision?: Decision;
   otherDecision?: FieldReview;
   onToggle: (status: ReviewStatus) => void;
@@ -722,6 +726,11 @@ function FieldRow({
                 Perlu dicek ulang
               </span>
             )}
+            {changes && changes.length > 0 && (
+              <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
+                Diubah sejak keputusan terakhir
+              </span>
+            )}
             {locked && mine && (
               <span
                 className="rounded bg-zinc-200/80 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600"
@@ -737,6 +746,7 @@ function FieldRow({
             )}
           </p>
           <FieldValue field={field} />
+          {changes && changes.length > 0 && <ChangedValues changes={changes} />}
           {/* Menolak hasil edit tim internal membatalkan editnya, bukan
               mengembalikannya ke supplier — verifikator perlu tahu itu
               sebelum mencentang Tolak. */}
@@ -913,6 +923,32 @@ function FieldRow({
       )}
       {history && history.length > 1 && <DecisionHistory history={history} />}
     </li>
+  );
+}
+
+/**
+ * Isi lama → isi baru dari kolom yang berubah sejak data ini terakhir
+ * diputuskan. Tanpa ini verifikator melihat isi terbaru tanpa tahu apa yang
+ * dulu ia tolak, dan harus membuka Riwayat Perubahan untuk mencocokkannya.
+ */
+function ChangedValues({ changes }: { changes: FieldChange[] }) {
+  return (
+    <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 text-[11px]">
+      <p className="font-semibold text-violet-900">Sebelumnya</p>
+      <ul className="mt-1 space-y-1">
+        {changes.map((c, i) => (
+          <li key={i} className="text-zinc-700">
+            {c.label && <span className="font-semibold">{c.label}: </span>}
+            <span className="text-zinc-500 line-through decoration-zinc-400">{c.old_value || "(kosong)"}</span>
+            {" → "}
+            <span className="font-semibold text-zinc-900">{c.new_value || "(kosong)"}</span>
+            <span className="ml-1 text-zinc-400">
+              · {c.actor} · {c.changed_at}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -42,8 +42,7 @@ func CorrectDocument(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !CanCorrect(auth.Role(c)) {
-		httpx.Forbidden(c, "Hanya tim verifikator internal yang boleh mengedit data registrasi.")
+	if !requirePermission(c, workflow.PermEditInternal, "mengedit data registrasi") {
 		return
 	}
 

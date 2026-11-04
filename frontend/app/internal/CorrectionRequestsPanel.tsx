@@ -1,17 +1,19 @@
 "use client";
 
-// Edit data oleh tim internal yang menunggu persetujuan superadmin.
+// Edit data oleh tim internal yang menunggu persetujuan Head Department.
 //
-// Edit dari tim verifikator tidak langsung berlaku: ia diajukan, lalu
-// superadmin yang menyetujui atau menolaknya — yang mengedit dan yang
-// menyetujui dua orang berbeda. Panel yang sama dipakai di dua tempat:
+// Edit dari PIC tidak langsung berlaku: ia diajukan, lalu Head Department
+// timnya (tanggung jawab Approve Edit Internal) atau superadmin yang
+// menyetujui atau menolaknya — yang mengedit dan yang menyetujui dua orang
+// berbeda. Panel yang sama dipakai di tiga tempat:
 //
 //   halaman registrasi  — usulan untuk vendor itu saja, supaya pengusul dan
 //                         verifikator tahu ada data yang sedang menunggu;
+//   dashboard (Head)    — hanya usulan yang boleh diputuskan akun itu;
 //   Pengaturan (admin)  — seluruh usulan, tempat superadmin bekerja.
 //
-// Semua staf boleh melihatnya, tetapi hanya superadmin yang mendapat tombol
-// keputusan. Server memeriksa ulang hal yang sama.
+// Semua staf boleh melihatnya; tombol keputusan hanya pada usulan yang server
+// tandai can_decide. Server memeriksa ulang hal yang sama.
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -48,11 +50,14 @@ function waktu(s: string | null): string {
 
 export default function CorrectionRequestsPanel({
   vendorId,
+  decidableOnly,
   onSessionExpired,
   onDecided,
 }: {
   /** Membatasi ke satu registrasi; tanpa ini seluruh usulan ditampilkan. */
   vendorId?: number;
+  /** Hanya usulan yang boleh diputuskan akun ini; panel hilang bila tidak ada. */
+  decidableOnly?: boolean;
   onSessionExpired: () => void;
   /** Dipanggil setelah keputusan tersimpan, supaya halaman induk memuat ulang. */
   onDecided?: () => void;
@@ -89,7 +94,7 @@ export default function CorrectionRequestsPanel({
     setError("");
     setNotice("");
     try {
-      const res = await adminJson<{ message?: string }>(`/api/admin/corrections/${req.id}/decision`, {
+      const res = await adminJson<{ message?: string }>(`/api/corrections/${req.id}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approve, note: notes[req.id] ?? "" }),
@@ -105,10 +110,11 @@ export default function CorrectionRequestsPanel({
     }
   };
 
-  const requests = data?.requests ?? [];
+  const requests = (data?.requests ?? []).filter((r) => !decidableOnly || r.can_decide);
   const pending = requests.filter((r) => r.status === "pending").length;
-  // Di halaman registrasi panelnya hanya muncul bila ada yang menunggu.
-  if (scoped && requests.length === 0 && !error) return null;
+  // Di halaman registrasi dan di dashboard Head, panelnya hanya muncul bila
+  // ada yang menunggu.
+  if ((scoped || decidableOnly) && requests.length === 0 && !error) return null;
 
   return (
     <section className="mb-5 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
@@ -117,14 +123,16 @@ export default function CorrectionRequestsPanel({
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
           {pending} menunggu persetujuan
         </span>
-        {!scoped && (
+        {!scoped && !decidableOnly && (
           <label className="ml-auto flex items-center gap-1.5 text-[11px] text-zinc-500">
             <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
             Tampilkan yang sudah diputuskan
           </label>
         )}
-        {scoped && data && !data.can_decide && (
-          <span className="ml-auto text-[11px] text-zinc-500">Hanya Head Department (superadmin) yang bisa memutuskan</span>
+        {scoped && data && !requests.some((r) => r.can_decide) && (
+          <span className="ml-auto text-[11px] text-zinc-500">
+            Diputuskan Head Department tim pengusul (atau superadmin)
+          </span>
         )}
       </header>
 
@@ -200,7 +208,7 @@ export default function CorrectionRequestsPanel({
                 </p>
               )}
 
-              {data?.can_decide && req.status === "pending" && (
+              {req.can_decide && req.status === "pending" && (
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
                   <label className="min-w-0 flex-1">
                     <span className="mb-1 block text-[11px] font-semibold text-zinc-500">

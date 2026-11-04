@@ -200,6 +200,16 @@ type FieldReview struct {
 
 // FieldReviewEvent = satu keputusan yang pernah disimpan untuk sebuah field,
 // termasuk yang sudah ditimpa keputusan berikutnya.
+// FieldChange = satu kolom yang isinya berubah sejak field itu terakhir
+// diputuskan (lihat review/changes.go).
+type FieldChange struct {
+	Label     string `json:"label"`
+	OldValue  string `json:"old_value"`
+	NewValue  string `json:"new_value"`
+	Actor     string `json:"actor"`
+	ChangedAt string `json:"changed_at"`
+}
+
 type FieldReviewEvent struct {
 	Role      string   `json:"role"`
 	RoleLabel string   `json:"role_label"`

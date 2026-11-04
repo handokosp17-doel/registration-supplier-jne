@@ -43,6 +43,7 @@ var actions = map[string]action{
 	"PUT /api/vendors/:id/correction":           {"vendor.correct", "Edit data oleh staf"},
 	"POST /api/vendors/:id/correction/document": {"vendor.correct_document", "Edit dokumen oleh staf"},
 	"POST /api/admin/corrections/:id/decision":  {"correction.decide", "Putuskan edit tim internal"},
+	"POST /api/corrections/:id/decision":        {"correction.decide", "Putuskan edit tim internal"},
 	"POST /api/vendors/:id/staff-documents":     {"vendor.staff_document.upload", "Staf unggah dokumen"},
 	"POST /api/edit-requests/:id/decision":      {"edit_request.decide", "Putuskan ubah data"},
 	"POST /api/internal/vendors":                {"vendor.create_by_staff", "Input registrasi oleh staf"},
@@ -68,6 +69,10 @@ var actions = map[string]action{
 	"POST /api/admin/provisions/reorder":   {"admin.provision.reorder", "Urutkan sertifikat khusus"},
 	"POST /api/admin/options/:list":        {"admin.option.create", "Tambah pilihan dropdown"},
 	"PUT /api/admin/options/:list/:id":     {"admin.option.update", "Ubah pilihan dropdown"},
+	"POST /api/admin/roles":                {"admin.role.create", "Tambah role staf"},
+	"PUT /api/admin/roles/:key":            {"admin.role.update", "Ubah role staf"},
+	"DELETE /api/admin/roles/:key":         {"admin.role.delete", "Hapus role staf"},
+	"PUT /api/admin/field-ownership":       {"admin.ownership.update", "Ubah field ownership"},
 	"DELETE /api/admin/options/:list/:id":  {"admin.option.delete", "Hapus pilihan dropdown"},
 	"GET /api/admin/audit/export":          {"audit.export", "Export audit log"},
 }

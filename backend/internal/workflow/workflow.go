@@ -82,20 +82,31 @@ func RoleIndex(role string) int {
 	return -1
 }
 
-// RoleLabel = nama role untuk tampilan.
+// RoleLabel = nama tim (role verifikator) untuk tampilan: "Procurement",
+// "Tax", "Treasury", "Admin". Untuk nama role sebuah AKUN — "PIC Tax",
+// "Head Department Tax" — pakai AccountRoleLabel.
+//
+// Keduanya dipisah karena keputusan verifikasi dicatat atas nama tim:
+// progres "Tax: selesai" tetap "Tax", siapa pun di tim itu yang mengerjakannya.
 func RoleLabel(role string) string {
 	switch role {
-	case "procurement":
-		return "Procurement"
-	case "tax":
-		return "Tax"
-	case "treasury":
-		return "Treasury"
+	case "procurement", "tax", "treasury":
+		return DepartmentLabel(role)
 	case RoleAdmin:
 		return "Admin"
-	default:
-		return role
 	}
+	if d, ok := RoleDefOf(role); ok {
+		return d.Name
+	}
+	return role
+}
+
+// AccountRoleLabel = nama role sebuah akun staf, mis. "Head Department Tax".
+func AccountRoleLabel(role string) string {
+	if d, ok := RoleDefOf(role); ok {
+		return d.Name
+	}
+	return RoleLabel(role)
 }
 
 // ScopesOf mengembalikan scope yang menjadi tanggung jawab sebuah role.
@@ -109,6 +120,13 @@ func ScopesOf(role string) []string {
 	}
 	if scopes, ok := roleScopes[role]; ok {
 		return scopes
+	}
+	// Role akun (PIC/Head): bagiannya bagian timnya.
+	if d, ok := RoleDefOf(role); ok {
+		if scopes, ok := roleScopes[d.Department]; ok {
+			return scopes
+		}
+		return nil
 	}
 	// Role tak dikenal: beri semua scope supaya tidak ada data yang terlewat
 	// tanpa pemeriksa. Peringatannya sudah dicetak oleh ValidateRoles().
@@ -145,21 +163,31 @@ func OwnerOfScope(scope string) string {
 	return ""
 }
 
-// ActingRolesOf mengembalikan role yang boleh diwakili oleh sebuah akun.
+// ActingRolesOf mengembalikan role verifikator (tim) yang boleh diwakili oleh
+// sebuah akun dalam verifikasi.
 //
-// Verifikator biasa hanya mewakili dirinya sendiri. Akun admin yang TIDAK
-// terdaftar di REVIEW_STAGES berperan sebagai penyelia: ia boleh menyelesaikan
-// bagian semua role sekaligus — jalan keluar bila salah satu verifikator
-// berhalangan. Kalau "admin" memang terdaftar sebagai verifikator, ia
-// diperlakukan sebagai verifikator biasa.
+// PIC dan Head mewakili timnya — bila role-nya memegang izin Verifikasi. Akun
+// admin yang TIDAK terdaftar di REVIEW_STAGES berperan sebagai penyelia: ia
+// boleh menyelesaikan bagian semua tim sekaligus — jalan keluar bila salah
+// satu verifikator berhalangan. Kalau "admin" memang terdaftar sebagai
+// verifikator, ia diperlakukan sebagai verifikator biasa.
 //
 // Nil berarti akun tersebut tidak berhak memverifikasi apa pun.
 func ActingRolesOf(role string) []string {
+	if role == RoleAdmin {
+		if RoleIndex(role) >= 0 {
+			return []string{role}
+		}
+		return Roles()
+	}
+	if d, ok := RoleDefOf(role); ok {
+		if !d.Has(PermVerify) || RoleIndex(d.Department) < 0 {
+			return nil
+		}
+		return []string{d.Department}
+	}
 	if RoleIndex(role) >= 0 {
 		return []string{role}
-	}
-	if role == RoleAdmin {
-		return Roles()
 	}
 	return nil
 }

@@ -63,7 +63,11 @@ func FieldsForSupplier(v *model.Vendor) []model.FieldRef {
 
 func build(v *model.Vendor, withEmpty bool) []model.FieldRef {
 	b := &fieldBuilder{out: make([]model.FieldRef, 0, 32), keepEmpty: withEmpty}
+	buildInto(b, v)
+	return b.out
+}
 
+func buildInto(b *fieldBuilder, v *model.Vendor) {
 	b.section(groupSupplier, workflow.ScopeIdentity)
 	b.add("vendor_name", "Nama Supplier", v.VendorName)
 	b.add("record_type", "Tipe Supplier", v.RecordType)
@@ -129,8 +133,6 @@ func build(v *model.Vendor, withEmpty bool) []model.FieldRef {
 			b.push(documentField(d))
 		}
 	}
-
-	return b.out
 }
 
 // ================= Penyusun tiap jenis field =================
@@ -384,10 +386,19 @@ var bankDocumentTypes = map[string]bool{
 	"Buku Rekening / Rekening Koran": true,
 }
 
-// ScopeOfDocument menentukan bidang sebuah dokumen dari jenisnya.
+// ScopeOfDocument menentukan bidang sebuah dokumen dari jenisnya: pemindahan
+// superadmin (field ownership) bila ada, selain itu pembagian bawaan.
+func ScopeOfDocument(docType string) string {
+	return workflow.OwnerScope(DocumentOwnershipKey(docType), DefaultScopeOfDocument(docType))
+}
+
+// DocumentOwnershipKey = key field ownership untuk satu jenis dokumen.
+func DocumentOwnershipKey(docType string) string { return "doc:" + docType }
+
+// DefaultScopeOfDocument = pembagian bawaan sebuah jenis dokumen.
 // Pencocokan kata kunci dipakai sebagai jaring pengaman untuk jenis dokumen baru
 // yang belum terdaftar di peta di atas.
-func ScopeOfDocument(docType string) string {
+func DefaultScopeOfDocument(docType string) string {
 	switch {
 	case taxDocumentTypes[docType]:
 		return workflow.ScopeTax
@@ -506,6 +517,9 @@ type fieldBuilder struct {
 	// keepEmpty: ikut menyertakan kolom opsional yang masih kosong. Hanya
 	// dinyalakan untuk daftar milik supplier.
 	keepEmpty bool
+	// defaults: abaikan field ownership, pakai pembagian bawaan. Hanya untuk
+	// katalog layar field ownership, yang perlu tahu bawaannya.
+	defaults bool
 }
 
 func (b *fieldBuilder) section(group, scope string) {
@@ -545,6 +559,10 @@ func (b *fieldBuilder) addSystem(column, label, value, note string) {
 }
 
 // push melengkapi field dengan kelompok & scope yang sedang aktif, lalu menyimpannya.
+//
+// Scope section adalah pembagian bawaan; superadmin bisa memindahkan satu item
+// ke tim lain (workflow.OwnerScope). Dokumen sudah dikelompokkan menurut
+// pemiliknya sebelum sampai di sini (ScopeOfDocument).
 func (b *fieldBuilder) push(f model.FieldRef) {
 	// Field kosong dilewati, kecuali yang sengaja ditandai Empty oleh
 	// addOptional — itu satu-satunya jalan masuk bagi kolom tanpa isi.
@@ -553,5 +571,71 @@ func (b *fieldBuilder) push(f model.FieldRef) {
 	}
 	f.Group = b.group
 	f.Scope = b.scope
+	if item := OwnershipKeyOf(f.Key); item != "" && !b.defaults {
+		f.Scope = workflow.OwnerScope(item, b.scope)
+	}
 	b.out = append(b.out, f)
+}
+
+// OwnershipKeyOf menerjemahkan key field review ke key field ownership:
+//
+//	vendor.email  → vendor.email
+//	contact.7     → contact
+//	mapping.3     → mapping
+//	bank.2        → bank
+//
+// Dokumen tidak ditangani di sini — pemiliknya ditentukan jenisnya, bukan id-nya.
+func OwnershipKeyOf(key string) string {
+	parts := strings.SplitN(key, ".", 2)
+	if len(parts) != 2 {
+		return ""
+	}
+	switch parts[0] {
+	case "vendor":
+		return key
+	case "contact", "mapping", "bank":
+		return parts[0]
+	default:
+		return ""
+	}
+}
+
+// OwnershipItem = satu baris di layar field ownership.
+type OwnershipItem struct {
+	Key          string `json:"key"`
+	Label        string `json:"label"`
+	Group        string `json:"group"`
+	DefaultScope string `json:"default_scope"`
+}
+
+// OwnershipCatalog = seluruh item non-dokumen beserta pemilik bawaannya,
+// dirakit dari daftar field yang sama dengan panel verifikasi supaya keduanya
+// tidak pernah berbeda. Jenis dokumen ditambahkan pemanggilnya.
+func OwnershipCatalog() []OwnershipItem {
+	isi := "x"
+	v := &model.Vendor{
+		VendorName: isi, RecordType: isi, AddressType: isi, Address: isi, Country: "ID",
+		Province: isi, City: isi, District: isi, Village: isi, PostalCode: isi, Email: isi, Fax: isi,
+		NpwpName: isi, Npwp16: isi, NpwpNitku: isi, NpwpAddress: isi, PkpStatus: isi, PaymentMethod: isi,
+		Contacts:     []model.Contact{{Name: isi}},
+		Mappings:     []model.TaxMapping{{TaxCategory: isi}},
+		BankAccounts: []model.BankAccount{{AccountNo: isi}},
+	}
+	b := &fieldBuilder{keepEmpty: true, defaults: true}
+	buildInto(b, v)
+
+	label := map[string]string{"contact": "Contact Person", "mapping": "Objek Pajak", "bank": "Rekening Bank"}
+	out := []OwnershipItem{}
+	for _, f := range b.out {
+		item := OwnershipKeyOf(f.Key)
+		if item == "" {
+			continue
+		}
+		l := f.Label
+		if x, ok := label[item]; ok {
+			l = x
+		}
+		out = append(out, OwnershipItem{Key: item, Label: l, Group: f.Group, DefaultScope: f.Scope})
+	}
+	return out
 }

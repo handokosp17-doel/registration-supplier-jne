@@ -15,6 +15,7 @@ import (
 
 	"backend/internal/database"
 	"backend/internal/model"
+	"backend/internal/workflow"
 )
 
 // Error yang dibedakan supaya handler bisa memberi pesan yang tepat.
@@ -42,23 +43,53 @@ type staffCredentials struct {
 	MustChangePassword bool
 }
 
-// StaffEmailsByRole mengembalikan alamat email tiap role yang punya akun.
-// Role tanpa alamat tidak masuk hasil — pemanggilnya cukup melewatinya.
+// StaffEmailsByRole mengembalikan satu alamat email per TIM (procurement,
+// tax, treasury) dan untuk admin. Role tanpa alamat tidak masuk hasil —
+// pemanggilnya cukup melewatinya.
+//
+// Kuncinya tim, bukan role akun: ringkasan harian dan pengingat dikirim ke
+// tim. Bila tim punya beberapa akun, akun PIC bawaan (role = nama tim)
+// didahulukan, lalu akun yang paling lama.
 func StaffEmailsByRole() (map[string]string, error) {
+	accounts, err := StaffAccountsWithEmail()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, a := range accounts {
+		key := a.Role
+		if d := workflow.DepartmentOf(a.Role); d != "" {
+			key = d
+		}
+		if _, ok := out[key]; !ok || a.Role == key {
+			out[key] = a.Email
+		}
+	}
+	return out, nil
+}
+
+// StaffAccount = akun staf aktif yang punya alamat email.
+type StaffAccount struct {
+	Username, Role, Email string
+}
+
+// StaffAccountsWithEmail mengembalikan akun staf aktif yang beralamat email,
+// urut dari yang paling lama.
+func StaffAccountsWithEmail() ([]StaffAccount, error) {
 	rows, err := database.DB.Query(
-		`SELECT role, email FROM admin_users WHERE email <> '' ORDER BY id`)
+		`SELECT username, role, email FROM admin_users WHERE email <> '' AND active ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := map[string]string{}
+	out := []StaffAccount{}
 	for rows.Next() {
-		var role, email string
-		if err := rows.Scan(&role, &email); err != nil {
+		var a StaffAccount
+		if err := rows.Scan(&a.Username, &a.Role, &a.Email); err != nil {
 			return nil, err
 		}
-		out[role] = email
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }

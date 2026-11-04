@@ -54,9 +54,20 @@ const (
 	CorrectionRejected = "rejected"
 )
 
-// CorrectionNeedsApproval: edit dari akun ini harus disetujui superadmin
-// dulu. Hanya superadmin yang editnya langsung berlaku.
+// CorrectionNeedsApproval: edit dari akun ini harus disetujui Head Department
+// timnya dulu. Hanya superadmin yang editnya langsung berlaku.
 func CorrectionNeedsApproval(role string) bool { return role != workflow.RoleAdmin }
+
+// CanDecideCorrection menjawab apakah akun ber-role ini boleh memutuskan usulan
+// yang diajukan akun ber-role requestedRole: ia memegang Approve Edit Internal
+// dan satu tim dengan pengusulnya — Head Tax memutuskan edit PIC Tax, bukan
+// edit PIC Treasury. Superadmin boleh memutuskan semuanya.
+func CanDecideCorrection(role, requestedRole string) bool {
+	if !workflow.Can(role, workflow.PermApproveEditInternal) {
+		return false
+	}
+	return role == workflow.RoleAdmin || workflow.DepartmentOf(role) == workflow.DepartmentOf(requestedRole)
+}
 
 // CorrectionRequest = satu usulan edit tim internal.
 type CorrectionRequest struct {
@@ -72,6 +83,8 @@ type CorrectionRequest struct {
 	RequestedBy   string     `json:"requested_by"`
 	RequestedRole string     `json:"requested_role"`
 	RoleLabel     string     `json:"requested_role_label"`
+	// CanDecide: akun yang membaca daftar ini boleh memutuskan usulan ini.
+	CanDecide bool `json:"can_decide"`
 	Status        string     `json:"status"`
 	DecidedBy     string     `json:"decided_by"`
 	DecisionNote  string     `json:"decision_note"`
@@ -274,7 +287,9 @@ func ListCorrectionRequests(c *gin.Context) {
 			return
 		}
 		_ = json.Unmarshal(changes, &r.Changes)
-		r.RoleLabel = workflow.RoleLabel(r.RequestedRole)
+		r.RoleLabel = workflow.AccountRoleLabel(r.RequestedRole)
+		r.CanDecide = r.Status == CorrectionPending && CanDecideCorrection(auth.Role(c), r.RequestedRole) &&
+			!strings.EqualFold(r.RequestedBy, auth.Username(c))
 		// Berkas usulan yang sudah dipasang atau dibuang tidak lagi ada di
 		// alamat itu.
 		if r.Status != CorrectionPending {
@@ -282,7 +297,7 @@ func ListCorrectionRequests(c *gin.Context) {
 		}
 		out = append(out, r)
 	}
-	httpx.OK(c, gin.H{"requests": out, "can_decide": auth.Role(c) == workflow.RoleAdmin})
+	httpx.OK(c, gin.H{"requests": out, "can_decide": workflow.Can(auth.Role(c), workflow.PermApproveEditInternal)})
 }
 
 type correctionDecisionInput struct {
@@ -290,7 +305,8 @@ type correctionDecisionInput struct {
 	Note    string `json:"note"`
 }
 
-// POST /api/admin/corrections/:id/decision — hanya superadmin (admin.Only).
+// POST /api/corrections/:id/decision — Head Department tim pengusul, atau
+// superadmin (lihat CanDecideCorrection). Rute lama /api/admin/... tetap ada.
 func DecideCorrectionRequest(c *gin.Context) {
 	reqID, err := strconv.Atoi(c.Param("id"))
 	if err != nil || reqID <= 0 {
@@ -311,12 +327,13 @@ func DecideCorrectionRequest(c *gin.Context) {
 	var (
 		vendorID, docID                               int
 		kind, status, oleh, oldFile, fileName, stored string
+		requestedRole                                 string
 		fieldsJSON, beforeJSON, changesJSON           []byte
 	)
-	err = database.DB.QueryRow(`SELECT vendor_id, kind, status, requested_by, fields, before_values, changes,
+	err = database.DB.QueryRow(`SELECT vendor_id, kind, status, requested_by, requested_role, fields, before_values, changes,
 			COALESCE(document_id, 0), old_file_name, file_name, stored_name
 		FROM vendor_correction_requests WHERE id = $1`, reqID).
-		Scan(&vendorID, &kind, &status, &oleh, &fieldsJSON, &beforeJSON, &changesJSON,
+		Scan(&vendorID, &kind, &status, &oleh, &requestedRole, &fieldsJSON, &beforeJSON, &changesJSON,
 			&docID, &oldFile, &fileName, &stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.NotFound(c, "Usulan tidak ditemukan")
@@ -328,6 +345,12 @@ func DecideCorrectionRequest(c *gin.Context) {
 	}
 	if status != CorrectionPending {
 		httpx.Conflict(c, "Usulan ini sudah diputuskan.")
+		return
+	}
+	if !CanDecideCorrection(auth.Role(c), requestedRole) {
+		httpx.Forbidden(c, fmt.Sprintf("Usulan ini dari tim %s. Yang memutuskannya Head Department tim itu "+
+			"(tanggung jawab Approve Edit Internal) atau superadmin.",
+			workflow.DepartmentLabel(workflow.DepartmentOf(requestedRole))))
 		return
 	}
 	penyetuju := auth.Username(c)
@@ -404,14 +427,39 @@ func DecideCorrectionRequest(c *gin.Context) {
 	})
 }
 
-// notifyApprover mengabari superadmin bahwa ada usulan yang menunggunya.
+// notifyApprover mengabari Head Department tim pengusul bahwa ada usulan
+// yang menunggunya. Bila tim itu belum punya Head yang beralamat email,
+// superadmin yang dikabari — usulan tanpa penerima akan menggantung tanpa
+// seorang pun tahu.
 func notifyApprover(v *model.Vendor, changes []model.EditRequestField, oleh string) {
-	emails, err := auth.StaffEmailsByRole()
+	accounts, err := auth.StaffAccountsWithEmail()
 	if err != nil {
 		return
 	}
-	if to := emails[workflow.RoleAdmin]; to != "" {
-		mailer.CorrectionApprovalNeeded(to, v, changes, oleh)
+	var proposerRole string
+	for _, a := range accounts {
+		if strings.EqualFold(a.Username, oleh) {
+			proposerRole = a.Role
+		}
+	}
+	sent := map[string]bool{}
+	for _, a := range accounts {
+		if a.Role == workflow.RoleAdmin || strings.EqualFold(a.Username, oleh) || sent[a.Email] {
+			continue
+		}
+		if CanDecideCorrection(a.Role, proposerRole) {
+			sent[a.Email] = true
+			mailer.CorrectionApprovalNeeded(a.Email, v, changes, oleh)
+		}
+	}
+	if len(sent) > 0 {
+		return
+	}
+	for _, a := range accounts {
+		if a.Role == workflow.RoleAdmin && !sent[a.Email] {
+			sent[a.Email] = true
+			mailer.CorrectionApprovalNeeded(a.Email, v, changes, oleh)
+		}
 	}
 }
 

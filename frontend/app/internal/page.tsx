@@ -40,6 +40,7 @@ import {
   Vendor,
   EditRequestSummary,
   StaffIdentity,
+  can,
   displayStatusOf,
 } from "@/lib/types";
 import { adminJson, clearAdminSession, isSessionExpired } from "@/lib/adminAuth";
@@ -49,6 +50,7 @@ import { useI18n } from "@/lib/i18n";
 import { TAX_GROUPS, TaxGroup, taxObjectGroup } from "@/lib/taxObjects";
 import { Aging, agingOf, agingRank, formatDateID } from "@/lib/aging";
 import ExportPanel from "./ExportPanel";
+import CorrectionRequestsPanel from "./CorrectionRequestsPanel";
 import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
 import ValidityDialog from "./ValidityDialog";
 import RelationshipDialog, { RelationshipBadge } from "./RelationshipDialog";
@@ -98,6 +100,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
   // Role pembaca. Hanya Procurement (dan admin penyelia) yang boleh menetapkan
   // masa berlaku; penjaga sesungguhnya tetap di backend.
   const [myRole, setMyRole] = useState("");
+  const [me, setMe] = useState<StaffIdentity | null>(null);
   // Registrasi yang sedang dibuka popup masa berlakunya.
   const [aging, setAging] = useState<Vendor | null>(null);
   // Registrasi yang sedang dibuka popup hubungan bisnisnya.
@@ -120,12 +123,22 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
     adminJson<StaffIdentity>("/api/auth/me")
       .then((me) => {
         setMyRole(me.role ?? "");
-        if (me.role && me.role !== "admin" && !saved) setMyTeam(me.role);
+        setMe(me);
+        // Tim, bukan role akun: Head Tax bekerja di antrean Tax.
+        const team = me.department || (me.role !== "admin" ? me.role : "");
+        if (team && !saved) setMyTeam(team);
       })
       .catch(() => {});
   }, []);
 
-  const canSetValidity = myRole === "procurement" || myRole === "admin";
+  // Tombol mengikuti tanggung jawab role (Pengaturan → Role & Akses); server
+  // memeriksa hal yang sama di setiap request.
+  const canSetValidity = can(me, "setup_aging");
+  const canSetRelationship = can(me, "setup_relationship");
+  const canCreate = can(me, "internal_create");
+  // Head Department memutuskan edit anggota timnya dari dashboard; superadmin
+  // memakai tab Persetujuan Edit di Pengaturan.
+  const canApproveEdits = can(me, "approve_edit_internal") && myRole !== "admin";
 
   const pickMyTeam = (role: string) => {
     setMyTeam(role);
@@ -287,7 +300,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 pengamanan — backend menolak seluruh /api/admin untuk role lain
                 — melainkan supaya verifikator tidak menemukan pintu yang
                 setiap kali dibuka menjawab "bukan hak Anda". */}
-            {canSetValidity && (
+            {canCreate && (
               <Link
                 href={staffUrl("/registrations/new")}
                 title="Input satu supplier secara manual"
@@ -296,7 +309,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                 {t("+ Supplier")}
               </Link>
             )}
-            {canSetValidity && (
+            {canCreate && (
               <Link
                 href={staffUrl("/import")}
                 title="Impor massal master data vendor dari Excel"
@@ -339,6 +352,12 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
       </header>
 
       <main className="mx-auto mt-5 max-w-6xl px-4">
+        {/* Edit anggota tim yang menunggu Head Department. Hanya yang boleh
+            diputuskan akun ini, dan hanya bila ada — panel kosong setiap hari
+            hanya mendorong tabel ke bawah. */}
+        {canApproveEdits && (
+          <CorrectionRequestsPanel decidableOnly onSessionExpired={onLogout} onDecided={load} />
+        )}
         {/* ---------- Baris fokus ----------
             Dua isi saja: berapa yang menunggu, dan pintu masuk ke yang tertua.
             Keduanya didorong ke tepi berlawanan (justify-between) supaya ruang
@@ -505,7 +524,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                         canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
                       }
                       onSetRelationship={
-                        canSetValidity && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
+                        canSetRelationship && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
                       }
                       onOpen={() => open(v)}
                     />
@@ -540,7 +559,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                       canSetValidity && statusOf(v) === "approved" ? () => setAging(v) : undefined
                     }
                     onSetRelationship={
-                      canSetValidity && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
+                      canSetRelationship && statusOf(v) === "approved" ? () => setRelationship(v) : undefined
                     }
                     onOpen={() => open(v)}
                   />

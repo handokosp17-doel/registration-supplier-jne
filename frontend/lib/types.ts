@@ -306,10 +306,32 @@ export interface ReviewSignoff {
  * sendiri, dan menyembunyikan kendali yang memang bukan haknya. Yang kedua
  * hanya soal tampilan; hak sesungguhnya diperiksa backend di setiap request.
  */
+/** Tanggung jawab sebuah role staf — sama dengan workflow.Perm* di backend. */
+export type Permission =
+  | "verify"
+  | "edit_internal"
+  | "approve_edit_internal"
+  | "approve_edit_request"
+  | "internal_create"
+  | "setup_aging"
+  | "setup_relationship";
+
+/** Apakah profil staf ini memegang sebuah tanggung jawab. */
+export function can(me: Pick<StaffIdentity, "permissions"> | null | undefined, perm: Permission): boolean {
+  return Boolean(me?.permissions?.includes(perm));
+}
+
 export interface StaffIdentity {
   username: string;
+  /** Kunci role akun, mis. "tax" (PIC Tax) atau "head_tax". */
   role: string;
+  /** Nama role akun, mis. "Head Department Tax". */
   role_label: string;
+  /** Tim akun ini (procurement/tax/treasury); kosong untuk admin. */
+  department?: string;
+  department_label?: string;
+  /** Tanggung jawab yang dipegang (lihat Permission). Admin memegang semuanya. */
+  permissions?: Permission[];
   role_index: number;
   roles: string[];
   scopes: Scope[];
@@ -374,6 +396,15 @@ export interface FieldReview {
 }
 
 /** Satu keputusan yang pernah disimpan untuk sebuah field, termasuk yang sudah ditimpa. */
+/** Satu kolom yang isinya berubah sejak datanya terakhir diputuskan. */
+export interface FieldChange {
+  label: string;
+  old_value: string;
+  new_value: string;
+  actor: string;
+  changed_at: string;
+}
+
 export interface FieldReviewEvent {
   role: string;
   role_label: string;
@@ -543,6 +574,8 @@ export interface CorrectionRequest {
   requested_by: string;
   requested_role: string;
   requested_role_label: string;
+  /** Akun yang membaca daftar ini boleh memutuskan usulan ini. */
+  can_decide?: boolean;
   status: "pending" | "approved" | "rejected";
   decided_by: string;
   decision_note: string;

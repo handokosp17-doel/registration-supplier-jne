@@ -51,21 +51,15 @@ import (
 // registrasi baru.
 const maxRequestFields = 12
 
-// RoleProcurement adalah satu-satunya role yang boleh memutuskan permintaan
-// ubah data, apa pun data yang diminta.
+// RoleProcurement = tim yang secara bawaan memutuskan permintaan ubah data
+// dan menerima pengingat masa berlaku. Siapa yang BOLEH memutuskannya
+// ditentukan tanggung jawab role-nya (lihat CanDecideEditRequest).
 const RoleProcurement = "procurement"
 
-// CanDecideEditRequest menjawab apakah sebuah akun boleh memutuskan permintaan.
-//
-// Admin penyelia ikut berhak karena ia memang mewakili seluruh role bila salah
-// satu verifikator berhalangan (lihat workflow.ActingRolesOf).
+// CanDecideEditRequest menjawab apakah sebuah akun boleh memutuskan permintaan
+// (tanggung jawab Approve Request to Edit). Superadmin selalu berhak.
 func CanDecideEditRequest(role string) bool {
-	for _, r := range workflow.ActingRolesOf(role) {
-		if r == RoleProcurement {
-			return true
-		}
-	}
-	return false
+	return workflow.Can(role, workflow.PermApproveEditRequest)
 }
 
 // ================= Query =================
@@ -1034,11 +1028,7 @@ func DecideEditRequest(c *gin.Context) {
 		return
 	}
 
-	role := auth.Role(c)
-	if !CanDecideEditRequest(role) {
-		httpx.Forbidden(c, fmt.Sprintf(
-			"Hanya %s yang boleh memutuskan permintaan ubah data. Role Anda: %s",
-			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
+	if !requirePermission(c, workflow.PermApproveEditRequest, "memutuskan permintaan ubah data") {
 		return
 	}
 

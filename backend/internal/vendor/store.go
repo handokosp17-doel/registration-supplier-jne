@@ -26,6 +26,7 @@ SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_categ
        v.payment_terms, v.pay_group, v.bank_group, v.bank_description, v.bank_code,
        v.status, v.review_stage, v.revision, v.owner_user_id, COALESCE(u.email, ''),
        to_char(v.submitted_at, 'YYYY-MM-DD HH24:MI'),
+       to_char(v.first_submitted_at, 'YYYY-MM-DD HH24:MI'),
        to_char(v.reviewed_at,  'YYYY-MM-DD HH24:MI'),
        to_char(v.created_at,   'YYYY-MM-DD HH24:MI'),
        to_char(v.valid_until,     'YYYY-MM-DD'),
@@ -390,7 +391,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 		&v.VendorCode, &v.VendorGroup, &v.BusinessRelationship, &v.BusinessUnit, &v.SalesTaxGroup,
 		&v.PaymentTerms, &v.PayGroup, &v.BankGroup, &v.BankDescription, &v.BankCode,
 		&v.Status, &v.ReviewStage, &v.Revision, &v.OwnerUserID, &v.OwnerEmail,
-		&v.SubmittedAt, &v.ReviewedAt, &v.CreatedAt,
+		&v.SubmittedAt, &v.FirstSubmittedAt, &v.ReviewedAt, &v.CreatedAt,
 		&v.ValidUntil, &v.ValiditySetBy, &v.ValiditySetAt,
 		&v.ImportedBy, &v.ImportedAt,
 	)

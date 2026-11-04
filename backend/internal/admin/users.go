@@ -60,7 +60,7 @@ func ListUsers(c *gin.Context) {
 			httpx.Internal(c, "admin.ListUsers/scan", err)
 			return
 		}
-		u.RoleLabel = workflow.RoleLabel(u.Role)
+		u.RoleLabel = workflow.AccountRoleLabel(u.Role)
 		out = append(out, u)
 	}
 	httpx.OK(c, gin.H{"users": out, "roles": assignableRoles()})
@@ -173,7 +173,7 @@ func sendActivation(id int, username, role, email string) error {
 		return err
 	}
 	cfg := config.Get()
-	mailer.StaffActivationEmail(email, username, workflow.RoleLabel(role),
+	mailer.StaffActivationEmail(email, username, workflow.AccountRoleLabel(role),
 		cfg.Accounts.DefaultPassword, cfg.StaffActivationURL(token))
 	return nil
 }
@@ -359,16 +359,16 @@ func findUser(id int) (model.StaffUser, error) {
 	return u, err
 }
 
-// assignableRoles = admin ditambah seluruh role verifikator yang aktif.
-// Sumbernya REVIEW_STAGES, jadi daftar di layar tidak akan pernah menawarkan
-// role yang tidak punya bagian apa pun untuk diverifikasi.
+// assignableRoles = admin ditambah seluruh role staf (PIC / Head Department
+// per tim) yang timnya aktif di REVIEW_STAGES — role yang timnya tidak aktif
+// tidak punya bagian apa pun untuk dikerjakan.
 func assignableRoles() []gin.H {
 	out := []gin.H{{"role": workflow.RoleAdmin, "label": workflow.RoleLabel(workflow.RoleAdmin)}}
-	for _, r := range workflow.Roles() {
-		if r == workflow.RoleAdmin {
+	for _, d := range workflow.RoleDefs() {
+		if workflow.RoleIndex(d.Department) < 0 {
 			continue
 		}
-		out = append(out, gin.H{"role": r, "label": workflow.RoleLabel(r)})
+		out = append(out, gin.H{"role": d.Key, "label": d.Name})
 	}
 	return out
 }

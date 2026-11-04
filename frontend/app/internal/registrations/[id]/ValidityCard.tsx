@@ -21,18 +21,8 @@
 import { useState } from "react";
 import { agingOf, formatDateID } from "@/lib/aging";
 import ValidityDialog from "../../ValidityDialog";
+import { Permission } from "@/lib/types";
 
-/**
- * Role yang boleh menetapkan masa berlaku.
- *
- * Menyalin aturan backend (vendor.CanSetValidity) dengan sengaja: yang di sini
- * hanya menyembunyikan kendali supaya tidak menawarkan tombol yang pasti
- * ditolak. Penjaga sesungguhnya tetap di backend, dan halaman ini tidak boleh
- * dianggap sebagai salah satunya.
- */
-export function canSetValidity(role: string): boolean {
-  return role === "procurement" || role === "admin";
-}
 
 export default function ValidityCard({
   vendorId,
@@ -40,7 +30,7 @@ export default function ValidityCard({
   validUntil,
   setBy,
   setAt,
-  myRole,
+  permissions,
   onSaved,
   onSessionExpired,
 }: {
@@ -49,11 +39,13 @@ export default function ValidityCard({
   validUntil: string | null;
   setBy: string;
   setAt: string | null;
-  myRole: string;
+  /** Tanggung jawab akun ini; kartunya hanya bisa diubah dengan Setup Aging. */
+  permissions: Permission[];
   onSaved: () => void;
   onSessionExpired: () => void;
 }) {
-  const boleh = canSetValidity(myRole);
+  // Hanya menyembunyikan kendali yang pasti ditolak; penjaganya di backend.
+  const boleh = permissions.includes("setup_aging");
   const [open, setOpen] = useState(false);
 
   // Acuan waktunya diambil saat komponen dibuat, bukan di setiap render:

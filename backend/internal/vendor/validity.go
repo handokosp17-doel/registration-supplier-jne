@@ -42,19 +42,9 @@ const dateLayout = "2006-01-02"
 // tidak pernah ditinjau ulang seumur hidup sistem ini.
 const maxValidityYears = 10
 
-// CanSetValidity menjawab apakah sebuah role boleh menetapkan masa berlaku.
-//
-// Sama dengan hak memutuskan permintaan ubah: keduanya keputusan pengadaan atas
-// data yang sudah disetujui, bukan pemeriksaan ulang isinya. Admin penyelia
-// ikut berhak lewat workflow.ActingRolesOf.
-func CanSetValidity(role string) bool {
-	for _, r := range workflow.ActingRolesOf(role) {
-		if r == RoleProcurement {
-			return true
-		}
-	}
-	return false
-}
+// CanSetValidity menjawab apakah sebuah role boleh menetapkan masa berlaku
+// (tanggung jawab Setup Aging). Superadmin selalu berhak.
+func CanSetValidity(role string) bool { return workflow.Can(role, workflow.PermSetupAging) }
 
 // parseValidUntil memeriksa tanggal yang dikirim.
 //
@@ -92,11 +82,7 @@ func SetValidity(c *gin.Context) {
 		return
 	}
 
-	role := auth.Role(c)
-	if !CanSetValidity(role) {
-		httpx.Forbidden(c, fmt.Sprintf(
-			"Hanya %s yang boleh menetapkan masa berlaku supplier. Role Anda: %s",
-			workflow.RoleLabel(RoleProcurement), workflow.RoleLabel(role)))
+	if !requirePermission(c, workflow.PermSetupAging, "menetapkan masa berlaku supplier") {
 		return
 	}
 

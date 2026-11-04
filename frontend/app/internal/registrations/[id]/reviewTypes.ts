@@ -3,9 +3,11 @@
 // mengekspor komponen halaman itu sendiri.
 
 import {
+  FieldChange,
   FieldRef,
   FieldReview,
   FieldReviewEvent,
+  Permission,
   RegistrationStatus,
   RequiredDocSlot,
   ReviewSignoff,
@@ -57,6 +59,12 @@ export interface ReviewResponse {
    * lama. Mengubah Setuju jadi Tolak (atau sebaliknya) tidak menghapus jejaknya.
    */
   decision_history?: Record<string, FieldReviewEvent[]>;
+  /** Isi lama kolom yang berubah sejak terakhir diputuskan, per key field. */
+  changes_since_decision?: Record<string, FieldChange[]>;
+  /** Tim akun ini (procurement/tax/treasury); kosong untuk admin. */
+  my_team?: string;
+  /** Tanggung jawab akun ini (Pengaturan → Role & Akses). */
+  my_permissions?: Permission[];
 
   /** true bila role ini sudah mengunci bagiannya untuk registrasi ini. */
   signed_off: boolean;

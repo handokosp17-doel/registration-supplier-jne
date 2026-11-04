@@ -29,6 +29,8 @@ func Migrate() {
 		{"pilihan dropdown", schemaDropdownOptions},
 		{"persetujuan edit tim internal", schemaCorrectionRequests},
 		{"riwayat & kunci keputusan verifikasi", schemaReviewHistory},
+		{"tanggal pengajuan pertama", schemaFirstSubmitted},
+		{"role staf & field ownership", schemaStaffRoles},
 		// Selalu TERAKHIR: ia bekerja atas tabel yang sudah ada, jadi tabel apa
 		// pun yang ditambahkan di langkah sebelumnya ikut tertutup.
 		{"kunci akses tabel (RLS)", schemaRowLevelSecurity},
@@ -670,6 +672,65 @@ BEGIN
 	RAISE NOTICE 'RLS aktif untuk % tabel di schema %', n, current_schema();
 END $$;`
 
+// ---------- Role staf & field ownership ----------
+const schemaStaffRoles = `
+-- Role akun staf: tingkatan (PIC / Head Department), tim, dan tanggung
+-- jawabnya. admin_users.role menyimpan key-nya. Role bawaan diisi saat start
+-- (roles.Seed); kunci PIC bawaan sama dengan nama tim ("procurement", "tax",
+-- "treasury") sehingga akun lama tidak perlu dipindahkan. "admin" tidak
+-- disimpan di sini: superadmin memegang semuanya.
+CREATE TABLE IF NOT EXISTS staff_roles (
+	key TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	level TEXT NOT NULL,
+	department TEXT NOT NULL,
+	permissions TEXT[] NOT NULL DEFAULT '{}',
+	builtin BOOLEAN NOT NULL DEFAULT FALSE,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Pemindahan pemilik data dari pembagian bawaannya. Item yang tidak ada di
+-- sini mengikuti bawaan di kode (review/fields.go).
+CREATE TABLE IF NOT EXISTS field_ownership (
+	item_key TEXT PRIMARY KEY,
+	scope TEXT NOT NULL,
+	updated_by TEXT NOT NULL DEFAULT '',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`
+
+// ---------- Tanggal pengajuan pertama ----------
+const schemaFirstSubmitted = `
+-- submitted_at ditimpa setiap kali registrasi kembali masuk verifikasi (kirim
+-- ulang, permintaan ubah data disetujui). Untuk laporan yang ditanyakan adalah
+-- "kapan supplier ini PERTAMA KALI mengajukan", dan jawaban itu hilang begitu
+-- submitted_at ditimpa. Kolom ini diisi sekali lalu tidak pernah berubah.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS first_submitted_at TIMESTAMPTZ;
+
+-- Diisi oleh trigger, bukan oleh tiap jalur yang mengirim registrasi: jalurnya
+-- banyak (supplier, buat manual, impor, injeksi data uji), dan jalur yang lupa
+-- mengisinya akan menghasilkan baris yang diam-diam hilang dari export.
+CREATE OR REPLACE FUNCTION vendors_first_submitted() RETURNS trigger AS $$
+BEGIN
+	IF NEW.first_submitted_at IS NULL AND NEW.submitted_at IS NOT NULL THEN
+		NEW.first_submitted_at := NEW.submitted_at;
+	END IF;
+	RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS vendors_first_submitted ON vendors;
+CREATE TRIGGER vendors_first_submitted BEFORE INSERT OR UPDATE OF submitted_at ON vendors
+	FOR EACH ROW EXECUTE FUNCTION vendors_first_submitted();
+
+-- Data lama: pengajuan pertama dibaca dari riwayat ("Registrasi dikirim untuk
+-- diverifikasi"), dan bila riwayatnya tidak ada, dari submitted_at.
+UPDATE vendors v SET first_submitted_at = COALESCE(
+	(SELECT min(l.created_at) FROM vendor_change_log l
+	  WHERE l.vendor_id = v.id AND l.kind = 'event' AND l.label = 'Registrasi dikirim untuk diverifikasi'),
+	v.submitted_at)
+WHERE v.first_submitted_at IS NULL AND v.submitted_at IS NOT NULL;
+`
+
 // ---------- Riwayat & kunci keputusan verifikasi ----------
 const schemaReviewHistory = `
 -- Keputusan yang sudah disetujui pada putaran sebelumnya dikunci saat
@@ -694,6 +755,14 @@ CREATE TABLE IF NOT EXISTS vendor_field_review_history (
 	decided_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_review_history_vendor ON vendor_field_review_history(vendor_id, field_key, id);
+
+-- Registrasi yang sudah dikirim ulang SEBELUM kunci ini ada: persetujuan yang
+-- diberikan sebelum pengajuan terakhirnya adalah persetujuan yang dibawa ke
+-- putaran ini, jadi dikunci seperti yang dilakukan lockCarriedApprovals.
+UPDATE vendor_field_reviews r SET locked = TRUE
+FROM vendors v
+WHERE r.vendor_id = v.id AND v.status = 'submitted' AND v.revision > 0
+  AND r.status = 'approved' AND NOT r.locked AND r.updated_at < v.submitted_at;
 
 -- Keputusan yang sudah ada sebelum tabel riwayat dibuat menjadi entri
 -- pertamanya. Hanya untuk field yang belum punya riwayat, jadi aman dijalankan

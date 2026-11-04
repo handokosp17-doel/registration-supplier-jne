@@ -15,6 +15,7 @@ import (
 	"backend/internal/digest"
 	"backend/internal/mailer"
 	"backend/internal/options"
+	"backend/internal/roles"
 	"backend/internal/router"
 	"backend/internal/scanner"
 	"backend/internal/storage"
@@ -41,6 +42,10 @@ func main() {
 
 	// Periksa pembagian tugas verifikator dan catat peringatan bila ada bagian
 	// tanpa pemeriksa atau role yang tidak dikenal.
+	roles.Seed()
+	if err := roles.Load(); err != nil {
+		log.Fatalf("roles: gagal membaca role staf: %v", err)
+	}
 	workflow.ValidateRoles()
 	auth.SeedStaffAccounts()
 

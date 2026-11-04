@@ -83,6 +83,12 @@ func Get(c *gin.Context) {
 		return
 	}
 
+	changed, err := ChangesSinceDecision(id, reviews)
+	if err != nil {
+		httpx.Internal(c, "review.Get/changes", err)
+		return
+	}
+
 	role := auth.Role(c)
 	fields := Fields(v)
 	rc := contextFor(role)
@@ -98,13 +104,19 @@ func Get(c *gin.Context) {
 		// Seluruh keputusan yang pernah disimpan per field, termasuk yang sudah
 		// ditimpa — mengubah Setuju jadi Tolak tidak menghapus jejak yang lama.
 		"decision_history": history,
+		// Isi lama field yang berubah sejak terakhir diputuskan — yang
+		// diperbaiki supplier saat kirim ulang, atau diubah tim internal.
+		"changes_since_decision": changed,
 		"signoffs":         signoffs,
 		"progress":           buildProgress(fields, reviews, signoffs),
 
 		"roles":          workflow.Roles(),
 		"role_count":     workflow.RoleCount(),
 		"my_role":        role,
-		"my_role_label":  workflow.RoleLabel(role),
+		"my_role_label":  workflow.AccountRoleLabel(role),
+		// Tim akun ini — progres dan keputusan dicatat atas nama tim.
+		"my_team": workflow.DepartmentOf(role),
+		"my_permissions": workflow.PermissionsOf(role),
 		"my_scopes":      rc.Scopes,
 		"my_scope_label": scopeLabels(rc.Scopes),
 		"acting_roles":   rc.ActingRoles,

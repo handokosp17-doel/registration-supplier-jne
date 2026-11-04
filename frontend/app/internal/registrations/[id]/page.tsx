@@ -191,7 +191,7 @@ export default function VendorDetailPage() {
             vendorId={v.id}
             vendorName={v.vendor_name}
             value={v.business_relationship}
-            myRole={data.my_role}
+            permissions={data.my_permissions ?? []}
             onSaved={load}
             onSessionExpired={onSessionExpired}
           />
@@ -204,7 +204,7 @@ export default function VendorDetailPage() {
             validUntil={v.valid_until}
             setBy={v.validity_set_by}
             setAt={v.validity_set_at}
-            myRole={data.my_role}
+            permissions={data.my_permissions ?? []}
             onSaved={load}
             onSessionExpired={onSessionExpired}
           />
@@ -227,7 +227,7 @@ export default function VendorDetailPage() {
           importedBy={v.imported_by}
           documents={v.documents ?? []}
           required={data.required_documents ?? []}
-          myRole={data.my_role}
+          permissions={data.my_permissions ?? []}
           onSaved={load}
           onSessionExpired={onSessionExpired}
         />

@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { StaffIdentity } from "@/lib/types";
+import { StaffIdentity, can } from "@/lib/types";
 import { adminJson, clearAdminSession } from "@/lib/adminAuth";
 import { useAdminGuard } from "@/lib/useAuthGuard";
 import { staffUrl } from "@/lib/staffPath";
@@ -49,12 +49,14 @@ function Gate() {
 
   // Penjaga sesungguhnya tetap di backend. Yang di sini hanya menghindari
   // menampilkan formulir enam langkah yang kirimannya pasti ditolak.
-  const boleh = me?.role === "procurement" || me?.role === "admin";
+  const boleh = can(me, "internal_create");
   if (!boleh) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4">
         <div className="rounded-2xl border border-jne-border bg-white p-8 text-center shadow-sm">
-          <p className="text-sm text-zinc-500">Input supplier hanya untuk tim Procurement.</p>
+          <p className="text-sm text-zinc-500">
+            Input supplier hanya untuk role dengan tanggung jawab Internal Creation.
+          </p>
           <Link href={staffUrl()} className="mt-4 inline-block text-sm font-semibold text-jne-red hover:underline">
             ← Kembali ke Dashboard
           </Link>

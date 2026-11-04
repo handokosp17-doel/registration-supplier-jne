@@ -369,10 +369,14 @@ func List(c *gin.Context) {
 
 	status := c.Query("status")
 
-	// queue=me adalah pintasan untuk team=<role saya>.
+	// queue=me adalah pintasan untuk team=<tim saya>. Tim, bukan role akun:
+	// PIC dan Head satu tim berbagi satu antrean.
 	team := strings.ToLower(strings.TrimSpace(c.Query("team")))
 	if c.Query("queue") == "me" {
 		team = auth.Role(c)
+		if d := workflow.DepartmentOf(team); d != "" {
+			team = d
+		}
 	}
 	if status == "" && team == "" {
 		httpx.OK(c, vendors)

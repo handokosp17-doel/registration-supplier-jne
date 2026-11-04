@@ -31,6 +31,7 @@ const barisJudulMaks = 10
 // Judul yang tidak ada di sini dipakai apa adanya.
 var aliasKolom = map[string]map[string]string{
 	SheetVendor: {
+		KolomKunciEkspor:    KolomKunciLama,
 		"Supplier ID":       "Vendor ID",
 		"Supplier Group":    "Vendor Group",
 		"Nama Supplier":     "Vendor Name",
@@ -49,6 +50,7 @@ var aliasKolom = map[string]map[string]string{
 		"Status PKP":        "PKP Status",
 	},
 	SheetContact: {
+		KolomKunciEkspor:    KolomKunciLama,
 		"Nama Supplier":     "Vendor Name",
 		"Tipe Kontak":       "Contact Type",
 		"Nama Depan":        "First Name",
@@ -57,6 +59,7 @@ var aliasKolom = map[string]map[string]string{
 		"Nomor Handphone 2": "Phone 2",
 	},
 	SheetTax: {
+		KolomKunciEkspor:        KolomKunciLama,
 		"Nama Supplier":         "Vendor Name",
 		"Subjek Pajak Supplier": "Vendor Tax Category",
 		"Jenis Transaksi Pajak": "Tax Object Category",
@@ -66,6 +69,7 @@ var aliasKolom = map[string]map[string]string{
 		"Kode Pajak dalam BOQ":  "Kode Pajak BOQ",
 	},
 	SheetBank: {
+		KolomKunciEkspor:        KolomKunciLama,
 		"Nama Supplier":         "Vendor Name",
 		"Negara Bank":           "Bank Country",
 		"Metode Pembayaran":     "Payment Method",
@@ -75,6 +79,11 @@ var aliasKolom = map[string]map[string]string{
 		"Nama Bank":             "Bank Name",
 	},
 }
+
+// KolomKunciEkspor = judul kolom kunci pada berkas hasil Export, yang judulnya
+// mengikuti templat. Isinya nomor registrasi, jadi ia dibaca sebagai
+// KolomKunciLama.
+const KolomKunciEkspor = "Nomor Registrasi"
 
 // KolomSertifikat = judul kanonik kolom Sertifikat Khusus di sheet Vendor Tax.
 const KolomSertifikat = "Special Provision"
@@ -103,7 +112,8 @@ func cariBarisJudul(raw [][]string) int {
 	for i := 0; i < len(raw) && i < barisJudulMaks; i++ {
 		for _, sel := range raw[i] {
 			s := rapikanJudul(sel)
-			if strings.EqualFold(s, KolomKunci) || strings.EqualFold(s, KolomKunciLama) {
+			if strings.EqualFold(s, KolomKunci) || strings.EqualFold(s, KolomKunciLama) ||
+				strings.EqualFold(s, KolomKunciEkspor) {
 				return i
 			}
 		}
