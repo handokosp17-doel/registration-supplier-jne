@@ -40,6 +40,9 @@ type EditRequestField struct {
 	// NewFileName terisi untuk field dokumen: nama berkas pengganti yang
 	// diunggah supplier bersama permintaannya.
 	NewFileName string `json:"new_file_name,omitempty"`
+	// NewDocMeta = ringkasan nomor & masa berlaku berkas pengganti, mis.
+	// "No. 123 · 2026-01-01 – 2027-01-01".
+	NewDocMeta string `json:"new_doc_meta,omitempty"`
 	// Reason = alasan untuk paket yang memuat data ini. Anggota satu blok
 	// berbagi alasan yang sama karena memang satu peristiwa.
 	Reason string `json:"reason"`

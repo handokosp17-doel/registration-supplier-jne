@@ -49,7 +49,7 @@ var undoColumns = map[string][]string{
 	"contact":  {"first_name", "last_name", "name", "contact_type", "phone", "phone2"},
 	"bank":     {"bank_group", "bank_code3", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_name"},
 	"mapping":  {"pph_reference_id", "special_provision_id", "kode_boq", "note", "rate_override", "pph_category_override"},
-	"document": {"file_name", "stored_name", "uploaded_at"},
+	"document": {"file_name", "stored_name", "uploaded_at", "doc_number", "valid_from", "valid_to"},
 }
 
 var undoTables = map[string]string{

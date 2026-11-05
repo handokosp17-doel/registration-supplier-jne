@@ -605,6 +605,8 @@ export interface EditRequestField {
   new_value: string;
   /** Nama berkas pengganti, untuk field dokumen. */
   new_file_name?: string;
+  /** Nomor & masa berlaku berkas pengganti, mis. "No. 123 · 2026-01-01 – 2027-01-01". */
+  new_doc_meta?: string;
   /** Alasan cluster yang memuat data ini; anggota satu cluster berbagi alasan. */
   reason: string;
   /** id blok, atau key datanya sendiri bila berdiri sendiri. */

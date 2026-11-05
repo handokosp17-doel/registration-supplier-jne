@@ -10,9 +10,9 @@ package vendor
 // dibatalkan, registrasi yang sudah disetujui kembali ke antrean, dan supplier
 // dikabari.
 //
-// Yang diganti hanya berkasnya. Nomor dokumen, masa berlaku, dan keterikatannya
-// pada objek pajak atau rekening tetap — sama dengan penggantian berkas lewat
-// permintaan ubah data (replaceDocumentFile).
+// Berkas pengganti datang bersama nomor dan masa berlakunya (docmeta.go) —
+// kartu NPWP baru bisa bernomor lain, SKB baru bertanggal lain. Keterikatannya
+// pada objek pajak atau rekening tetap.
 
 import (
 	"database/sql"
@@ -36,7 +36,8 @@ import (
 
 // POST /api/vendors/:id/correction/document — ganti berkas satu dokumen.
 //
-// Form multipart: document_id dan file.
+// Form multipart: document_id, file, serta doc_number, valid_from, valid_to.
+// Tanpa doc_number nomor dan masa berlaku lamanya dipertahankan.
 func CorrectDocument(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -63,10 +64,10 @@ func CorrectDocument(c *gin.Context) {
 		httpx.BadRequest(c, "Dokumen yang diedit tidak valid")
 		return
 	}
-	var oldFile string
+	var oldFile, docType string
 	if err := database.DB.QueryRow(
-		`SELECT file_name FROM vendor_documents WHERE id = $1 AND vendor_id = $2`,
-		docID, id).Scan(&oldFile); err != nil {
+		`SELECT file_name, doc_type FROM vendor_documents WHERE id = $1 AND vendor_id = $2`,
+		docID, id).Scan(&oldFile, &docType); err != nil {
 		httpx.NotFound(c, "Dokumen tidak ditemukan pada registrasi ini")
 		return
 	}
@@ -74,6 +75,14 @@ func CorrectDocument(c *gin.Context) {
 	if k := outsideScope(v, auth.Role(c), []string{fmt.Sprintf("document.%d", docID)}); k != "" {
 		httpx.Forbidden(c, outsideScopeMessage(v, k))
 		return
+	}
+
+	meta := readPlainDocMeta(c)
+	if meta != nil {
+		if err := meta.check(v, docType, false); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
 	}
 
 	file, err := c.FormFile("file")
@@ -101,10 +110,10 @@ func CorrectDocument(c *gin.Context) {
 
 	staf := auth.Username(c)
 	if CorrectionNeedsApproval(auth.Role(c)) {
-		proposeDocumentCorrection(c, v, docID, oldFile, file.Filename, storedName, staf, auth.Role(c))
+		proposeDocumentCorrection(c, v, docID, oldFile, file.Filename, storedName, meta, staf, auth.Role(c))
 		return
 	}
-	rolesToRedo, err := applyDocumentCorrection(v, docID, file.Filename, storedName, staf, "", nil)
+	rolesToRedo, err := applyDocumentCorrection(v, docID, file.Filename, storedName, meta, staf, "", nil)
 	if err != nil {
 		respondCorrectionError(c, "vendor.CorrectDocument", err)
 		return
@@ -122,8 +131,9 @@ func CorrectDocument(c *gin.Context) {
 // dibuang di sini.
 //
 // expectOld (boleh "") = nama berkas lama saat penggantiannya diajukan.
-func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName, editor, expectOld string,
-	inTx func(*sql.Tx) error) ([]string, error) {
+// meta nil = nomor dan masa berlaku lama dipertahankan.
+func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName string, meta *docMeta,
+	editor, expectOld string, inTx func(*sql.Tx) error) ([]string, error) {
 	id := v.ID
 	key := "document." + strconv.Itoa(docID)
 	label := FieldLabel(v, key)
@@ -171,8 +181,11 @@ func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName, e
 	if err := replaceDocumentFile(tx, id, key, fileName, storedName, !simpan); err != nil {
 		return nil, &correctionError{http.StatusBadRequest, err.Error()}
 	}
+	if err := applyDocMeta(tx, id, v.Revision, docID, label, editor+" ("+ActorStaff+")", meta); err != nil {
+		return nil, err
+	}
 	berubah := []model.EditRequestField{{
-		FieldKey: key, Label: label, OldValue: oldFile, NewValue: fileName, Requested: true,
+		FieldKey: key, Label: label, OldValue: oldFile, NewValue: withMeta(fileName, meta), Requested: true,
 	}}
 	if simpan {
 		if err := recordStaffEditChanges(tx, id, berubah); err != nil {

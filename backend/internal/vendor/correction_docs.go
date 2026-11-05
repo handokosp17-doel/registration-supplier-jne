@@ -56,6 +56,9 @@ type docSwap struct {
 	OldFileName   string `json:"old_file_name"`
 	FileName      string `json:"file_name"`
 	StoredName    string `json:"stored_name"`
+	// Meta = nomor & masa berlaku berkas ini (docmeta.go). nil pada usulan
+	// lama: dokumen yang diganti mempertahankan isian lamanya.
+	Meta *docMeta `json:"meta,omitempty"`
 }
 
 func (d docSwap) key() string {
@@ -98,6 +101,12 @@ type CorrectionDocNeed struct {
 	Label         string   `json:"label"`
 	FileName      string   `json:"file_name"`
 	Because       []string `json:"because"`
+	// Isian tersimpan, untuk diisikan lebih dulu di kotak unggahnya.
+	DocNumber         string `json:"doc_number"`
+	ValidFrom         string `json:"valid_from"`
+	ValidTo           string `json:"valid_to"`
+	ValidFromRequired bool   `json:"valid_from_required"`
+	ValidToRequired   bool   `json:"valid_to_required"`
 }
 
 // correctionDocNeeds = berkas yang wajib ikut bila edit ini diterapkan:
@@ -130,17 +139,23 @@ func correctionDocNeeds(v *model.Vendor, fields map[string]string) ([]Correction
 		}
 		seen[key] = true
 		cn := CorrectionDocNeed{
-			Key:           key,
-			DocumentID:    n.ReplaceDocID,
-			DocType:       n.DocType,
-			BankAccountID: bank,
-			New:           n.ReplaceDocID <= 0,
-			Label:         n.Name(),
-			Because:       n.Because,
+			Key:               key,
+			DocumentID:        n.ReplaceDocID,
+			DocType:           n.DocType,
+			BankAccountID:     bank,
+			New:               n.ReplaceDocID <= 0,
+			Label:             n.Name(),
+			Because:           n.Because,
+			ValidFromRequired: n.ValidFromRequired || ValidFromRequired(n.DocType),
+			ValidToRequired: n.ValidToRequired || ValidFromRequired(n.DocType) ||
+				ValidToRequired(v, n.DocType),
 		}
 		for _, d := range v.Documents {
 			if d.ID == n.ReplaceDocID {
 				cn.FileName = d.FileName
+				cn.DocNumber = d.DocNumber
+				cn.ValidFrom = dateText(d.ValidFrom)
+				cn.ValidTo = dateText(d.ValidTo)
 			}
 		}
 		out = append(out, cn)
@@ -244,6 +259,27 @@ func saveCorrectionSwaps(c *gin.Context, v *model.Vendor, needs []CorrectionDocN
 			strings.Join(kurang, ", ")))
 		return nil, false
 	}
+	// Isian nomor & masa berlaku diperiksa sebelum satu berkas pun disimpan.
+	metas := map[string]*docMeta{}
+	for _, n := range needs {
+		m, err := readDocMeta(c, n.Key)
+		if err != nil {
+			httpx.BadRequest(c, err.Error())
+			return nil, false
+		}
+		// Dokumen baru tanpa isian tetap diperiksa: tanggal yang diwajibkan
+		// tidak boleh lolos hanya karena isiannya tidak dikirim.
+		if m == nil && n.New {
+			m = &docMeta{}
+		}
+		if m != nil {
+			if err := m.check(v, n.DocType, n.ValidToRequired); err != nil {
+				httpx.BadRequest(c, err.Error())
+				return nil, false
+			}
+		}
+		metas[n.Key] = m
+	}
 	for key := range files {
 		if !diminta[key] {
 			httpx.BadRequest(c, "Ada berkas yang tidak diminta oleh edit ini. Muat ulang halamannya lalu coba lagi.")
@@ -271,17 +307,18 @@ func saveCorrectionSwaps(c *gin.Context, v *model.Vendor, needs []CorrectionDocN
 		out = append(out, docSwap{
 			Key: n.Key, DocumentID: n.DocumentID, DocType: n.DocType, BankAccountID: n.BankAccountID,
 			Label: label, OldFileName: n.FileName, FileName: file.Filename, StoredName: stored,
+			Meta: metas[n.Key],
 		})
 	}
 	return out, true
 }
 
 // insertCorrectionDocument membuat baris dokumen baru yang lahir dari edit
-// (mis. SPPKP saat Non-PKP → PKP), di transaksi edit itu sendiri.
+// (mis. SPPKP saat Non-PKP → PKP), di transaksi edit itu sendiri, lengkap
+// dengan nomor dan masa berlaku yang diisi bersama berkasnya.
 //
 // Tidak ada isi sebelumnya untuk disimpan bagi pembatalan oleh verifikasi
-// ulang: dokumennya memang belum pernah ada. Nomor dan masa berlakunya
-// kosong, sama dengan dokumen baru lewat permintaan ubah data supplier.
+// ulang: dokumennya memang belum pernah ada.
 func insertCorrectionDocument(tx *sql.Tx, v *model.Vendor, d docSwap, editor string) (model.EditRequestField, error) {
 	var ada int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM vendor_documents
@@ -295,14 +332,20 @@ func insertCorrectionDocument(tx *sql.Tx, v *model.Vendor, d docSwap, editor str
 			"%s sudah ada pada registrasi ini sejak edit ini disiapkan. Muat ulang halamannya lalu coba lagi.",
 			d.DocType)}
 	}
+	m := docMeta{}
+	if d.Meta != nil {
+		m = *d.Meta
+	}
+	from, to := m.dates()
 	var docID int
 	if err := tx.QueryRow(`INSERT INTO vendor_documents
 		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, bank_account_id)
-		VALUES ($1,$2,'',$3,$4,NULL,NULL,$5) RETURNING id`,
-		v.ID, d.DocType, d.FileName, d.StoredName, d.BankAccountID).Scan(&docID); err != nil {
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		v.ID, d.DocType, m.Number, d.FileName, d.StoredName, from, to, d.BankAccountID).Scan(&docID); err != nil {
 		return model.EditRequestField{}, err
 	}
 	key := "document." + strconv.Itoa(docID)
-	LogFieldChange(tx, v.ID, v.Revision, key, d.Label, "", d.FileName, editor+" ("+ActorStaff+")")
-	return model.EditRequestField{FieldKey: key, Label: d.Label, NewValue: d.FileName, Requested: true}, nil
+	baru := withMeta(d.FileName, d.Meta)
+	LogFieldChange(tx, v.ID, v.Revision, key, d.Label, "", baru, editor+" ("+ActorStaff+")")
+	return model.EditRequestField{FieldKey: key, Label: d.Label, NewValue: baru, Requested: true}, nil
 }

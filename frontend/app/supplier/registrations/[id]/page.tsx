@@ -34,6 +34,7 @@ import {
   SpecialProvision,
   UnlockReason,
   Vendor,
+  VendorDocument,
 } from "@/lib/types";
 import { clearVendorSession, hasVendorSession, vendorFetch, vendorJson } from "@/lib/vendorAuth";
 import { vendorFileUrl } from "@/lib/documents";
@@ -44,6 +45,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { serverLabel, useI18n } from "@/lib/i18n";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import LanguageToggle from "@/components/LanguageToggle";
+import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/DocMetaFields";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
@@ -76,6 +78,9 @@ interface DocNeed {
   bank_label: string;
   /** Key perbaikan dalam usulan yang melahirkan kebutuhan ini. */
   because?: string[];
+  /** Aturan tanggal menurut data SESUDAH perubahan (objek pajak baru). */
+  valid_from_required?: boolean;
+  valid_to_required?: boolean;
 }
 
 const needId = (n: DocNeed) => `${n.doc_type}|${n.owner}`;
@@ -142,6 +147,8 @@ export default function VendorRegistrationDetailPage() {
   const [proposals, setProposals] = useState<Record<string, string>>({});
   // Berkas pengganti untuk field dokumen, dikunci pada key dokumennya.
   const [files, setFiles] = useState<Record<string, File>>({});
+  // Nomor & masa berlaku tiap berkas yang dilampirkan, dikunci sama dengan files.
+  const [docMetas, setDocMetas] = useState<Record<string, DocMeta>>({});
   // Alasan per cluster: kunci = id blok, atau key data bila berdiri sendiri.
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [requesting, setRequesting] = useState(false);
@@ -504,6 +511,32 @@ export default function VendorRegistrationDetailPage() {
     return { props, fs, owners };
   };
 
+  // Jenis dan aturan tanggal berkas berkey key: dokumen lama, atau slot
+  // dokumen baru. Aturan tanggal dari kebutuhan yang dihitung server — objek
+  // pajak baru bisa mewajibkan masa berlaku yang belum dituntut data sekarang.
+  const docInfo = (key: string) => {
+    const lama = data?.vendor.documents?.find((d) => `document.${d.id}` === key);
+    const slot = docSlots.find((d) => d.key === key);
+    const need = activeNeeds.find((n) =>
+      n.replace_document_id
+        ? `document.${n.replace_document_id}` === key
+        : Boolean(slot?.wajib) && slot?.jenis === n.doc_type && slot?.owner === n.owner
+    );
+    return {
+      jenis: lama?.doc_type ?? slot?.jenis ?? "",
+      lama,
+      dari: Boolean(need?.valid_from_required),
+      sampai: Boolean(need?.valid_to_required),
+    };
+  };
+  // Dokumen lama: isian tersimpannya diisikan lebih dulu.
+  const metaFor = (key: string) => docMetas[key] ?? docMetaOf(docInfo(key).lama);
+  const metaErrorFor = (key: string) => {
+    const i = docInfo(key);
+    return docMetaError(metaFor(key), i.jenis, t, i.dari, i.sampai);
+  };
+  const setDocMeta = (key: string, m: DocMeta) => setDocMetas((s) => ({ ...s, [key]: m }));
+
   // Permintaan dikirim sebagai multipart: usulan teks dan berkas pengganti
   // berangkat bersama, jadi Procurement melihat isi perubahannya sejak awal.
   const submitRequest = async () => {
@@ -520,7 +553,10 @@ export default function VendorRegistrationDetailPage() {
           fields: changedProposals(data.vendor, props, fs, data.blocks ?? [], reasons, owners),
         })
       );
-      Object.entries(fs).forEach(([key, file]) => fd.append(`file.${key}`, file));
+      Object.entries(fs).forEach(([key, file]) => {
+        fd.append(`file.${key}`, file);
+        fd.append(`meta.${key}`, JSON.stringify(metaFor(key)));
+      });
 
       const res = await vendorFetch(`/api/vendor/registrations/${id}/edit-requests`, {
         method: "POST",
@@ -534,6 +570,7 @@ export default function VendorRegistrationDetailPage() {
       setPicked([]);
       setProposals({});
       setFiles({});
+      setDocMetas({});
       setReasons({});
       load();
     } catch (e) {
@@ -761,6 +798,8 @@ export default function VendorRegistrationDetailPage() {
   const docsWithoutFile = pickedAll.filter(
     (k) => (isNewDocKey(k) || mandatoryDocKeys.includes(k)) && !files[k]
   );
+  // Berkas terlampir yang nomor/masa berlakunya belum lengkap.
+  const metaErrors = Object.keys(request.fs).map(metaErrorFor).filter(Boolean);
 
   const setReason = (group: string, value: string) =>
     setReasons((s) => ({ ...s, [group]: value }));
@@ -881,6 +920,10 @@ export default function VendorRegistrationDetailPage() {
                   onProposal={setProposal}
                   canWrite={canWrite}
                   onFile={setFile}
+                  docMeta={metaFor}
+                  docMetaRule={docInfo}
+                  docMetaError={metaErrorFor}
+                  onDocMeta={setDocMeta}
                   onConfirm={confirmField}
                   onTogglePick={togglePick}
                   onRemoveDraft={removeDraftRow}
@@ -1030,6 +1073,7 @@ export default function VendorRegistrationDetailPage() {
                     setDraftRows([]);
                     setProposals({});
                     setFiles({});
+                    setDocMetas({});
                     setReasons({});
                   }}
                   className="rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy hover:bg-jne-bg"
@@ -1043,11 +1087,14 @@ export default function VendorRegistrationDetailPage() {
                     missingReasons.length > 0 ||
                     incompleteDrafts.length > 0 ||
                     docsWithoutFile.length > 0 ||
+                    metaErrors.length > 0 ||
                     requesting
                   }
                   title={
                     docsWithoutFile.length > 0
                       ? t("Ada dokumen baru yang berkasnya belum dilampirkan")
+                      : metaErrors.length > 0
+                      ? metaErrors[0]
                       : incompleteDrafts.length > 0
                       ? t("Masih ada data baru yang kolom wajibnya belum lengkap")
                       : pickedAll.length === 0
@@ -1321,6 +1368,10 @@ function FieldRow({
   onProposal,
   canWrite,
   onFile,
+  docMeta,
+  docMetaRule,
+  docMetaError: metaErrorOf,
+  onDocMeta,
   onConfirm,
   onTogglePick,
   onRemoveDraft,
@@ -1361,6 +1412,11 @@ function FieldRow({
   /** Tingkat wilayah mana yang boleh diubah — lihat canWrite di halaman. */
   canWrite: (fixKey: string) => boolean;
   onFile: (key: string, file: File | null) => void;
+  /** Nomor & masa berlaku berkas yang dilampirkan untuk key ini. */
+  docMeta: (key: string) => DocMeta;
+  docMetaRule: (key: string) => { jenis: string; dari: boolean; sampai: boolean };
+  docMetaError: (key: string) => string;
+  onDocMeta: (key: string, m: DocMeta) => void;
   onConfirm: (reviewKey: string) => void;
   onTogglePick: (reviewKey: string) => void;
   /** Membuang data baru yang sedang disusun; tidak berlaku untuk data lama. */
@@ -1663,11 +1719,16 @@ function FieldRow({
                   label={serverLabel(field.label, { t, tf })}
                   file={files[field.key]}
                   onPick={(f) => onFile(field.key, f)}
+                  meta={docMeta(field.key)}
+                  rule={docMetaRule(field.key)}
+                  metaError={files[field.key] ? metaErrorOf(field.key) : ""}
+                  onMeta={(m) => onDocMeta(field.key, m)}
                 />
               ) : isDocument ? (
                 <DocumentReplacer
                   vendorId={vendor.id}
                   documentId={Number(field.key.split(".")[1])}
+                  doc={vendor.documents?.find((d) => `document.${d.id}` === field.key)}
                   docType={field.label}
                   onDone={onDocumentReplaced}
                 />
@@ -1812,10 +1873,19 @@ function ProposedFileInput({
   label,
   file,
   onPick,
+  meta,
+  rule,
+  metaError,
+  onMeta,
 }: {
   label: string;
   file?: File;
   onPick: (file: File | null) => void;
+  /** Nomor & masa berlaku berkas pengganti — ditanyakan begitu berkasnya dipilih. */
+  meta: DocMeta;
+  rule: { jenis: string; dari: boolean; sampai: boolean };
+  metaError: string;
+  onMeta: (m: DocMeta) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -1831,9 +1901,19 @@ function ProposedFileInput({
         />
       </label>
       {file ? (
-        <p className="mt-1.5 text-[11px] text-emerald-700">
-          {t("Akan diajukan:")} <span className="font-medium">{file.name}</span>
-        </p>
+        <>
+          <p className="mt-1.5 text-[11px] text-emerald-700">
+            {t("Akan diajukan:")} <span className="font-medium">{file.name}</span>
+          </p>
+          <DocMetaFields
+            docType={rule.jenis}
+            value={meta}
+            onChange={onMeta}
+            fromRequired={rule.dari}
+            toRequired={rule.sampai}
+          />
+          {metaError && <p className="mt-1 text-[11px] font-medium text-jne-red">{metaError}</p>}
+        </>
       ) : (
         <p className="mt-1.5 text-[11px] text-zinc-400">
           {t("Berkas lama tetap berlaku sampai permintaan Anda disetujui.")}
@@ -1878,35 +1958,45 @@ function SingleEditor({
 function DocumentReplacer({
   vendorId,
   documentId,
+  doc,
   docType,
   onDone,
 }: {
   vendorId: number;
   documentId: number;
+  /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
+  doc?: VendorDocument;
   docType: string;
   onDone: () => void;
 }) {
   const { t } = useI18n();
   const [file, setFile] = useState<File | null>(null);
-  const [docNumber, setDocNumber] = useState("");
+  const [meta, setMeta] = useState<DocMeta>(() => docMetaOf(doc));
+  const jenis = doc?.doc_type ?? docType;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const upload = async () => {
     if (!file) return;
+    const salah = docMetaError(meta, jenis, t);
+    if (salah) {
+      setErr(salah);
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
       const fd = new FormData();
       fd.append("doc_type", docType);
-      fd.append("doc_number", docNumber);
+      fd.append("doc_number", meta.doc_number.trim());
+      fd.append("valid_from", meta.valid_from);
+      fd.append("valid_to", meta.valid_to);
       fd.append("replace_document_id", String(documentId));
       fd.append("file", file);
       const res = await vendorFetch(`/api/vendors/${vendorId}/documents`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || t("Gagal mengunggah dokumen"));
       setFile(null);
-      setDocNumber("");
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("Gagal mengunggah dokumen"));
@@ -1917,24 +2007,15 @@ function DocumentReplacer({
 
   return (
     <div className="rounded-lg border border-jne-border bg-white p-3">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("File pengganti")}</span>
-          <FilePicker
-            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-            onPick={setFile}
-            className="w-full text-xs text-zinc-600 file:mr-2 file:rounded-md file:border-0 file:bg-jne-navy/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-jne-navy"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("Nomor dokumen")}</span>
-          <input
-            className={fixInputCls}
-            value={docNumber}
-            onChange={(e) => setDocNumber(e.target.value)}
-          />
-        </label>
-      </div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("File pengganti")}</span>
+        <FilePicker
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          onPick={setFile}
+          className="w-full text-xs text-zinc-600 file:mr-2 file:rounded-md file:border-0 file:bg-jne-navy/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-jne-navy"
+        />
+      </label>
+      <DocMetaFields docType={jenis} value={meta} onChange={setMeta} />
       {err && <p className="mt-2 text-xs font-medium text-jne-red">{err}</p>}
       <button
         onClick={upload}

@@ -553,6 +553,9 @@ ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS group_key TEXT N
 -- kosong untuk dokumen vendor. Buku rekening milik rekening yang ditambahkan
 -- permintaan yang sama baru mendapat id rekeningnya saat disetujui.
 ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS owner_key TEXT NOT NULL DEFAULT '';
+-- doc_meta = nomor & masa berlaku berkas usulan (JSON vendor.docMeta); kosong
+-- untuk permintaan lama — dokumennya mempertahankan isian lamanya.
+ALTER TABLE vendor_edit_request_fields ADD COLUMN IF NOT EXISTS doc_meta TEXT NOT NULL DEFAULT '';
 
 -- Hanya boleh ada satu permintaan yang MENUNGGU KEPUTUSAN per registrasi, supaya
 -- Procurement tidak menerima antrean permintaan kembar dari supplier yang sama.

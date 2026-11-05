@@ -4350,5 +4350,48 @@ console.log("\nRole & akses, nilai lama saat dicek ulang, export:");
       /raw\.startsWith\("\/\/"\)/.test(aa) && /url\.origin !== window\.location\.origin/.test(aa) && /safeStaffNext\(next\)/.test(lp), true);
 }
 
+{
+  console.log("\nNomor & masa berlaku ikut setiap berkas yang diunggah:");
+  const dm = fs.readFileSync("../backend/internal/vendor/docmeta.go", "utf8");
+  const cd = fs.readFileSync("../backend/internal/vendor/correction_docs.go", "utf8");
+  const cg = fs.readFileSync("../backend/internal/vendor/correction.go", "utf8");
+  const cdoc = fs.readFileSync("../backend/internal/vendor/correction_document.go", "utf8");
+  const er = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
+  const ar = fs.readFileSync("../backend/internal/vendor/addrow.go", "utf8");
+  const doc = fs.readFileSync("../backend/internal/vendor/document.go", "utf8");
+  const und = fs.readFileSync("../backend/internal/vendor/staffedit_undo.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const sff = fs.readFileSync("components/StaffFieldFix.tsx", "utf8");
+  const sup = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+
+  // Aturan yang sama dengan kartu Dokumen Vendor.
+  cek("isian diperiksa: format nomor, SKB, tanggal wajib, urutan tanggal",
+      /ValidateDocNumber\(docType, m\.Number\)/.test(dm) && /CheckValidity\(docType, m\.ValidFrom, m\.ValidTo\)/.test(dm) &&
+      /ValidToRequired\(v, docType\)/.test(dm) && /m\.ValidTo < m\.ValidFrom/.test(dm), true);
+  cek("perubahan nomor & masa berlaku tercatat di riwayat", /label\+" — nomor & masa berlaku"/.test(dm), true);
+  // Jalur 1: kotak edit internal — dokumen baru & pengganti.
+  cek("edit internal: isian diperiksa sebelum berkas disimpan", /metas\[n\.Key\] = m/.test(cd) && /Meta: metas\[n\.Key\]/.test(cd), true);
+  cek("edit internal: dokumen baru tanpa isian tetap diperiksa", /if m == nil && n\.New \{\n\t\t\tm = &docMeta\{\}/.test(cd), true);
+  cek("edit internal: dokumen baru disimpan dengan nomor & tanggal", /VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8\) RETURNING id/.test(cd), true);
+  cek("edit internal: pengganti memperbarui isian", /applyDocMeta\(tx, id, v\.Revision, d\.DocumentID/.test(cg), true);
+  // Jalur 2: ganti berkas satu dokumen oleh internal, termasuk usulan PIC.
+  cek("ganti berkas internal membawa isian", /meta := readPlainDocMeta\(c\)/.test(cdoc) && /applyDocMeta\(tx, id, v\.Revision, docID, label/.test(cdoc), true);
+  // Jalur 3: permintaan ubah data supplier.
+  cek("usulan supplier menyimpan isian", /ADD COLUMN IF NOT EXISTS doc_meta TEXT/.test(mg) && /metaJSON\(p\.Meta\)/.test(er), true);
+  cek("usulan supplier diterapkan dengan isiannya", /insertNewDocument\(tx, v\.ID, a\.newValue, a\.fileName, a\.storedName, bank, parseMetaJSON\(a\.meta\)\)/.test(er) &&
+      /m\.Number, fileName, storedName, from, to, bankAccountID/.test(ar), true);
+  cek("tanggal yang diwajibkan objek pajak BARU ditegakkan", /n\.ValidToRequired && \(p\.Meta == nil \|\| p\.Meta\.ValidTo == ""\)/.test(er), true);
+  cek("pengajuan yang gagal membuang berkas yang sudah tersimpan", /for _, s := range tersimpan \{\n\t\t\t\tstorage\.Remove\(s\)/.test(er), true);
+  // Jalur 4: supplier mengganti berkas saat memperbaiki registrasi.
+  cek("ganti berkas supplier tidak lagi mengabaikan nomornya", /doc_number = \$5, valid_from = \$6, valid_to = \$7/.test(doc), true);
+  // Pembatalan edit staf mengembalikan isian juga, bukan hanya berkas.
+  cek("pembatalan edit staf mengembalikan nomor & tanggal",
+      /"document": \{"file_name", "stored_name", "uploaded_at", "doc_number", "valid_from", "valid_to"\}/.test(und), true);
+  // Layar.
+  cek("kotak edit internal mengirim isian per berkas", /form\.append\(`meta\.\$\{n\.key\}`, JSON\.stringify\(metaOf\(n\)\)\)/.test(sff), true);
+  cek("permintaan supplier mengirim isian per berkas", /fd\.append\(`meta\.\$\{key\}`, JSON\.stringify\(metaFor\(key\)\)\)/.test(sup), true);
+  cek("ajukan ditahan selama isian berkas belum lengkap", /metaErrors\.length > 0 \|\|/.test(sup), true);
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

@@ -80,10 +80,10 @@ func TestDocNeedReplacesExistingBankDoc(t *testing.T) {
 	if len(ns) != 2 || ns[0].ReplaceDocID != 5 || ns[1].ReplaceDocID != 6 {
 		t.Fatalf("dapat %+v", ns)
 	}
-	if !docNeedMet(ns[0], []proposal{{Key: "document.5", StoredName: "x"}}) {
+	if docNeedMet(ns[0], []proposal{{Key: "document.5", StoredName: "x"}}) == nil {
 		t.Error("berkas pengganti document.5 tidak dianggap memenuhi")
 	}
-	if docNeedMet(ns[0], []proposal{{Key: "document.5"}}) {
+	if docNeedMet(ns[0], []proposal{{Key: "document.5"}}) != nil {
 		t.Error("document.5 tanpa berkas dianggap memenuhi")
 	}
 }
@@ -91,11 +91,11 @@ func TestDocNeedReplacesExistingBankDoc(t *testing.T) {
 func TestDocNeedMetByNewDocForNewBank(t *testing.T) {
 	n := DocNeed{DocType: DocPassbook, Owner: "bank.baru1"}
 	ok := []proposal{{Key: "document.baru2", NewValue: DocPassbook, Owner: "bank.baru1", StoredName: "x"}}
-	if !docNeedMet(n, ok) {
+	if docNeedMet(n, ok) == nil {
 		t.Error("buku rekening rekening baru tidak dianggap memenuhi")
 	}
 	salahPemilik := []proposal{{Key: "document.baru2", NewValue: DocPassbook, Owner: "bank.baru2", StoredName: "x"}}
-	if docNeedMet(n, salahPemilik) {
+	if docNeedMet(n, salahPemilik) != nil {
 		t.Error("buku rekening rekening lain dianggap memenuhi")
 	}
 }

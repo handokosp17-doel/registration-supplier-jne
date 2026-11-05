@@ -28,17 +28,21 @@
 // kontrol isiannya. Satu nilai tidak boleh sah di satu layar dan ditolak di
 // layar lain.
 //
-// Dokumen tidak punya kolom untuk diketik; yang diedit berkasnya (lihat
-// StaffDocumentFix), dengan aturan cek ulang yang sama.
+// Dokumen tidak punya kolom untuk diketik; yang diedit berkasnya beserta
+// nomor dan masa berlakunya (lihat StaffDocumentFix), dengan aturan cek ulang
+// yang sama.
 //
 // Beberapa edit WAJIB disertai berkas terbarunya — nama/nomor NPWP dengan
 // kartu NPWP, nomor rekening dengan buku rekening & surat pernyataan bank.
 // Daftarnya ditanyakan ke server begitu isinya berubah (aturan yang sama
 // dengan permintaan ubah data supplier), dan kotak unggahnya muncul di sini,
-// tepat di bawah isian yang memicunya. Kolom dan berkas dikirim bersama.
+// tepat di bawah isian yang memicunya. Kolom dan berkas dikirim bersama,
+// lengkap dengan nomor dan masa berlaku berkasnya (DocMetaFields).
 
 import { useEffect, useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
+import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/DocMetaFields";
+import { useI18n } from "@/lib/i18n";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
@@ -58,6 +62,13 @@ type DocNeed = {
   label: string;
   file_name: string;
   because: string[];
+  doc_type: string;
+  /** Isian tersimpan (dokumen lama) — diisikan lebih dulu. */
+  doc_number: string;
+  valid_from: string;
+  valid_to: string;
+  valid_from_required: boolean;
+  valid_to_required: boolean;
 };
 
 /**
@@ -101,6 +112,8 @@ export default function StaffFieldFix({
   const [error, setError] = useState("");
   const [needs, setNeeds] = useState<DocNeed[]>([]);
   const [docFiles, setDocFiles] = useState<Record<string, File>>({});
+  const [docMetas, setDocMetas] = useState<Record<string, DocMeta>>({});
+  const { t } = useI18n();
 
   const { ruleFor } = useFieldRules(vendor.country);
   const { refs: taxRefs, provisions: taxProvisions } = useTaxReference();
@@ -153,6 +166,7 @@ export default function StaffFieldFix({
         vendorId={vendor.id}
         needsApproval={needsApproval}
         documentId={field.key.split(".")[1]}
+        doc={vendor.documents?.find((d) => `document.${d.id}` === field.key)}
         onSaved={onSaved}
         onClose={onClose}
         onSessionExpired={onSessionExpired}
@@ -164,11 +178,16 @@ export default function StaffFieldFix({
   const tutup = () => {
     setDraft({});
     setDocFiles({});
+    setDocMetas({});
     setError("");
     onClose();
   };
 
   const kurangBerkas = wajib.filter((n) => !docFiles[n.key]);
+  const metaOf = (n: DocNeed) => docMetas[n.key] ?? docMetaOf(n);
+  const salahIsian = wajib
+    .map((n) => docMetaError(metaOf(n), n.doc_type || n.label, t, n.valid_from_required, n.valid_to_required))
+    .find(Boolean);
 
   const simpan = async () => {
     const berubah = changedOf(vendor, draft);
@@ -178,6 +197,10 @@ export default function StaffFieldFix({
     }
     if (kurangBerkas.length > 0) {
       setError(`Unggah dulu berkas ${kurangBerkas.map((n) => n.label).join(", ")}.`);
+      return;
+    }
+    if (salahIsian) {
+      setError(salahIsian);
       return;
     }
     setBusy(true);
@@ -191,7 +214,10 @@ export default function StaffFieldFix({
       if (wajib.length > 0) {
         const form = new FormData();
         form.append("fields", JSON.stringify(berubah));
-        wajib.forEach((n) => form.append(n.key, docFiles[n.key]));
+        wajib.forEach((n) => {
+          form.append(n.key, docFiles[n.key]);
+          form.append(`meta.${n.key}`, JSON.stringify(metaOf(n)));
+        });
         init = { method: "PUT", body: form };
       }
       const res = await adminFetch(`/api/vendors/${vendor.id}/correction`, init);
@@ -285,6 +311,8 @@ export default function StaffFieldFix({
         <RequiredDocs
           needs={wajib}
           files={docFiles}
+          metaOf={metaOf}
+          onMeta={(key, m) => setDocMetas((s) => ({ ...s, [key]: m }))}
           labelOf={(fk) => labelOfKey(field, columns, fk)}
           onPick={(key, f) =>
             setDocFiles((s) => {
@@ -348,11 +376,15 @@ function labelOfKey(field: FieldRef, columns: { col: string; label: string }[], 
 function RequiredDocs({
   needs,
   files,
+  metaOf,
+  onMeta,
   labelOf,
   onPick,
 }: {
   needs: DocNeed[];
   files: Record<string, File>;
+  metaOf: (n: DocNeed) => DocMeta;
+  onMeta: (key: string, m: DocMeta) => void;
   labelOf: (fixKey: string) => string;
   onPick: (key: string, file: File | null) => void;
 }) {
@@ -387,6 +419,13 @@ function RequiredDocs({
               {n.new ? "Belum ada di registrasi ini — wajib diunggah." : <>Berkas sekarang: {n.file_name || "-"}</>}
             </p>
             <RequiredDocPicker onPick={(f) => onPick(n.key, f)} />
+            <DocMetaFields
+              docType={n.doc_type || n.label}
+              value={metaOf(n)}
+              onChange={(m) => onMeta(n.key, m)}
+              fromRequired={n.valid_from_required}
+              toRequired={n.valid_to_required}
+            />
           </li>
         ))}
       </ul>
@@ -419,6 +458,7 @@ function StaffDocumentFix({
   vendorId,
   needsApproval,
   documentId,
+  doc,
   onSaved,
   onClose,
   onSessionExpired,
@@ -426,18 +466,28 @@ function StaffDocumentFix({
   vendorId: number;
   needsApproval: boolean;
   documentId: string;
+  /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
+  doc?: { doc_type: string; doc_number: string; valid_from: string | null; valid_to: string | null };
   onSaved: (message: string) => void;
   onClose: () => void;
   onSessionExpired: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [meta, setMeta] = useState<DocMeta>(() => docMetaOf(doc));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { t } = useI18n();
+  const docType = doc?.doc_type ?? "";
 
   const simpan = async () => {
     if (!file) {
       setError("Pilih berkas pengganti dulu.");
+      return;
+    }
+    const salah = docMetaError(meta, docType, t);
+    if (salah) {
+      setError(salah);
       return;
     }
     setBusy(true);
@@ -446,6 +496,9 @@ function StaffDocumentFix({
       const form = new FormData();
       form.append("document_id", documentId);
       form.append("file", file);
+      form.append("doc_number", meta.doc_number.trim());
+      form.append("valid_from", meta.valid_from);
+      form.append("valid_to", meta.valid_to);
       const res = await adminFetch(`/api/vendors/${vendorId}/correction/document`, { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || "Gagal mengganti dokumen");
@@ -474,6 +527,7 @@ function StaffDocumentFix({
         onPick={setFile}
         className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
       />
+      <DocMetaFields docType={docType} value={meta} onChange={setMeta} />
 
       {error && <p className="mt-2 text-[11px] font-semibold text-jne-red">{error}</p>}
 

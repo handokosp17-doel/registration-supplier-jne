@@ -72,16 +72,24 @@ func IsNewDocKey(key string) bool {
 	return len(p) == 2 && p[0] == "document" && strings.HasPrefix(p[1], newRowMarker)
 }
 
-// insertNewDocument mencatat dokumen yang baru diunggah lewat permintaan ubah.
-// bankAccountID terisi untuk dokumen milik satu rekening (buku rekening).
-func insertNewDocument(tx *sql.Tx, vendorID int, docType, fileName, storedName string, bankAccountID *int) error {
+// insertNewDocument mencatat dokumen yang baru diunggah lewat permintaan ubah,
+// lengkap dengan nomor dan masa berlakunya (meta nil = kosong, untuk
+// permintaan yang diajukan sebelum isian itu ada). bankAccountID terisi untuk
+// dokumen milik satu rekening (buku rekening).
+func insertNewDocument(tx *sql.Tx, vendorID int, docType, fileName, storedName string, bankAccountID *int,
+	meta *docMeta) error {
 	if strings.TrimSpace(docType) == "" {
 		return errors.New("Jenis dokumen baru tidak disebutkan")
 	}
+	m := docMeta{}
+	if meta != nil {
+		m = *meta
+	}
+	from, to := m.dates()
 	if _, err := tx.Exec(`INSERT INTO vendor_documents
 		(vendor_id, doc_type, doc_number, file_name, stored_name, valid_from, valid_to, bank_account_id)
-		VALUES ($1,$2,'',$3,$4,NULL,NULL,$5)`,
-		vendorID, docType, fileName, storedName, bankAccountID); err != nil {
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		vendorID, docType, m.Number, fileName, storedName, from, to, bankAccountID); err != nil {
 		return errors.New("Gagal menambahkan dokumen baru")
 	}
 	return nil

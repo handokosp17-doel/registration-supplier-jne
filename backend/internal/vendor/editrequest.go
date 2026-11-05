@@ -103,7 +103,7 @@ func scanEditRequests(rows *sql.Rows) ([]model.EditRequest, error) {
 	}
 	frows, err := database.DB.Query(`
 		SELECT request_id, field_key, requested, old_value, new_value, new_file_name,
-		       reason, group_key
+		       reason, group_key, doc_meta
 		FROM vendor_edit_request_fields
 		WHERE request_id = ANY($1::int[])
 		ORDER BY requested DESC, field_key`, intArray(ids))
@@ -115,9 +115,13 @@ func scanEditRequests(rows *sql.Rows) ([]model.EditRequest, error) {
 	for frows.Next() {
 		var reqID int
 		var f model.EditRequestField
+		var meta string
 		if err := frows.Scan(&reqID, &f.FieldKey, &f.Requested,
-			&f.OldValue, &f.NewValue, &f.NewFileName, &f.Reason, &f.GroupKey); err != nil {
+			&f.OldValue, &f.NewValue, &f.NewFileName, &f.Reason, &f.GroupKey, &meta); err != nil {
 			return nil, err
+		}
+		if m := parseMetaJSON(meta); m != nil {
+			f.NewDocMeta = m.summary()
 		}
 		if r, ok := byID[reqID]; ok {
 			r.Fields = append(r.Fields, f)
@@ -330,10 +334,10 @@ func CreateEditRequest(c *gin.Context) {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_edit_request_fields
 				(request_id, field_key, requested, old_value, new_value,
-				 new_file_name, new_stored_name, reason, group_key, owner_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				 new_file_name, new_stored_name, reason, group_key, owner_key, doc_meta)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			requestID, p.Key, p.Requested, p.OldValue, p.NewValue,
-			p.FileName, p.StoredName, p.Reason, p.GroupKey, p.Owner); err != nil {
+			p.FileName, p.StoredName, p.Reason, p.GroupKey, p.Owner, metaJSON(p.Meta)); err != nil {
 			httpx.Internal(c, "vendor.CreateEditRequest/fields", err)
 			return
 		}
@@ -383,6 +387,9 @@ type proposal struct {
 	Owner    string
 	Reason   string // alasan cluster yang memuat data ini
 	GroupKey string // id blok, atau key datanya sendiri
+	// Meta = nomor & masa berlaku berkas yang diunggah (docmeta.go). nil =
+	// tidak dikirim; dokumen yang diganti mempertahankan isian lamanya.
+	Meta *docMeta
 }
 
 // collectProposals memvalidasi seluruh data yang diajukan beserta isinya.
@@ -391,7 +398,17 @@ type proposal struct {
 // menyesuaikan kecamatan dan kode pos akan membuat alamatnya tidak konsisten,
 // dan sekarang ketidakkonsistenan itu harus dicegah sejak pengajuan — tidak ada
 // lagi kesempatan memperbaikinya setelah disetujui.
-func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput) ([]proposal, error) {
+func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput) (hasil []proposal, gagal error) {
+	// Berkas yang sudah tersimpan dibuang bila permintaannya akhirnya ditolak
+	// — tanpa ini setiap pengajuan yang gagal meninggalkan berkas yatim.
+	tersimpan := []string{}
+	defer func() {
+		if gagal != nil {
+			for _, s := range tersimpan {
+				storage.Remove(s)
+			}
+		}
+	}()
 	if len(in.Fields) == 0 {
 		return nil, errors.New("Pilih minimal satu data yang ingin Anda ubah")
 	}
@@ -550,7 +567,34 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		}
 
 		if strings.HasPrefix(key, "document.") {
+			// Nomor & masa berlaku diperiksa sebelum berkasnya disimpan.
+			jenis := strings.TrimSpace(sent[key])
+			if !IsNewDocKey(key) {
+				id, _ := strconv.Atoi(strings.TrimPrefix(key, "document."))
+				jenis = docTypeOf(v, id)
+			}
+			// Hanya untuk berkas yang benar-benar dilampirkan: dokumen yang ikut
+			// karena bloknya tanpa berkas memang tidak diganti.
+			if _, ferr := c.FormFile("file." + key); ferr == nil {
+				meta, err := readDocMeta(c, key)
+				if err != nil {
+					return nil, err
+				}
+				if meta == nil && IsNewDocKey(key) {
+					meta = &docMeta{}
+				}
+				if meta != nil {
+					if err := meta.check(v, jenis, false); err != nil {
+						return nil, err
+					}
+				}
+				p.Meta = meta
+			}
+
 			file, stored, err := saveProposedFile(c, v.ID, key)
+			if stored != "" {
+				tersimpan = append(tersimpan, stored)
+			}
 			if errors.Is(err, errNoProposedFile) && IsNewDocKey(key) {
 				// Dokumen baru tanpa berkas tidak ada isinya sama sekali —
 				// berbeda dari dokumen lama yang berkasnya memang tidak diganti.
@@ -658,8 +702,15 @@ func requireNewMandatoryDocs(v *model.Vendor, ps []proposal) error {
 	}
 	kurang := []string{}
 	for _, n := range needs {
-		if !docNeedMet(n, ps) {
+		p := docNeedMet(n, ps)
+		if p == nil {
 			kurang = append(kurang, n.Name())
+			continue
+		}
+		// Objek pajak baru bisa mewajibkan masa berlaku yang belum dituntut
+		// data sekarang — collectProposals hanya tahu aturan yang lama.
+		if n.ValidToRequired && (p.Meta == nil || p.Meta.ValidTo == "") {
+			return fmt.Errorf("Berlaku Sampai wajib diisi untuk %s — objek pajaknya mensyaratkan masa berlaku", n.Name())
 		}
 	}
 	if len(kurang) == 0 {
@@ -669,22 +720,24 @@ func requireNewMandatoryDocs(v *model.Vendor, ps []proposal) error {
 		"pada kelompok Dokumen, lalu ajukan lagi", strings.Join(kurang, ", "))
 }
 
-// docNeedMet: berkas pengganti untuk baris dokumen yang ditunjuk, atau
-// dokumen baru berjenis sama untuk pemilik yang sama.
-func docNeedMet(n DocNeed, ps []proposal) bool {
-	for _, p := range ps {
+// docNeedMet = usulan yang memenuhi kebutuhan n: berkas pengganti untuk baris
+// dokumen yang ditunjuk, atau dokumen baru berjenis sama untuk pemilik yang
+// sama. nil = belum dipenuhi.
+func docNeedMet(n DocNeed, ps []proposal) *proposal {
+	for i := range ps {
+		p := &ps[i]
 		if p.StoredName == "" {
 			continue
 		}
 		if n.ReplaceDocID > 0 && p.Key == fmt.Sprintf("document.%d", n.ReplaceDocID) {
-			return true
+			return p
 		}
 		if IsNewDocKey(p.Key) && p.Owner == n.Owner &&
 			strings.EqualFold(strings.TrimSpace(p.NewValue), strings.TrimSpace(n.DocType)) {
-			return true
+			return p
 		}
 	}
-	return false
+	return nil
 }
 
 // groupKeyOf menentukan cluster sebuah data: id blok bila ia anggota blok,
@@ -1102,10 +1155,10 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	}
 	defer tx.Rollback()
 
-	type applied struct{ key, oldValue, newValue, fileName, storedName, owner string }
+	type applied struct{ key, oldValue, newValue, fileName, storedName, owner, meta string }
 
 	rows, err := tx.Query(`
-		SELECT field_key, old_value, new_value, new_file_name, new_stored_name, owner_key
+		SELECT field_key, old_value, new_value, new_file_name, new_stored_name, owner_key, doc_meta
 		FROM vendor_edit_request_fields WHERE request_id = $1 ORDER BY field_key`, req.ID)
 	if err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/fields", err)
@@ -1114,7 +1167,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	list := []applied{}
 	for rows.Next() {
 		var a applied
-		if err := rows.Scan(&a.key, &a.oldValue, &a.newValue, &a.fileName, &a.storedName, &a.owner); err != nil {
+		if err := rows.Scan(&a.key, &a.oldValue, &a.newValue, &a.fileName, &a.storedName, &a.owner, &a.meta); err != nil {
 			rows.Close()
 			httpx.Internal(c, "vendor.DecideEditRequest/scan", err)
 			return
@@ -1167,7 +1220,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 				httpx.BadRequest(c, err.Error())
 				return
 			}
-			if err := insertNewDocument(tx, v.ID, a.newValue, a.fileName, a.storedName, bank); err != nil {
+			if err := insertNewDocument(tx, v.ID, a.newValue, a.fileName, a.storedName, bank, parseMetaJSON(a.meta)); err != nil {
 				httpx.BadRequest(c, err.Error())
 				return
 			}
@@ -1179,6 +1232,11 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		if a.storedName != "" {
 			if err := replaceDocumentFile(tx, v.ID, a.key, a.fileName, a.storedName, true); err != nil {
 				httpx.BadRequest(c, err.Error())
+				return
+			}
+			docID, _ := strconv.Atoi(strings.TrimPrefix(a.key, "document."))
+			if err := applyDocMeta(tx, v.ID, v.Revision, docID, label, ActorSupplier, parseMetaJSON(a.meta)); err != nil {
+				httpx.Internal(c, "vendor.DecideEditRequest/doc-meta", err)
 				return
 			}
 			LogFieldChange(tx, v.ID, v.Revision, a.key, label, a.oldValue, a.fileName, ActorSupplier)

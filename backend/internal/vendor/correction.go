@@ -301,11 +301,14 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 		if err := replaceDocumentFile(tx, id, key, d.FileName, d.StoredName, false); err != nil {
 			return nil, &correctionError{http.StatusBadRequest, err.Error()}
 		}
+		if err := applyDocMeta(tx, id, v.Revision, d.DocumentID, label, editor+" ("+ActorStaff+")", d.Meta); err != nil {
+			return nil, err
+		}
 		if !simpan && oldStored != "" && oldStored != d.StoredName {
 			buangLama = append(buangLama, oldStored)
 		}
 		berubah = append(berubah, model.EditRequestField{
-			FieldKey: key, Label: label, OldValue: oldFile, NewValue: d.FileName, Requested: true,
+			FieldKey: key, Label: label, OldValue: oldFile, NewValue: withMeta(d.FileName, d.Meta), Requested: true,
 		})
 	}
 

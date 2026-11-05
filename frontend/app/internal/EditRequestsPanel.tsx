@@ -178,6 +178,9 @@ export default function EditRequestsPanel({
                                 ? `berkas baru: ${f.new_file_name}`
                                 : displayCountry(f.label, f.new_value) || "(kosong)"}
                             </span>
+                            {f.new_doc_meta && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-800">{f.new_doc_meta}</span>
+                            )}
                           </div>
                         </li>
                       ))}

@@ -56,6 +56,10 @@ type DocNeed struct {
 	// layar bisa memasang peringatannya tepat di field yang diubah — bukan
 	// hanya di baris dokumen jauh di bawah.
 	Because []string `json:"because,omitempty"`
+	// Aturan tanggal dokumen menurut data SESUDAH perubahan — objek pajak baru
+	// bisa mewajibkan masa berlaku yang belum dituntut data sekarang.
+	ValidFromRequired bool `json:"valid_from_required,omitempty"`
+	ValidToRequired   bool `json:"valid_to_required,omitempty"`
 }
 
 // Name = nama dokumen untuk pesan, lengkap dengan rekeningnya.
@@ -196,7 +200,8 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 			if d != nil && strings.TrimSpace(d.StoredName) != "" {
 				continue
 			}
-			n := DocNeed{DocType: s.DocType, Because: penentu}
+			n := DocNeed{DocType: s.DocType, Because: penentu,
+				ValidFromRequired: s.ValidFromRequired, ValidToRequired: s.ValidToRequired}
 			if d != nil {
 				n.ReplaceDocID = d.ID
 			}

@@ -134,7 +134,7 @@ func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string
 	for _, d := range docs {
 		keys = append(keys, d.key())
 		changes = append(changes, model.EditRequestField{
-			FieldKey: d.key(), Label: d.Label, OldValue: d.OldFileName, NewValue: d.FileName, Requested: true,
+			FieldKey: d.key(), Label: d.Label, OldValue: d.OldFileName, NewValue: withMeta(d.FileName, d.Meta), Requested: true,
 		})
 	}
 
@@ -173,7 +173,11 @@ func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string
 // proposeDocumentCorrection menyimpan penggantian berkas sebagai usulan.
 // Berkas penggantinya sudah tersimpan di storage dan menunggu di sana sampai
 // diputuskan; ditolak berarti dibuang.
-func proposeDocumentCorrection(c *gin.Context, v *model.Vendor, docID int, oldFile, fileName, storedName, staf, role string) {
+//
+// Nomor dan masa berlakunya ikut disimpan di kolom documents (satu docSwap
+// tanpa berkas — berkasnya di kolom stored_name seperti sebelumnya).
+func proposeDocumentCorrection(c *gin.Context, v *model.Vendor, docID int, oldFile, fileName, storedName string,
+	meta *docMeta, staf, role string) {
 	key := "document." + strconv.Itoa(docID)
 	if bentrok, err := pendingOverlap(v.ID, []string{key}); err != nil || bentrok != "" {
 		storage.Remove(storedName)
@@ -185,14 +189,18 @@ func proposeDocumentCorrection(c *gin.Context, v *model.Vendor, docID int, oldFi
 		return
 	}
 	changes := []model.EditRequestField{{
-		FieldKey: key, Label: FieldLabel(v, key), OldValue: oldFile, NewValue: fileName, Requested: true,
+		FieldKey: key, Label: FieldLabel(v, key), OldValue: oldFile, NewValue: withMeta(fileName, meta), Requested: true,
 	}}
 	changesJSON, _ := json.Marshal(changes)
+	docsJSON := []byte("[]")
+	if meta != nil {
+		docsJSON, _ = json.Marshal([]docSwap{{Key: key, DocumentID: docID, Meta: meta}})
+	}
 	var id int
 	if err := database.DB.QueryRow(`INSERT INTO vendor_correction_requests
-		(vendor_id, kind, changes, document_id, old_file_name, file_name, stored_name, requested_by, requested_role)
-		VALUES ($1, 'document', $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		v.ID, changesJSON, docID, oldFile, fileName, storedName, staf, role).Scan(&id); err != nil {
+		(vendor_id, kind, changes, documents, document_id, old_file_name, file_name, stored_name, requested_by, requested_role)
+		VALUES ($1, 'document', $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		v.ID, changesJSON, docsJSON, docID, oldFile, fileName, storedName, staf, role).Scan(&id); err != nil {
 		storage.Remove(storedName)
 		httpx.Internal(c, "vendor.proposeDocumentCorrection/insert", err)
 		return
@@ -438,7 +446,11 @@ func DecideCorrectionRequest(c *gin.Context) {
 
 	var rolesToRedo []string
 	if kind == "document" {
-		rolesToRedo, err = applyDocumentCorrection(v, docID, fileName, stored, oleh, oldFile, inTx)
+		var meta *docMeta
+		if len(docs) > 0 {
+			meta = docs[0].Meta
+		}
+		rolesToRedo, err = applyDocumentCorrection(v, docID, fileName, stored, meta, oleh, oldFile, inTx)
 	} else {
 		var fields, before map[string]string
 		_ = json.Unmarshal(fieldsJSON, &fields)

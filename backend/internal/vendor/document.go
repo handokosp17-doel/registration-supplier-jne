@@ -90,8 +90,8 @@ func UploadDocument(c *gin.Context) {
 		httpx.BadRequest(c, "Format tanggal berakhir salah (YYYY-MM-DD)")
 		return
 	}
-	// Penggantian berkas mempertahankan masa berlaku lamanya, jadi yang
-	// diperiksa hanya unggahan baru.
+	// Penggantian berkas memeriksa isiannya sendiri (replaceExistingDocument):
+	// yang tidak mengirim isian mempertahankan masa berlaku lamanya.
 	if strings.TrimSpace(c.PostForm("replace_document_id")) == "" {
 		if msg := CheckValidity(docType, c.PostForm("valid_from"), c.PostForm("valid_to")); msg != "" {
 			httpx.BadRequest(c, msg)
@@ -297,10 +297,37 @@ func replaceExistingDocument(c *gin.Context, vendorID int, fileName, storedName 
 		return 0, false
 	}
 
-	if _, err := database.DB.Exec(
-		`UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
-		 WHERE id = $3 AND vendor_id = $4`,
-		fileName, storedName, documentID, vendorID); err != nil {
+	// Nomor & masa berlaku ikut diganti bila dikirim (docmeta.go); tanpa itu
+	// isian lamanya dipertahankan.
+	meta := readPlainDocMeta(c)
+	var lama docMeta
+	if meta != nil {
+		v, err := LoadByID(vendorID)
+		if err == nil {
+			err = meta.check(v, docType, false)
+		}
+		if err != nil {
+			storage.Remove(storedName)
+			httpx.BadRequest(c, err.Error())
+			return 0, false
+		}
+		lama, _ = currentDocMeta(database.DB, vendorID, documentID)
+	}
+
+	if meta == nil {
+		_, err = database.DB.Exec(
+			`UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now()
+			 WHERE id = $3 AND vendor_id = $4`,
+			fileName, storedName, documentID, vendorID)
+	} else {
+		from, to := meta.dates()
+		_, err = database.DB.Exec(
+			`UPDATE vendor_documents SET file_name = $1, stored_name = $2, uploaded_at = now(),
+			        doc_number = $5, valid_from = $6, valid_to = $7
+			 WHERE id = $3 AND vendor_id = $4`,
+			fileName, storedName, documentID, vendorID, meta.Number, from, to)
+	}
+	if err != nil {
 		httpx.Internal(c, "vendor.UploadDocument/replace", err)
 		return 0, false
 	}
@@ -321,6 +348,10 @@ func replaceExistingDocument(c *gin.Context, vendorID int, fileName, storedName 
 	var revision int
 	_ = database.DB.QueryRow(`SELECT revision FROM vendors WHERE id = $1`, vendorID).Scan(&revision)
 	LogFieldChange(database.DB, vendorID, revision, key, docType, oldFile, fileName, ActorSupplier)
+	if meta != nil && lama != *meta {
+		LogFieldChange(database.DB, vendorID, revision, key, docType+" — nomor & masa berlaku",
+			lama.summary(), meta.summary(), ActorSupplier)
+	}
 
 	if oldStored != "" && oldStored != storedName {
 		storage.Remove(oldStored)
