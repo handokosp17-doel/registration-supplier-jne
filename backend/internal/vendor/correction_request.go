@@ -79,17 +79,20 @@ type CorrectionRequest struct {
 	Changes        []model.EditRequestField `json:"changes"`
 	// StoredName = berkas usulan untuk kind "document", bisa dibuka lewat
 	// /api/files/:name sebelum diputuskan.
-	StoredName    string     `json:"stored_name,omitempty"`
-	RequestedBy   string     `json:"requested_by"`
-	RequestedRole string     `json:"requested_role"`
-	RoleLabel     string     `json:"requested_role_label"`
+	StoredName string `json:"stored_name,omitempty"`
+	// Documents = berkas pengganti yang wajib ikut edit kolom (kind "fields"),
+	// mis. kartu NPWP untuk nama NPWP yang diedit.
+	Documents     []docSwap `json:"documents,omitempty"`
+	RequestedBy   string    `json:"requested_by"`
+	RequestedRole string    `json:"requested_role"`
+	RoleLabel     string    `json:"requested_role_label"`
 	// CanDecide: akun yang membaca daftar ini boleh memutuskan usulan ini.
-	CanDecide bool `json:"can_decide"`
-	Status        string     `json:"status"`
-	DecidedBy     string     `json:"decided_by"`
-	DecisionNote  string     `json:"decision_note"`
-	CreatedAt     time.Time  `json:"created_at"`
-	DecidedAt     *time.Time `json:"decided_at"`
+	CanDecide    bool       `json:"can_decide"`
+	Status       string     `json:"status"`
+	DecidedBy    string     `json:"decided_by"`
+	DecisionNote string     `json:"decision_note"`
+	CreatedAt    time.Time  `json:"created_at"`
+	DecidedAt    *time.Time `json:"decided_at"`
 }
 
 // proposeCorrection menyimpan edit kolom sebagai usulan.
@@ -98,7 +101,13 @@ type CorrectionRequest struct {
 // transaksi yang lalu dibatalkan. Usulan yang isinya pasti ditolak saat
 // diterapkan tidak boleh sampai di meja superadmin — ia akan menyetujui
 // sesuatu yang kemudian gagal tanpa ia tahu kenapa.
-func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string, staf, role string) {
+func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string, docs []docSwap, staf, role string) {
+	disimpan := false
+	defer func() {
+		if !disimpan {
+			removeSwapFiles(docs)
+		}
+	}()
 	tx, err := database.DB.Begin()
 	if err != nil {
 		httpx.Internal(c, "vendor.proposeCorrection/begin", err)
@@ -122,6 +131,12 @@ func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string
 		}
 	}
 	_ = tx.Rollback()
+	for _, d := range docs {
+		keys = append(keys, d.key())
+		changes = append(changes, model.EditRequestField{
+			FieldKey: d.key(), Label: d.Label, OldValue: d.OldFileName, NewValue: d.FileName, Requested: true,
+		})
+	}
 
 	if len(changes) == 0 {
 		httpx.OK(c, gin.H{"ok": true, "pending": false, "message": "Tidak ada data yang berubah."})
@@ -138,14 +153,19 @@ func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string
 	fieldsJSON, _ := json.Marshal(fields)
 	beforeJSON, _ := json.Marshal(before)
 	changesJSON, _ := json.Marshal(changes)
+	if docs == nil {
+		docs = []docSwap{}
+	}
+	docsJSON, _ := json.Marshal(docs)
 	var id int
 	if err := database.DB.QueryRow(`INSERT INTO vendor_correction_requests
-		(vendor_id, kind, fields, before_values, changes, requested_by, requested_role)
-		VALUES ($1, 'fields', $2, $3, $4, $5, $6) RETURNING id`,
-		v.ID, fieldsJSON, beforeJSON, changesJSON, staf, role).Scan(&id); err != nil {
+		(vendor_id, kind, fields, before_values, changes, documents, requested_by, requested_role)
+		VALUES ($1, 'fields', $2, $3, $4, $5, $6, $7) RETURNING id`,
+		v.ID, fieldsJSON, beforeJSON, changesJSON, docsJSON, staf, role).Scan(&id); err != nil {
 		httpx.Internal(c, "vendor.proposeCorrection/insert", err)
 		return
 	}
+	disimpan = true
 	notifyApprover(v, changes, staf)
 	httpx.OK(c, gin.H{"ok": true, "pending": true, "request_id": id, "message": pendingMessage})
 }
@@ -187,7 +207,7 @@ const pendingMessage = "Perubahan diajukan dan menunggu persetujuan Head Departm
 // belum diputuskan. Dua usulan atas satu field berarti yang disetujui
 // belakangan menimpa yang lebih dulu tanpa ada yang melihat keduanya bersisian.
 func pendingOverlap(vendorID int, reviewKeys []string) (string, error) {
-	rows, err := database.DB.Query(`SELECT fields, COALESCE(document_id, 0), requested_by
+	rows, err := database.DB.Query(`SELECT fields, documents, COALESCE(document_id, 0), requested_by
 		FROM vendor_correction_requests WHERE vendor_id = $1 AND status = $2`, vendorID, CorrectionPending)
 	if err != nil {
 		return "", err
@@ -198,13 +218,13 @@ func pendingOverlap(vendorID int, reviewKeys []string) (string, error) {
 		want[k] = true
 	}
 	for rows.Next() {
-		var raw []byte
+		var raw, docsRaw []byte
 		var docID int
 		var oleh string
-		if err := rows.Scan(&raw, &docID, &oleh); err != nil {
+		if err := rows.Scan(&raw, &docsRaw, &docID, &oleh); err != nil {
 			return "", err
 		}
-		for _, k := range correctionReviewKeys(raw, docID) {
+		for _, k := range correctionReviewKeys(raw, docsRaw, docID) {
 			if want[k] {
 				return fmt.Sprintf("Data ini sudah punya usulan edit dari %s yang menunggu persetujuan Head Department. "+
 					"Tunggu keputusannya dulu.", oleh), nil
@@ -214,15 +234,20 @@ func pendingOverlap(vendorID int, reviewKeys []string) (string, error) {
 	return "", rows.Err()
 }
 
-func correctionReviewKeys(fieldsJSON []byte, docID int) []string {
+func correctionReviewKeys(fieldsJSON, docsJSON []byte, docID int) []string {
 	if docID > 0 {
 		return []string{"document." + strconv.Itoa(docID)}
 	}
 	var fields map[string]string
 	_ = json.Unmarshal(fieldsJSON, &fields)
-	out := make([]string, 0, len(fields))
+	var docs []docSwap
+	_ = json.Unmarshal(docsJSON, &docs)
+	out := make([]string, 0, len(fields)+len(docs))
 	for k := range fields {
 		out = append(out, reviewKeyOf(k))
+	}
+	for _, d := range docs {
+		out = append(out, d.key())
 	}
 	return out
 }
@@ -230,7 +255,7 @@ func correctionReviewKeys(fieldsJSON []byte, docID int) []string {
 // PendingCorrectionKeys = key field verifikasi yang sedang punya usulan edit,
 // untuk penanda di panel verifikasi.
 func PendingCorrectionKeys(vendorID int) []string {
-	rows, err := database.DB.Query(`SELECT fields, COALESCE(document_id, 0)
+	rows, err := database.DB.Query(`SELECT fields, documents, COALESCE(document_id, 0)
 		FROM vendor_correction_requests WHERE vendor_id = $1 AND status = $2`, vendorID, CorrectionPending)
 	if err != nil {
 		return []string{}
@@ -238,10 +263,10 @@ func PendingCorrectionKeys(vendorID int) []string {
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
-		var raw []byte
+		var raw, docsRaw []byte
 		var docID int
-		if rows.Scan(&raw, &docID) == nil {
-			out = append(out, correctionReviewKeys(raw, docID)...)
+		if rows.Scan(&raw, &docsRaw, &docID) == nil {
+			out = append(out, correctionReviewKeys(raw, docsRaw, docID)...)
 		}
 	}
 	return out
@@ -253,7 +278,7 @@ func PendingCorrectionKeys(vendorID int) []string {
 // tetapi hanya superadmin yang memutuskan.
 func ListCorrectionRequests(c *gin.Context) {
 	q := `SELECT r.id, r.vendor_id, COALESCE(v.registration_no, ''), v.vendor_name, r.kind, r.changes,
-	             r.stored_name, r.requested_by, r.requested_role, r.status, r.decided_by, r.decision_note,
+	             r.stored_name, r.documents, r.requested_by, r.requested_role, r.status, r.decided_by, r.decision_note,
 	             r.created_at, r.decided_at
 	        FROM vendor_correction_requests r JOIN vendors v ON v.id = r.vendor_id WHERE TRUE`
 	args := []any{}
@@ -279,14 +304,15 @@ func ListCorrectionRequests(c *gin.Context) {
 	out := []CorrectionRequest{}
 	for rows.Next() {
 		var r CorrectionRequest
-		var changes []byte
+		var changes, docs []byte
 		if err := rows.Scan(&r.ID, &r.VendorID, &r.RegistrationNo, &r.VendorName, &r.Kind, &changes,
-			&r.StoredName, &r.RequestedBy, &r.RequestedRole, &r.Status, &r.DecidedBy, &r.DecisionNote,
+			&r.StoredName, &docs, &r.RequestedBy, &r.RequestedRole, &r.Status, &r.DecidedBy, &r.DecisionNote,
 			&r.CreatedAt, &r.DecidedAt); err != nil {
 			httpx.Internal(c, "vendor.ListCorrectionRequests/scan", err)
 			return
 		}
 		_ = json.Unmarshal(changes, &r.Changes)
+		_ = json.Unmarshal(docs, &r.Documents)
 		r.RoleLabel = workflow.AccountRoleLabel(r.RequestedRole)
 		r.CanDecide = r.Status == CorrectionPending && CanDecideCorrection(auth.Role(c), r.RequestedRole) &&
 			!strings.EqualFold(r.RequestedBy, auth.Username(c))
@@ -294,6 +320,7 @@ func ListCorrectionRequests(c *gin.Context) {
 		// alamat itu.
 		if r.Status != CorrectionPending {
 			r.StoredName = ""
+			r.Documents = nil
 		}
 		out = append(out, r)
 	}
@@ -328,13 +355,13 @@ func DecideCorrectionRequest(c *gin.Context) {
 		vendorID, docID                               int
 		kind, status, oleh, oldFile, fileName, stored string
 		requestedRole                                 string
-		fieldsJSON, beforeJSON, changesJSON           []byte
+		fieldsJSON, beforeJSON, changesJSON, docsJSON []byte
 	)
 	err = database.DB.QueryRow(`SELECT vendor_id, kind, status, requested_by, requested_role, fields, before_values, changes,
-			COALESCE(document_id, 0), old_file_name, file_name, stored_name
+			documents, COALESCE(document_id, 0), old_file_name, file_name, stored_name
 		FROM vendor_correction_requests WHERE id = $1`, reqID).
 		Scan(&vendorID, &kind, &status, &oleh, &requestedRole, &fieldsJSON, &beforeJSON, &changesJSON,
-			&docID, &oldFile, &fileName, &stored)
+			&docsJSON, &docID, &oldFile, &fileName, &stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.NotFound(c, "Usulan tidak ditemukan")
 		return
@@ -369,6 +396,8 @@ func DecideCorrectionRequest(c *gin.Context) {
 	}
 	var changes []model.EditRequestField
 	_ = json.Unmarshal(changesJSON, &changes)
+	var docs []docSwap
+	_ = json.Unmarshal(docsJSON, &docs)
 
 	// Penanda keputusan ditulis dengan syarat masih pending: dua superadmin
 	// yang menekan bersamaan tidak boleh sama-sama "berhasil".
@@ -393,6 +422,7 @@ func DecideCorrectionRequest(c *gin.Context) {
 		if kind == "document" && stored != "" {
 			storage.Remove(stored)
 		}
+		removeSwapFiles(docs)
 		notifyProposer(oleh, v, changes, false, in.Note, penyetuju)
 		httpx.OK(c, gin.H{"ok": true, "message": "Usulan ditolak. Data registrasi tidak berubah."})
 		return
@@ -413,7 +443,7 @@ func DecideCorrectionRequest(c *gin.Context) {
 		var fields, before map[string]string
 		_ = json.Unmarshal(fieldsJSON, &fields)
 		_ = json.Unmarshal(beforeJSON, &before)
-		rolesToRedo, err = applyCorrection(v, fields, oleh, before, inTx)
+		rolesToRedo, err = applyCorrection(v, fields, docs, oleh, before, inTx)
 	}
 	if err != nil {
 		respondCorrectionError(c, "vendor.DecideCorrectionRequest/apply", err)

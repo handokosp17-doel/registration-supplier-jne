@@ -892,8 +892,6 @@ export const en: Record<string, string> = {
   "Wajib diunggah": "Upload required",
   "Perubahan yang Anda ajukan mewajibkan dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.":
     "The change you are requesting makes this document mandatory. Attach the file so the request can be sent.",
-  "Perubahan yang Anda ajukan mewajibkan berkas baru untuk dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.":
-    "Your requested change requires a new file for this document. Attach it so the request can be sent.",
   "Rekening baru": "New bank account",
   "Ada dokumen baru yang berkasnya belum dilampirkan": "A new document has no file attached yet",
   "Dokumen Perpajakan Luar Negeri": "Foreign Tax Documents",
@@ -929,16 +927,25 @@ export const en: Record<string, string> = {
     "Change-request mode. Changeable data has a checkbox on its left; follow the three steps in the bar below.",
   "Perubahan belum berlaku sampai Procurement menyetujui — data yang sekarang tetap dipakai selama menunggu.":
     "Changes don't take effect until Procurement approves — your current data stays in use until then.",
-  "Perubahan ini menyentuh {docs}. Bila berkasnya ikut berubah, unggah yang terbaru di baris dokumennya — bila tidak berubah, biarkan saja.":
-    "This change touches {docs}. If the document has also changed, upload the latest one on its row — if not, leave it as is.",
-  "Bila {doc} ikut berubah, unggah yang terbaru di bawah.":
-    "If the {doc} has also changed, upload the latest one below.",
   "Cluster": "Cluster",
   "Alasan terisi": "Reason filled",
   "Alasan wajib": "Reason required",
   "Isi baru terisi": "New value entered",
   "Menunggu diisi": "Awaiting input",
   "Kenapa data ini perlu diubah?": "Why does this need to change?",
+  "Kenapa data ini perlu ditambahkan?": "Why does this need to be added?",
+  "Kenapa dokumen ini ditambahkan?": "Why is this document being added?",
+  "mis. Ada PIC penagihan baru": "e.g. There is a new billing contact",
+  "mis. Pembayaran dipindah ke rekening baru": "e.g. Payments are moving to a new account",
+  "mis. Melengkapi dokumen yang belum pernah diunggah": "e.g. Completing a document that was never uploaded",
+  "Perubahan ini wajib disertai unggah ulang {docs}.": "This change requires re-uploading {docs}.",
+  "Unggah berkas terbarunya di baris dokumen yang ditandai Wajib — juga bila berkasnya sama. Tanpa itu permintaan tidak bisa diajukan.":
+    "Upload the latest file on the document row marked Required — even if the file is the same. The request can't be submitted without it.",
+  "Ke baris {doc}": "Go to {doc} row",
+  "Wajib unggah ulang: {docs}. Unggah berkas terbarunya di baris dokumen yang ditandai Wajib — juga bila berkasnya sama. Tanpa itu permintaan tidak bisa diajukan.":
+    "Re-upload required: {docs}. Upload the latest file on the document row marked Required — even if the file is the same. The request can't be submitted without it.",
+  "Perubahan yang Anda ajukan mewajibkan berkas terbaru untuk dokumen ini. Unggah ulang berkasnya — juga bila isinya sama. Tanpa itu permintaan tidak bisa dikirim.":
+    "Your proposed change requires the latest file for this document. Re-upload it — even if the content is the same. The request can't be sent without it.",
   "Ubah data ini": "Change this item",
   "Ikut tercentang karena satu cluster. Biarkan saja bila isinya sudah benar.":
     "Ticked along because it belongs to the same cluster. Leave it as is if it's already correct.",

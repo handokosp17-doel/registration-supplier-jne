@@ -29,7 +29,6 @@ import {
   FieldReview,
   FieldRule,
   RegistrationStatus,
-  blockOwns,
   UNLOCK_LABEL,
   PphReference,
   SpecialProvision,
@@ -75,6 +74,8 @@ interface DocNeed {
   /** Baris dokumen lama yang harus diganti berkasnya; 0 = dokumen baru. */
   replace_document_id: number;
   bank_label: string;
+  /** Key perbaikan dalam usulan yang melahirkan kebutuhan ini. */
+  because?: string[];
 }
 
 const needId = (n: DocNeed) => `${n.doc_type}|${n.owner}`;
@@ -578,9 +579,19 @@ export default function VendorRegistrationDetailPage() {
       ? b.fields.filter((f) => !pickedAll.includes(f) && data.fields.some((x) => x.key === f))
       : []
   );
-  const requiredDocs = (data.blocks ?? [])
-    .filter((b) => b.required_doc && pickedAll.some((k) => blockOwns(b, k)))
-    .map((b) => b.required_doc as string);
+  // Berkas yang WAJIB ikut usulan ini, dengan baris dokumen tujuannya.
+  const wajibDocs = activeNeeds.map((n) => ({
+    nama: n.bank_label ? `${n.doc_type} — ${n.bank_label}` : n.doc_type,
+    baris: n.replace_document_id
+      ? `document.${n.replace_document_id}`
+      : docSlots.find((d) => d.wajib && d.jenis === n.doc_type && d.owner === n.owner)?.key ?? "",
+    sebab: (n.because ?? []).map((k) => reviewKeyOfFix(k) || k),
+  }));
+  // Berkas yang wajib karena data ini diubah — peringatannya dipasang di
+  // data itu sendiri, bukan hanya di baris dokumen jauh di bawah.
+  const wajibKarena = (fieldKey: string) => wajibDocs.filter((d) => d.sebab.includes(fieldKey));
+  const keBaris = (key: string) =>
+    document.getElementById(`baris-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
 
   // Field alamat diedit lewat satu pemilih bertingkat. Pemimpinnya adalah field
   // alamat pertama yang benar-benar ada di daftar DAN sedang terbuka — data lama
@@ -879,6 +890,34 @@ export default function VendorRegistrationDetailPage() {
                   taxRefs={taxRefs}
                   taxProvisions={taxProvisions}
                 />
+                {selecting && wajibKarena(f.key).length > 0 && (
+                  <li className="bg-sky-50/60 px-5 pb-3.5">
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900">
+                      <p className="font-bold">
+                        {tf("Perubahan ini wajib disertai unggah ulang {docs}.", {
+                          docs: wajibKarena(f.key).map((d) => t(d.nama)).join(", "),
+                        })}
+                      </p>
+                      <p className="mt-0.5">
+                        {t("Unggah berkas terbarunya di baris dokumen yang ditandai Wajib — juga bila berkasnya sama. Tanpa itu permintaan tidak bisa diajukan.")}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {wajibKarena(f.key)
+                          .filter((d) => d.baris)
+                          .map((d) => (
+                            <button
+                              key={d.baris}
+                              type="button"
+                              onClick={() => keBaris(d.baris)}
+                              className="rounded-md border border-amber-400 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100"
+                            >
+                              {tf("Ke baris {doc}", { doc: t(d.nama) })} ↓
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  </li>
+                )}
                 {/* Alasan cluster berdiri sendiri SETELAH anggota terakhirnya,
                     bukan menempel di kartu data pertama.
                     Menempel membuatnya terbaca sebagai "alasan untuk data ini"
@@ -971,9 +1010,11 @@ export default function VendorRegistrationDetailPage() {
               />
             </ol>
 
-            {requiredDocs.length > 0 && (
+            {wajibDocs.length > 0 && (
               <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
-                {tf("Perubahan ini menyentuh {docs}. Bila berkasnya ikut berubah, unggah yang terbaru di baris dokumennya — bila tidak berubah, biarkan saja.", { docs: requiredDocs.join(", ") })}
+                {tf("Wajib unggah ulang: {docs}. Unggah berkas terbarunya di baris dokumen yang ditandai Wajib — juga bila berkasnya sama. Tanpa itu permintaan tidak bisa diajukan.", {
+                  docs: wajibDocs.map((d) => t(d.nama)).join(", "),
+                })}
               </p>
             )}
 
@@ -1199,6 +1240,22 @@ function ClusterReason({
 }) {
   const { t, tf } = useI18n();
   const terisi = value.trim().length > 0;
+  // Data baru ditanyai "kenapa ditambahkan", bukan "kenapa diubah" — tidak ada
+  // isi lama yang diubah, dan pertanyaan yang salah membuat orang bingung
+  // harus menjawab apa.
+  const tambah = isNewRowKey(groupKey);
+  const tanya = !tambah
+    ? t("Kenapa data ini perlu diubah?")
+    : groupKey.startsWith("document.")
+      ? t("Kenapa dokumen ini ditambahkan?")
+      : t("Kenapa data ini perlu ditambahkan?");
+  const contoh = !tambah
+    ? t("mis. Kantor pindah sejak 1 Oktober 2026")
+    : groupKey.startsWith("document.")
+      ? t("mis. Melengkapi dokumen yang belum pernah diunggah")
+      : groupKey.startsWith("bank.")
+        ? t("mis. Pembayaran dipindah ke rekening baru")
+        : t("mis. Ada PIC penagihan baru");
 
   return (
     <div
@@ -1229,14 +1286,14 @@ function ClusterReason({
 
       <label className="block">
         <span className="mb-1 block text-[11px] font-semibold text-jne-navy">
-          {t("Kenapa data ini perlu diubah?")} <span className="text-jne-red">*</span>
+          {tanya} <span className="text-jne-red">*</span>
         </span>
         <input
           className={fixInputCls}
           value={value}
           maxLength={500}
           onChange={(e) => onChange(groupKey, e.target.value)}
-          placeholder={t("mis. Kantor pindah sejak 1 Oktober 2026")}
+          placeholder={contoh}
         />
       </label>
     </div>
@@ -1405,6 +1462,7 @@ function FieldRow({
 
   return (
     <li
+      id={`baris-${field.key}`}
       className={`py-3.5 ${
         reason
           ? partial
@@ -1541,7 +1599,7 @@ function FieldRow({
               <FieldWarning field={field} />
               {mandatoryDoc && (
                 <p className="mt-1 text-xs text-jne-red">
-                  {t("Perubahan yang Anda ajukan mewajibkan berkas baru untuk dokumen ini. Lampirkan berkasnya supaya permintaan bisa dikirim.")}
+                  {t("Perubahan yang Anda ajukan mewajibkan berkas terbaru untuk dokumen ini. Unggah ulang berkasnya — juga bila isinya sama. Tanpa itu permintaan tidak bisa dikirim.")}
                 </p>
               )}
             </>
@@ -1574,16 +1632,11 @@ function FieldRow({
               {tf("Ikut terbuka bersama {block} karena isinya saling terkait — harus diperiksa bersama supaya datanya tidak bertentangan.", { block: t(block.label) })}
             </p>
           )}
-          {/* Hanya saat MENGAJUKAN perubahan, dan sebagai anjuran.
-              Pada perbaikan setelah penolakan, verifikator sudah memegang
-              berkasnya dan menolak hal lain — menyuruh mengunggah ulang berkas
-              yang sama tidak menambah bukti apa pun. */}
-          {block?.required_doc && proposing && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-900">
-              <strong>{tf("Bila {doc} ikut berubah, unggah yang terbaru di bawah.", { doc: t(block.required_doc) })}</strong>{" "}
-              {t(block.doc_hint ?? "")}
-            </p>
-          )}
+          {/* Kapan berkas pendukungnya WAJIB diunggah ulang tidak ditebak di
+              sini: begitu isi yang diketik memicunya (nama/nomor NPWP, nomor
+              rekening), peringatan tepatnya muncul di bawah baris ini — lihat
+              wajibKarena di halaman. Anjuran "bila ikut berubah" yang dulu ada
+              di sini bertentangan dengan kewajiban itu. */}
 
           {/* Anggota cluster yang belum dibuka: isinya tetap terbaca di atas,
               dan satu tombol kecil inilah yang mengubahnya jadi kotak isian. */}

@@ -481,14 +481,11 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 		sent[key] = "" // wajib diisi; ketiadaan isi ditangkap di bawah
 	}
 
-	// Dokumen pendukungnya ikut ditarik supaya terlihat dan mudah diganti —
-	// tetapi tidak dipaksa.
-	//
-	// Berkasnya belum tentu berubah. Mengubah alamat pada NPWP tidak membuat
-	// kartu NPWP-nya menjadi kartu lain, dan meminta supplier mengunggah ulang
-	// berkas yang sama persis hanya memindahkan pekerjaan tanpa menambah bukti.
-	// Kalau memang perlu bukti baru, Procurement yang menilainya saat menyetujui
-	// — mereka melihat isi usulannya, bukan hanya daftar namanya.
+	// Dokumen pendukungnya ikut ditarik supaya terlihat dan mudah diganti.
+	// Yang WAJIB diganti dihitung terpisah oleh DocNeedsForChange (lihat
+	// requireNewMandatoryDocs): kartu NPWP bila nama/alamat/nomornya berubah,
+	// buku rekening bila nomor rekeningnya berubah. Sisanya hanya ditawarkan —
+	// mis. Status PKP yang berganti tidak membuat kartu NPWP-nya kartu lain.
 	for _, b := range workflow.BlocksTouched(askedReview) {
 		if strings.TrimSpace(b.RequiredDoc) == "" {
 			continue

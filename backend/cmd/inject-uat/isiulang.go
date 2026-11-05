@@ -42,9 +42,11 @@ func isiUlangBerkas(base, email string, res importer.Result) error {
 	type dok struct {
 		id                                     int
 		vendor, jenis, nomor, berkas, simpanan string
+		dari, sampai                           string
 	}
 	rows, err := database.DB.Query(`SELECT d.id, v.vendor_name, d.doc_type, COALESCE(d.doc_number, ''),
-			d.file_name, d.stored_name
+			d.file_name, d.stored_name,
+			COALESCE(to_char(d.valid_from, 'YYYY-MM-DD'), ''), COALESCE(to_char(d.valid_to, 'YYYY-MM-DD'), '')
 		FROM vendor_documents d JOIN vendors v ON v.id = d.vendor_id
 		JOIN vendor_users u ON u.id = v.owner_user_id
 		WHERE lower(u.email) = lower($1) AND v.status <> 'draft'
@@ -55,7 +57,7 @@ func isiUlangBerkas(base, email string, res importer.Result) error {
 	semua := []dok{}
 	for rows.Next() {
 		var d dok
-		if err := rows.Scan(&d.id, &d.vendor, &d.jenis, &d.nomor, &d.berkas, &d.simpanan); err != nil {
+		if err := rows.Scan(&d.id, &d.vendor, &d.jenis, &d.nomor, &d.berkas, &d.simpanan, &d.dari, &d.sampai); err != nil {
 			rows.Close()
 			return err
 		}
@@ -119,9 +121,16 @@ func isiUlangBerkas(base, email string, res importer.Result) error {
 				d.berkas = strings.TrimSuffix(d.berkas, filepath.Ext(d.berkas)) + ".pdf"
 			}
 		}
+		// Jenis yang wajib bermasa berlaku ditolak tanpa tanggal. Baris
+		// penampung dibuang setelahnya, jadi tanggal pengganti untuk dokumen
+		// lama yang belum punya masa berlaku tidak tersimpan ke mana pun.
+		dari, sampai := d.dari, d.sampai
+		if dari == "" || sampai == "" {
+			dari, sampai = time.Now().Format("2006-01-02"), time.Now().AddDate(1, 0, 0).Format("2006-01-02")
+		}
 		time.Sleep(300 * time.Millisecond)
 		kirim := func() error {
-			return k.kirimBerkas(draf.ID, d.jenis, d.nomor, d.berkas, isi, mime)
+			return k.kirimBerkas(draf.ID, d.jenis, d.nomor, dari, sampai, d.berkas, isi, mime)
 		}
 		if err := k.ulangi(kirim, func() bool { return false }); err != nil {
 			return fmt.Errorf("unggah pengganti dokumen %d (%s %s): %w", d.id, d.vendor, d.jenis, err)

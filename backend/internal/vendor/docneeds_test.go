@@ -99,3 +99,51 @@ func TestDocNeedMetByNewDocForNewBank(t *testing.T) {
 		t.Error("buku rekening rekening lain dianggap memenuhi")
 	}
 }
+
+// Nama/nomor NPWP yang berganti: kartu NPWP LAMA yang harus diganti berkasnya.
+// Isi yang sama dengan sekarang, atau Status PKP, tidak menuntut kartu baru.
+func TestDocNeedNpwpCard(t *testing.T) {
+	v := vendorUji()
+	v.NpwpName, v.Npwp16 = "PT Lama", "0912345678901234"
+
+	ns := DocNeedsForChange(v, map[string]string{"vendor.npwp_name": "PT Baru"}, nil, nil)
+	if len(ns) != 1 || ns[0].ReplaceDocID != 1 || len(ns[0].Because) != 1 || ns[0].Because[0] != "vendor.npwp_name" {
+		t.Fatalf("nama NPWP diganti: dapat %+v", ns)
+	}
+	if ns := DocNeedsForChange(v, map[string]string{"vendor.npwp_name": " PT Lama "}, nil, nil); len(ns) != 0 {
+		t.Errorf("nama NPWP sama: dapat %+v", ns)
+	}
+	if got := namaKebutuhan(DocNeedsForChange(v, map[string]string{"vendor.pkp_status": "PKP"}, nil, nil)); got != DocSPPKP+"|" {
+		t.Errorf("Status PKP: dapat %q", got)
+	}
+
+	// Vendor yang belum punya kartu NPWP tidak dituntut mengganti apa pun.
+	v.Documents = v.Documents[1:]
+	if ns := DocNeedsForChange(v, map[string]string{"vendor.npwp_16": "0999000111222333"}, nil, nil); len(ns) != 0 {
+		t.Errorf("tanpa kartu NPWP: dapat %+v", ns)
+	}
+}
+
+// Edit internal menuntut dokumen yang BARU menjadi wajib, bukan hanya
+// pengganti berkas yang sudah ada — Non-PKP → PKP meminta SPPKP.
+func TestCorrectionDocNeedsNewDoc(t *testing.T) {
+	v := vendorUji()
+	v.NpwpName = "PT Lama"
+
+	ns, err := correctionDocNeeds(v, map[string]string{"vendor.pkp_status": "PKP"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ns) != 1 || !ns[0].New || ns[0].DocumentID != 0 || ns[0].DocType != DocSPPKP ||
+		ns[0].Key != "document.new::"+DocSPPKP || len(ns[0].Because) != 1 || ns[0].Because[0] != "vendor.pkp_status" {
+		t.Fatalf("Non-PKP → PKP: dapat %+v", ns)
+	}
+
+	ns, err = correctionDocNeeds(v, map[string]string{"vendor.npwp_name": "PT Baru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ns) != 1 || ns[0].New || ns[0].Key != "document.1" {
+		t.Fatalf("nama NPWP diganti: dapat %+v", ns)
+	}
+}

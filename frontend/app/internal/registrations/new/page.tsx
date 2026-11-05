@@ -34,8 +34,7 @@ function Gate() {
   const [checked, setChecked] = useState(false);
 
   const onExpired = useCallback(() => {
-    clearAdminSession();
-    router.replace(staffUrl("/login?expired=1"));
+    void clearAdminSession().finally(() => router.replace(staffUrl("/login?expired=1")));
   }, [router]);
 
   useEffect(() => {

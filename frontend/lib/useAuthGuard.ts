@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { hasAdminSession } from "./adminAuth";
+import { hasAdminSession, restoreAdminSession } from "./adminAuth";
 import { staffUrl } from "./staffPath";
 import { hasVendorSession } from "./vendorAuth";
 
@@ -35,7 +35,38 @@ export function useVendorGuard(): GuardState {
   return useGuard(hasVendorSession, "/supplier/login");
 }
 
-/** Halaman staf JNE: alihkan ke halaman masuk staf bila belum masuk. */
+/**
+ * Halaman staf JNE: alihkan ke halaman masuk staf bila belum masuk.
+ *
+ * Tanpa penanda di tab ini, sesinya ditanyakan dulu ke server — tab baru
+ * tidak membawa penanda sessionStorage, padahal cookie sesinya masih berlaku.
+ * Yang memang belum masuk diantar ke login dengan ?next= halaman ini, supaya
+ * sesudah masuk ia kembali ke tempat yang tadi dibukanya.
+ */
 export function useAdminGuard(): GuardState {
-  return useGuard(hasAdminSession, staffUrl("/login"));
+  const router = useRouter();
+  const [state, setState] = useState<GuardState>("checking");
+
+  useEffect(() => {
+    if (hasAdminSession()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState("allowed");
+      return;
+    }
+    let alive = true;
+    void restoreAdminSession().then((sesi) => {
+      if (!alive) return;
+      if (sesi) {
+        setState("allowed");
+        return;
+      }
+      const here = window.location.pathname + window.location.search;
+      router.replace(staffUrl(`/login?next=${encodeURIComponent(here)}`));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [router]);
+
+  return state;
 }

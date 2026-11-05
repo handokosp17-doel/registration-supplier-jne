@@ -45,8 +45,7 @@ export default function VendorDetailPage() {
       })
       .catch((e: Error) => {
         if (isSessionExpired(e)) {
-          clearAdminSession();
-          router.replace(staffUrl("/login?expired=1"));
+          void clearAdminSession().finally(() => router.replace(staffUrl("/login?expired=1")));
           return;
         }
         setError(e.message);
@@ -55,8 +54,7 @@ export default function VendorDetailPage() {
   }, [id, router]);
 
   const onSessionExpired = useCallback(() => {
-    clearAdminSession();
-    router.replace(staffUrl("/login?expired=1"));
+    void clearAdminSession().finally(() => router.replace(staffUrl("/login?expired=1")));
   }, [router]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect

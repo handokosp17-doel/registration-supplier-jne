@@ -268,7 +268,12 @@ func UpdateUser(c *gin.Context) {
 	}
 
 	_, err = database.DB.Exec(
-		`UPDATE admin_users SET username = $1, role = $2, email = $3, active = $4 WHERE id = $5`,
+		`UPDATE admin_users SET username = $1, role = $2, email = $3, active = $4,
+		        -- Sesi yang sudah terbit tidak boleh membawa username, role,
+		        -- atau status aktif yang lama (lihat auth.staffSessionValid).
+		        sessions_valid_after = CASE WHEN username <> $1 OR role <> $2 OR active <> $4
+		                                    THEN now() ELSE sessions_valid_after END
+		  WHERE id = $5`,
 		next.Username, next.Role, next.Email, next.Active, id)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Username \""+next.Username+"\" sudah dipakai akun lain.")

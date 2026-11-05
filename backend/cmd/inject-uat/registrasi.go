@@ -628,11 +628,17 @@ func masukSupplier(base, email, password string) (*klienAPI, error) {
 }
 
 // kirimBerkas mengunggah satu berkas apa adanya ke dokumen sebuah registrasi.
-func (k *klienAPI) kirimBerkas(vendorID int, jenis, nomor, namaBerkas string, isi []byte, mime string) error {
+func (k *klienAPI) kirimBerkas(vendorID int, jenis, nomor, berlakuDari, berlakuSampai, namaBerkas string, isi []byte, mime string) error {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	_ = w.WriteField("doc_type", jenis)
 	_ = w.WriteField("doc_number", nomor)
+	if berlakuDari != "" {
+		_ = w.WriteField("valid_from", berlakuDari)
+	}
+	if berlakuSampai != "" {
+		_ = w.WriteField("valid_to", berlakuSampai)
+	}
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, namaBerkas))
 	h.Set("Content-Type", mime)

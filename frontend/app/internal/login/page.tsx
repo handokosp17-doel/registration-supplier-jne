@@ -2,13 +2,13 @@
 
 // /admin/login — masuk untuk staf JNE (admin, procurement, tax, treasury).
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
 import PasswordField from "@/components/PasswordField";
 import { useRouter, useSearchParams } from "next/navigation";
-import { hasAdminSession, markAdminSession } from "@/lib/adminAuth";
+import { hasAdminSession, markAdminSession, restoreAdminSession, safeStaffNext } from "@/lib/adminAuth";
 import { staffUrl } from "@/lib/staffPath";
 import { apiFetch } from "@/lib/apiBase";
 
@@ -29,6 +29,39 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Halaman ini menahan formnya sampai server menjawab apakah peramban ini
+  // masih masuk — supaya staf yang masih masuk tidak melihat form login
+  // sekilas lalu dipindahkan.
+  const [checking, setChecking] = useState(true);
+
+  const next = params.get("next");
+  // Tujuan sesudah masuk: halaman yang tadi dibuka (bila aman), atau dashboard.
+  const tujuan = (mustChange: boolean) =>
+    mustChange ? staffUrl("/change-password") : (safeStaffNext(next) ?? staffUrl(""));
+
+  // Staf yang masih masuk dan membuka alamat login tidak dikeluarkan: sesinya
+  // ditanyakan ke server, dan yang masih sah diantar ke dashboard. Sesudah
+  // aktivasi tidak ditanya — yang membuka tautan aktivasi hendak masuk
+  // sebagai akun barunya, bukan melanjutkan sesi siapa pun yang tertinggal.
+  const activated = params.get("activated") === "1";
+  useEffect(() => {
+    if (activated) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setChecking(false);
+      return;
+    }
+    let alive = true;
+    void restoreAdminSession().then((sesi) => {
+      if (!alive) return;
+      if (sesi) router.replace(tujuan(sesi.mustChangePassword));
+      else setChecking(false);
+    });
+    return () => {
+      alive = false;
+    };
+    // tujuan dibaca dari next, yang sudah menjadi dependensi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activated, next, router]);
 
   // ?expired=1 dipasang oleh guard saat sesi ditolak server.
   const expired = params.get("expired") === "1" && !hasAdminSession();
@@ -54,13 +87,15 @@ function LoginForm() {
       if (!res.ok) throw new Error(data.error || t("Login gagal"));
 
       markAdminSession();
-      router.replace(staffUrl(data.must_change_password ? "/change-password" : ""));
+      router.replace(tujuan(Boolean(data.must_change_password)));
       return;
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Login gagal. Pastikan backend berjalan."));
       setBusy(false);
     }
   };
+
+  if (checking) return null;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4 py-10">

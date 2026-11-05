@@ -86,6 +86,7 @@ const ActionPurge = "audit.purge"
 // menenggelamkan yang penting, persis seperti GET biasa.
 var readOnlyPOST = map[string]bool{
 	"/api/vendor/registrations/:id/edit-requests/doc-needs": true,
+	"/api/vendors/:id/correction/doc-needs":                 true,
 }
 
 // watchedGET = rute GET yang ikut dicatat. GET lain hanya membaca daftar &

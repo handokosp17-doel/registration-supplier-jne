@@ -50,6 +50,7 @@ import (
 	"backend/internal/httpx"
 	"backend/internal/mailer"
 	"backend/internal/model"
+	"backend/internal/storage"
 	"backend/internal/workflow"
 )
 
@@ -138,14 +139,13 @@ func Correct(c *gin.Context) {
 		return
 	}
 
-	var in correctionInput
-	if err := c.ShouldBindJSON(&in); err != nil || len(in.Fields) == 0 {
-		httpx.BadRequest(c, "Tidak ada data yang dikirim untuk diubah")
+	fields, files, ok := readCorrectionInput(c)
+	if !ok {
 		return
 	}
 
-	keys := make([]string, 0, len(in.Fields))
-	for k := range in.Fields {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
 		keys = append(keys, k)
 	}
 	if k := outsideScope(v, auth.Role(c), keys); k != "" {
@@ -153,22 +153,35 @@ func Correct(c *gin.Context) {
 		return
 	}
 
-	staf := auth.Username(c)
-	if CorrectionNeedsApproval(auth.Role(c)) {
-		proposeCorrection(c, v, in.Fields, staf, auth.Role(c))
+	// Berkas yang wajib ikut (kartu NPWP, buku rekening) tidak diperiksa
+	// terhadap ownership: ia akibat edit yang sah, bukan edit tersendiri.
+	needs, err := correctionDocNeeds(v, fields)
+	if err != nil {
+		httpx.Internal(c, "vendor.Correct/docneeds", err)
+		return
+	}
+	docs, ok := saveCorrectionSwaps(c, v, needs, files)
+	if !ok {
 		return
 	}
 
-	rolesToRedo, err := applyCorrection(v, in.Fields, staf, nil, nil)
+	staf := auth.Username(c)
+	if CorrectionNeedsApproval(auth.Role(c)) {
+		proposeCorrection(c, v, fields, docs, staf, auth.Role(c))
+		return
+	}
+
+	rolesToRedo, err := applyCorrection(v, fields, docs, staf, nil, nil)
 	if err != nil {
+		removeSwapFiles(docs)
 		respondCorrectionError(c, "vendor.Correct", err)
 		return
 	}
 	httpx.OK(c, gin.H{
 		"ok":            true,
-		"updated":       len(in.Fields),
+		"updated":       len(fields) + len(docs),
 		"recheck_roles": rolesToRedo,
-		"message":       correctionMessage(len(in.Fields), rolesToRedo),
+		"message":       correctionMessage(len(fields)+len(docs), rolesToRedo),
 	})
 }
 
@@ -198,10 +211,14 @@ func respondCorrectionError(c *gin.Context, where string, err error) {
 // isinya sudah lain saat disetujui, koreksinya dibatalkan: persetujuan itu
 // diberikan atas "sebelum → sesudah" yang sudah tidak berlaku.
 //
+// docs = berkas pengganti yang wajib ikut (lihat correction_docs.go); sudah
+// tersimpan di storage. Bila penerapannya gagal, pemanggil yang memutuskan
+// berkas itu dibuang (edit langsung) atau dibiarkan (usulan tetap menunggu).
+//
 // inTx (boleh nil) dijalankan di transaksi yang sama sebelum commit — dipakai
 // persetujuan untuk menandai usulannya, supaya data dan status usulan tidak
 // pernah berbeda pendapat.
-func applyCorrection(v *model.Vendor, fields map[string]string, editor string,
+func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, editor string,
 	expectBefore map[string]string, inTx func(*sql.Tx) error) ([]string, error) {
 	id := v.ID
 	tx, err := database.DB.Begin()
@@ -249,6 +266,49 @@ func applyCorrection(v *model.Vendor, fields map[string]string, editor string,
 		}
 	}
 
+	// Berkas pengganti dipasang di transaksi yang sama. Berkas lamanya baru
+	// dibuang setelah commit — sebelum itu, transaksi yang gagal masih harus
+	// bisa kembali ke berkas lama.
+	buangLama := []string{}
+	for _, d := range docs {
+		if d.DocumentID <= 0 {
+			f, err := insertCorrectionDocument(tx, v, d, editor)
+			if err != nil {
+				return nil, err
+			}
+			berubah = append(berubah, f)
+			continue
+		}
+		key := d.key()
+		label := FieldLabel(v, key)
+		var oldFile, oldStored string
+		if err := tx.QueryRow(
+			`SELECT file_name, stored_name FROM vendor_documents WHERE id = $1 AND vendor_id = $2`,
+			d.DocumentID, id).Scan(&oldFile, &oldStored); err != nil {
+			return nil, &correctionError{http.StatusNotFound, label + " tidak ditemukan pada registrasi ini"}
+		}
+		if expectBefore != nil && oldFile != d.OldFileName {
+			return nil, &correctionError{http.StatusConflict, fmt.Sprintf(
+				"Berkas %s sudah diganti sejak usulan ini diajukan (sekarang: %s). "+
+					"Tolak usulan ini dan minta pengusulnya mengajukan ulang.", label, oldFile)}
+		}
+		if simpan {
+			if err := rememberStaffEdit(tx, id, key, editor); err != nil {
+				return nil, err
+			}
+		}
+		LogFieldChange(tx, id, v.Revision, key, label, oldFile, d.FileName, editor+" ("+ActorStaff+")")
+		if err := replaceDocumentFile(tx, id, key, d.FileName, d.StoredName, false); err != nil {
+			return nil, &correctionError{http.StatusBadRequest, err.Error()}
+		}
+		if !simpan && oldStored != "" && oldStored != d.StoredName {
+			buangLama = append(buangLama, oldStored)
+		}
+		berubah = append(berubah, model.EditRequestField{
+			FieldKey: key, Label: label, OldValue: oldFile, NewValue: d.FileName, Requested: true,
+		})
+	}
+
 	// Kolom turunan disegarkan dengan fungsi yang sama seperti jalur supplier:
 	// nama kontak utama dan rekening utama yang tersalin ke tabel vendors ikut
 	// dipakai export dan staging ke ERP, dan salinan yang basi di sana tidak
@@ -272,6 +332,9 @@ func applyCorrection(v *model.Vendor, fields map[string]string, editor string,
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	for _, s := range buangLama {
+		storage.Remove(s)
+	}
 
 	// Dibaca ulang dari database: sign-off mana yang masih berlaku dihitung dari
 	// keputusan yang tersisa, dan keputusan itu baru saja berubah.
@@ -289,6 +352,9 @@ func applyCorrection(v *model.Vendor, fields map[string]string, editor string,
 	// tetap ada di pesan yang dijawab ke layar staf (correctionMessage) dan di
 	// email ke verifikatornya.
 	catatan := labelList(v, fields)
+	for _, d := range docs {
+		catatan += ", berkas " + d.Label
+	}
 	if len(rolesToRedo) > 0 {
 		catatan += " — perlu dicek ulang."
 	}

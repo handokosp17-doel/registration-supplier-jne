@@ -76,6 +76,12 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_token TEXT;
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Sesi staf yang terbit sebelum waktu ini ditolak: diisi saat password diganti
+-- dan saat username, role, atau status aktif akunnya diubah superadmin. Token
+-- staf tidak disimpan di server, jadi inilah satu-satunya cara mencabutnya
+-- sebelum kedaluwarsa.
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ;
+
 -- Akun supplier, dibuat lewat pendaftaran email+password atau oleh tim internal.
 CREATE TABLE IF NOT EXISTS vendor_users (
 	id SERIAL PRIMARY KEY,
@@ -877,6 +883,10 @@ CREATE INDEX IF NOT EXISTS idx_correction_requests_status
 	ON vendor_correction_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_correction_requests_vendor
 	ON vendor_correction_requests(vendor_id, status);
+-- Berkas pengganti yang WAJIB ikut sebuah edit kolom (kind = fields): kartu
+-- NPWP saat nama/nomornya diedit, buku rekening saat nomor rekeningnya diedit.
+-- Disetujui dan diterapkan bersama kolomnya, dalam satu transaksi.
+ALTER TABLE vendor_correction_requests ADD COLUMN IF NOT EXISTS documents JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- Isi data SEBELUM edit tim internal pada registrasi yang sudah disetujui,
 -- satu baris per data verifikasi (vendor.<kolom>, contact.<id>, bank.<id>,

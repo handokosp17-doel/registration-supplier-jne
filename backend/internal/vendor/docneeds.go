@@ -12,6 +12,7 @@ package vendor
 //	Sertifikat Khusus dipasang         dokumen sertifikatnya (mis. SKB PPh 23)
 //	rekening ditambah                  buku rekening & surat pernyataan bank
 //	nomor rekening / bank diganti      buku rekening & surat pernyataan BARU
+//	nama/alamat/nomor NPWP diganti     kartu NPWP yang BARU (diunggah ulang)
 //
 // Tanpa pemeriksaan ini perubahannya disetujui tanpa buktinya, dan kekurangan
 // itu baru ketahuan di hilir — faktur pajak ditolak, transfer ke rekening yang
@@ -51,6 +52,10 @@ type DocNeed struct {
 	ReplaceDocID int `json:"replace_document_id"`
 	// BankLabel menyebut rekeningnya di pesan.
 	BankLabel string `json:"bank_label"`
+	// Because = key perbaikan dalam usulan yang melahirkan kebutuhan ini, supaya
+	// layar bisa memasang peringatannya tepat di field yang diubah — bukan
+	// hanya di baris dokumen jauh di bawah.
+	Because []string `json:"because,omitempty"`
 }
 
 // Name = nama dokumen untuk pesan, lengkap dengan rekeningnya.
@@ -65,6 +70,29 @@ func (n DocNeed) Name() string {
 // membuktikan rekening yang sama. Nama pemilik dan mata uang tidak termasuk:
 // salah ketik nama tidak mengubah rekeningnya.
 var bankChangeCols = []string{"bank_account_number", "bank_group"}
+
+// npwpCardCols = kolom yang tercetak di kartu NPWP. Mengubah salah satunya
+// berarti kartu yang tersimpan tidak lagi membuktikan isi barunya, jadi
+// kartunya wajib diunggah ulang — juga bila suppliernya menganggap berkasnya
+// sama: yang diverifikasi harus melihat berkas yang memuat isi baru itu.
+// Status PKP tidak termasuk; perubahannya menuntut SPPKP, bukan kartu NPWP.
+var npwpCardCols = []string{"vendor.npwp_name", "vendor.npwp_address", "vendor.npwp_16", "vendor.npwp_nitku"}
+
+// npwpCardValue = isi tersimpan kolom kartu NPWP, dibaca langsung dari
+// datanya — bukan dari daftar tampilan, yang bisa memformat ulang isinya.
+func npwpCardValue(v *model.Vendor, key string) string {
+	switch key {
+	case "vendor.npwp_name":
+		return v.NpwpName
+	case "vendor.npwp_address":
+		return v.NpwpAddress
+	case "vendor.npwp_16":
+		return v.Npwp16
+	case "vendor.npwp_nitku":
+		return v.NpwpNitku
+	}
+	return ""
+}
 
 // DocNeedsForChange menghitung dokumen yang menjadi wajib bila usulan
 // diterapkan pada v. usul = key perbaikan → nilai baru (tanpa slot dokumen).
@@ -140,6 +168,16 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 		}
 	}
 
+	// Kunci usulan yang mengubah data penentu slot dokumen vendor.
+	penentu := []string{}
+	for k := range usul {
+		if k == "vendor.country" || k == "vendor.record_type" || k == "vendor.vendor_tax_category" ||
+			k == "vendor.pkp_status" || strings.HasPrefix(k, "mapping.") {
+			penentu = append(penentu, k)
+		}
+	}
+	sort.Strings(penentu)
+
 	sebelum := map[string]bool{}
 	for _, s := range RequiredDocSlots(v) {
 		if s.BankAccountID == nil {
@@ -158,21 +196,60 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 			if d != nil && strings.TrimSpace(d.StoredName) != "" {
 				continue
 			}
-			n := DocNeed{DocType: s.DocType}
+			n := DocNeed{DocType: s.DocType, Because: penentu}
 			if d != nil {
 				n.ReplaceDocID = d.ID
 			}
 			out = append(out, n)
 
 		case *s.BankAccountID < 0:
-			out = append(out, DocNeed{DocType: s.DocType, Owner: baru[*s.BankAccountID], BankLabel: s.BankLabel})
+			out = append(out, DocNeed{DocType: s.DocType, Owner: baru[*s.BankAccountID], BankLabel: s.BankLabel,
+				Because: []string{baru[*s.BankAccountID]}})
 
 		case berubah[*s.BankAccountID]:
-			n := DocNeed{DocType: s.DocType, Owner: fmt.Sprintf("bank.%d", *s.BankAccountID), BankLabel: s.BankLabel}
+			n := DocNeed{DocType: s.DocType, Owner: fmt.Sprintf("bank.%d", *s.BankAccountID), BankLabel: s.BankLabel,
+				Because: bankChangeKeys(usul, *s.BankAccountID)}
 			if d := findDoc(v, s.DocType, s.BankAccountID); d != nil {
 				n.ReplaceDocID = d.ID
 			}
 			out = append(out, n)
+		}
+	}
+
+	// Kartu NPWP: hanya bila kartunya sudah ada dan isinya memang berganti.
+	// Vendor yang belum punya kartu NPWP sudah ditangani slot wajib di atas.
+	if d := findDoc(v, "NPWP", nil); d != nil {
+		sebab := []string{}
+		for _, k := range npwpCardCols {
+			if x, ok := usul[k]; ok && strings.TrimSpace(x) != "" &&
+				strings.TrimSpace(x) != strings.TrimSpace(npwpCardValue(v, k)) {
+				sebab = append(sebab, k)
+			}
+		}
+		if len(sebab) > 0 {
+			ada := false
+			for i := range out {
+				if out[i].ReplaceDocID == d.ID {
+					out[i].Because = append(out[i].Because, sebab...)
+					ada = true
+				}
+			}
+			if !ada {
+				out = append(out, DocNeed{DocType: d.DocType, ReplaceDocID: d.ID, Because: sebab})
+			}
+		}
+	}
+	return out
+}
+
+// bankChangeKeys = kolom rekening bankID dalam usulan yang membuat buku
+// rekeningnya harus diganti.
+func bankChangeKeys(usul map[string]string, bankID int) []string {
+	out := []string{}
+	for _, col := range bankChangeCols {
+		key := fmt.Sprintf("bank.%d.%s", bankID, col)
+		if x, ok := usul[key]; ok && strings.TrimSpace(x) != "" {
+			out = append(out, key)
 		}
 	}
 	return out

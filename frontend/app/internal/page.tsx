@@ -63,8 +63,7 @@ export default function AdminDashboardPage() {
   const guard = useAdminGuard();
 
   const logout = useCallback(() => {
-    clearAdminSession();
-    router.replace(staffUrl("/login"));
+    void clearAdminSession().finally(() => router.replace(staffUrl("/login")));
   }, [router]);
 
   if (guard === "checking") return null;

@@ -30,15 +30,35 @@
 //
 // Dokumen tidak punya kolom untuk diketik; yang diedit berkasnya (lihat
 // StaffDocumentFix), dengan aturan cek ulang yang sama.
+//
+// Beberapa edit WAJIB disertai berkas terbarunya — nama/nomor NPWP dengan
+// kartu NPWP, nomor rekening dengan buku rekening & surat pernyataan bank.
+// Daftarnya ditanyakan ke server begitu isinya berubah (aturan yang sama
+// dengan permintaan ubah data supplier), dan kotak unggahnya muncul di sini,
+// tepat di bawah isian yang memicunya. Kolom dan berkas dikirim bersama.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
 import { currentValue, ADDRESS_KEYS } from "../app/supplier/registrations/[id]/fieldKeys";
 import { FieldRef, Vendor } from "@/lib/types";
-import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
+import { adminFetch, adminJson, isSessionExpired } from "@/lib/adminAuth";
+
+/**
+ * Berkas yang wajib ikut bila edit ini diterapkan: pengganti dokumen yang sudah
+ * ada, atau dokumen yang baru menjadi wajib (new) — mis. SPPKP saat Non-PKP →
+ * PKP. key = nama kolom berkasnya di form.
+ */
+type DocNeed = {
+  key: string;
+  document_id: number;
+  new: boolean;
+  label: string;
+  file_name: string;
+  because: string[];
+};
 
 /**
  * Tombol pembuka edit.
@@ -79,6 +99,8 @@ export default function StaffFieldFix({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [needs, setNeeds] = useState<DocNeed[]>([]);
+  const [docFiles, setDocFiles] = useState<Record<string, File>>({});
 
   const { ruleFor } = useFieldRules(vendor.country);
   const { refs: taxRefs, provisions: taxProvisions } = useTaxReference();
@@ -97,6 +119,34 @@ export default function StaffFieldFix({
   // ada di daftar mana pun.
   const isAddress = ADDRESS_KEYS.includes(field.key);
 
+  // Berkas yang wajib ikut, ditanyakan ulang setiap isinya berubah. Ditunda
+  // sebentar supaya tidak bertanya di setiap ketukan.
+  const usulan = JSON.stringify(changedOf(vendor, draft));
+  useEffect(() => {
+    let alive = true;
+    const fields = JSON.parse(usulan) as Record<string, string>;
+    if (Object.keys(fields).length === 0) return;
+    const timer = setTimeout(() => {
+      adminJson<DocNeed[]>(`/api/vendors/${vendor.id}/correction/doc-needs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields }),
+      })
+        .then((list) => {
+          if (alive) setNeeds(Array.isArray(list) ? list : []);
+        })
+        .catch(() => {
+          /* server tetap memeriksa saat disimpan */
+        });
+    }, 350);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [usulan, vendor.id]);
+  // Tanpa isian yang berubah tidak ada yang diwajibkan — jawaban lama dibuang.
+  const wajib = usulan === "{}" ? [] : needs;
+
   if (isDocumentKey(field.key)) {
     return (
       <StaffDocumentFix
@@ -113,30 +163,38 @@ export default function StaffFieldFix({
 
   const tutup = () => {
     setDraft({});
+    setDocFiles({});
     setError("");
     onClose();
   };
 
+  const kurangBerkas = wajib.filter((n) => !docFiles[n.key]);
+
   const simpan = async () => {
-    const berubah = Object.fromEntries(
-      // Kolom tarif/kategori khusus boleh dikosongkan: artinya kembali ikut
-      // tabel. Kolom lain yang dikosongkan dianggap tidak diubah.
-      Object.entries(draft).filter(
-        ([fk, val]) => (val.trim() !== "" || isOverrideColumn(fk)) && val.trim() !== currentValue(vendor, fk).trim(),
-      ),
-    );
+    const berubah = changedOf(vendor, draft);
     if (Object.keys(berubah).length === 0) {
       tutup();
+      return;
+    }
+    if (kurangBerkas.length > 0) {
+      setError(`Unggah dulu berkas ${kurangBerkas.map((n) => n.label).join(", ")}.`);
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const res = await adminFetch(`/api/vendors/${vendor.id}/correction`, {
+      let init: RequestInit = {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fields: berubah }),
-      });
+      };
+      if (wajib.length > 0) {
+        const form = new FormData();
+        form.append("fields", JSON.stringify(berubah));
+        wajib.forEach((n) => form.append(n.key, docFiles[n.key]));
+        init = { method: "PUT", body: form };
+      }
+      const res = await adminFetch(`/api/vendors/${vendor.id}/correction`, init);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || "Gagal menyimpan perubahan");
       tutup();
@@ -223,6 +281,22 @@ export default function StaffFieldFix({
         </>
       )}
 
+      {wajib.length > 0 && (
+        <RequiredDocs
+          needs={wajib}
+          files={docFiles}
+          labelOf={(fk) => labelOfKey(field, columns, fk)}
+          onPick={(key, f) =>
+            setDocFiles((s) => {
+              const next = { ...s };
+              if (f) next[key] = f;
+              else delete next[key];
+              return next;
+            })
+          }
+        />
+      )}
+
       {error && <p className="mt-2 text-[11px] font-semibold text-jne-red">{error}</p>}
 
       <div className="mt-3 flex justify-end gap-2">
@@ -235,7 +309,8 @@ export default function StaffFieldFix({
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || kurangBerkas.length > 0}
+          title={kurangBerkas.length > 0 ? "Unggah dulu berkas yang diwajibkan" : ""}
           onClick={simpan}
           className="rounded-lg bg-jne-red px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-jne-red-dark disabled:opacity-50"
         >
@@ -243,6 +318,91 @@ export default function StaffFieldFix({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Isian yang benar-benar berbeda dari data sekarang. Kolom tarif/kategori
+ * khusus boleh dikosongkan: artinya kembali ikut tabel. Kolom lain yang
+ * dikosongkan dianggap tidak diubah.
+ */
+function changedOf(vendor: Vendor, draft: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(draft).filter(
+      ([fk, val]) => (val.trim() !== "" || isOverrideColumn(fk)) && val.trim() !== currentValue(vendor, fk).trim(),
+    ),
+  );
+}
+
+/** Nama kolom untuk key perbaikan, dipakai di kalimat "karena X diubah". */
+function labelOfKey(field: FieldRef, columns: { col: string; label: string }[], fk: string): string {
+  const col = columns.find((c) => `${field.key}.${c.col}` === fk);
+  return col ? `${field.label} · ${col.label}` : field.label;
+}
+
+/**
+ * Kotak unggah berkas yang diwajibkan edit ini. Duduk di dalam kotak edit,
+ * tepat di bawah isian yang memicunya — bukan di baris dokumen jauh di bawah
+ * yang harus dicari sendiri.
+ */
+function RequiredDocs({
+  needs,
+  files,
+  labelOf,
+  onPick,
+}: {
+  needs: DocNeed[];
+  files: Record<string, File>;
+  labelOf: (fixKey: string) => string;
+  onPick: (key: string, file: File | null) => void;
+}) {
+  return (
+    <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+      <p className="text-[11px] font-bold text-amber-900">Wajib sertakan berkas pendukungnya</p>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900">
+        Perubahan ini harus dibuktikan dengan berkas di bawah ini. Dokumen yang sudah ada diunggah ulang — juga bila
+        berkasnya sama, supaya tim yang mengecek ulang melihat berkas yang memuat data baru. Tanpa berkasnya, edit tidak
+        bisa disimpan.
+      </p>
+      <ul className="mt-2 space-y-2">
+        {needs.map((n) => (
+          <li key={n.key} className="rounded-md border border-amber-200 bg-white p-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-jne-navy">{n.label}</span>
+              {n.new && (
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                  Dokumen baru
+                </span>
+              )}
+              {files[n.key] ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  Siap diunggah
+                </span>
+              ) : (
+                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-jne-red">Wajib</span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[10px] text-zinc-500">
+              {n.because.length > 0 && <>Karena {n.because.map(labelOf).join(", ")} diubah. </>}
+              {n.new ? "Belum ada di registrasi ini — wajib diunggah." : <>Berkas sekarang: {n.file_name || "-"}</>}
+            </p>
+            <RequiredDocPicker onPick={(f) => onPick(n.key, f)} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function RequiredDocPicker({ onPick }: { onPick: (file: File | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <FilePicker
+      inputRef={ref}
+      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+      onPick={onPick}
+      className="mt-1.5 w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+    />
   );
 }
 

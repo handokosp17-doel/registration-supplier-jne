@@ -40,6 +40,10 @@ type Claims struct {
 	UID  int    `json:"uid"`  // vendor_users.id, hanya untuk KindVendor
 	Role string `json:"role"` // role review untuk staf
 	Exp  int64  `json:"exp"`
+	// Iat = kapan token diterbitkan. Token staf yang terbit sebelum akunnya
+	// diubah (password diganti, role atau status aktif berubah) ditolak —
+	// lihat staffSessionValid.
+	Iat int64 `json:"iat,omitempty"`
 }
 
 // Label domain kunci. Ikut ditandatangani agar kunci staf dan kunci supplier
@@ -76,7 +80,9 @@ func IssueVendorToken(email string, userID int) string {
 }
 
 func sign(c Claims) string {
-	c.Exp = time.Now().Add(ttlFor(c.Kind)).Unix()
+	now := time.Now()
+	c.Iat = now.Unix()
+	c.Exp = now.Add(ttlFor(c.Kind)).Unix()
 
 	payload, _ := json.Marshal(c)
 	encoded := base64.RawURLEncoding.EncodeToString(payload)

@@ -31,8 +31,9 @@ type FieldBlock struct {
 	KeyPrefix string `json:"key_prefix,omitempty"`
 
 	// RequiredDoc = dokumen pendukung blok ini. Ikut ditawarkan saat supplier
-	// mengajukan perubahan, tetapi tidak dipaksa: berkasnya belum tentu berubah
-	// hanya karena salah satu kolomnya berubah. Kosong berarti tidak ada.
+	// mengajukan perubahan; kapan berkasnya WAJIB diganti dihitung
+	// vendor.DocNeedsForChange dari kolom yang benar-benar berubah. Kosong
+	// berarti tidak ada.
 	RequiredDoc string `json:"required_doc,omitempty"`
 
 	// DocHint menjelaskan ke supplier kenapa dokumennya diminta.

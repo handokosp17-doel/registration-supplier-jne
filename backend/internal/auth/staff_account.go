@@ -104,8 +104,48 @@ func staffMustChangePassword(username string) (bool, error) {
 	return wajib, err
 }
 
-// StaffPasswordGate menahan akun staf yang masih memakai password default.
-// Yang tetap lolos hanya membaca identitas sendiri dan mengganti password.
+// staffSessionValid menjawab apakah sesi staf yang tandatangannya sah masih
+// boleh dipakai, menurut akunnya SEKARANG — bukan menurut isi token.
+//
+// Token staf tidak disimpan di server, jadi tanpa pemeriksaan ini token yang
+// sudah terbit tetap berlaku sampai kedaluwarsa walaupun:
+//
+//	akunnya dinonaktifkan atau dihapus superadmin,
+//	role-nya diturunkan (token masih membawa role lama),
+//	passwordnya diganti karena dicurigai bocor,
+//	username-nya dipakai ulang oleh akun lain.
+//
+// Semuanya ditutup di satu query per permintaan. sessions_valid_after diisi
+// saat password diganti dan saat superadmin mengubah username, role, atau
+// status aktif; created_at menutup username yang dipakai ulang. Token yang
+// terbit sebelum iat ada (iat 0) selalu ditolak — sekali login ulang sesudah
+// versi ini dipasang.
+func staffSessionValid(username, role string, iat int64) (mustChange bool, ok bool, err error) {
+	var active, activated bool
+	var dbRole string
+	var validAfter int64
+	err = database.DB.QueryRow(`
+		SELECT role, active, activated, must_change_password,
+		       FLOOR(EXTRACT(EPOCH FROM GREATEST(COALESCE(sessions_valid_after, created_at), created_at)))::bigint
+		  FROM admin_users WHERE username = $1`, username).
+		Scan(&dbRole, &active, &activated, &mustChange, &validAfter)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if !active || !activated || dbRole != role || iat < validAfter {
+		return false, false, nil
+	}
+	return mustChange, true, nil
+}
+
+// StaffPasswordGate memeriksa ulang akun di balik setiap sesi staf
+// (staffSessionValid), lalu menahan akun yang masih memakai password default.
+// Yang tetap lolos dari tahanan password default hanya membaca identitas
+// sendiri dan mengganti password — pemeriksaan akunnya tetap berlaku untuk
+// keduanya.
 func StaffPasswordGate() gin.HandlerFunc {
 	bebas := map[string]bool{
 		"/api/auth/me":       true,
@@ -113,13 +153,20 @@ func StaffPasswordGate() gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		if bebas[c.FullPath()] {
-			c.Next()
+		wajib, ok, err := staffSessionValid(Username(c), Role(c), c.GetInt64(ctxIat))
+		if err != nil || !ok {
+			// Gagal membaca akunnya diperlakukan sama dengan akun yang tidak
+			// sah: yang tidak diketahui tidak diloloskan. Cookie-nya dibuang
+			// supaya peramban tidak terus mengirim token yang sudah mati.
+			if err != nil {
+				log.Printf("periksa sesi staf gagal: user=%q: %v", Username(c), err)
+			}
+			clearSession(c, KindStaff)
+			httpx.AbortUnauthorized(c)
 			return
 		}
-		wajib, err := staffMustChangePassword(Username(c))
-		if err != nil {
-			httpx.AbortUnauthorized(c)
+		if bebas[c.FullPath()] {
+			c.Next()
 			return
 		}
 		if wajib {
@@ -173,7 +220,8 @@ func StaffChangePassword(c *gin.Context) {
 		return
 	}
 	if _, err := database.DB.Exec(
-		`UPDATE admin_users SET password_hash = $1, must_change_password = FALSE WHERE username = $2`,
+		`UPDATE admin_users SET password_hash = $1, must_change_password = FALSE,
+		        sessions_valid_after = now() WHERE username = $2`,
 		string(hash), username); err != nil {
 		httpx.Internal(c, "auth.StaffChangePassword", err)
 		return

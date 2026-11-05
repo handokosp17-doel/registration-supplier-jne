@@ -950,7 +950,10 @@ cek("panel antrean tidak menghitung yang dibatalkan", /superseded/i.test(stuckQ)
 // verifikasi tetap harus terkirim semuanya.
 cek("kode aktivasi berjenis verify", /SendAsyncKind\(to, KindVerify/.test(tpl), true);
 cek("reset password berjenis reset", /SendAsyncKind\(to, KindReset/.test(tpl), true);
-cek("hanya dua email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 2);
+// Aktivasi akun staf ikut berjenis: tautan yang dikirim ulang menghanguskan
+// yang lama, jadi email lamanya pun tidak perlu terkirim lagi.
+cek("aktivasi akun staf berjenis staff activation", /SendAsyncKind\(to, KindStaffActivation/.test(tpl), true);
+cek("hanya tiga email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 3);
 cek("email lain tetap berdiri sendiri", (tpl.match(/\tSendAsync\(/g) ?? []).length > 5, true);
 
 // Enqueue lama harus tetap bekerja tanpa jenis — dipakai belasan template.
@@ -1153,9 +1156,10 @@ cek("berhenti lebih awal bila tak ada yang tersisa", /if len\(keys\) == 0 \{\n\t
 cek("pengajuan supplier tetap dijaga", /RequiredDocsFor\(keys\)/.test(fn), true);
 cek("alasan pembedaannya tertulis", /verifikator BARU SAJA memegang/.test(regGo), true);
 
-// Sisi supplier hanya menganjurkan, tidak menahan — dan hanya saat mengajukan.
+// Sisi supplier: berkas yang diwajibkan perubahan diperingatkan di data yang
+// memicunya, bukan hanya di baris dokumen jauh di bawah.
 const sup4 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
-cek("anjuran dokumen hanya saat mengajukan", /picked(All)?\.some\(\(k\) => blockOwns\(b, k\)\)/.test(sup4), true);
+cek("peringatan dokumen wajib dipasang di data yang diubah", /selecting && wajibKarena\(f\.key\)\.length > 0/.test(sup4), true);
 
 // ── Perubahan yang menambah dokumen wajib ─────────────────────────────
 //
@@ -1197,7 +1201,8 @@ cek("pemilik dokumen baru ikut terkirim", /if \(d\.owner\) owners\[d\.key\] = d\
 const daftarStaf = fs.readFileSync("app/internal/page.tsx", "utf8");
 cek("permintaan ubah data tampil sebagai Review bagi pemutusnya",
     (daftarStaf.match(/const actionable = submitted \|\| \(status === "edit_pending" && canDecide\);/g) ?? []).length, 2);
-cek("kalimatnya menganjurkan, bukan mewajibkan", /bila tidak berubah, biarkan saja/.test(sup4), true);
+cek("kalimatnya menyuruh unggah ulang, bukan 'biarkan saja'",
+    /juga bila berkasnya sama/.test(sup4) && !/bila tidak berubah, biarkan saja/.test(sup4), true);
 
 // ── Key sekolom dikenali di SELURUH rantai ────────────────────────────
 //
@@ -1628,8 +1633,11 @@ cek("tidak bisa menghapus akun sendiri", /Anda tidak bisa menghapus akun Anda se
 // Akun nonaktif tidak bisa login, dan penolakannya tidak membocorkan bahwa
 // usernamenya ada.
 cek("login membaca kolom active",
-    /SELECT password_hash, role, active FROM admin_users/.test(
+    /SELECT password_hash, role, active,[\s\S]{0,80}FROM admin_users WHERE username = \$1/.test(
       fs.readFileSync("../backend/internal/auth/store.go", "utf8")), true);
+cek("akun nonaktif ditolak dengan pesan password salah",
+    /if !staff\.Active \{[\s\S]{0,300}httpx\.Unauthorized\(c, "Username atau password salah"\)/.test(
+      fs.readFileSync("../backend/internal/auth/staff_handler.go", "utf8")), true);
 cek("akun nonaktif ditolak", /if !staff\.Active \{/.test(staffHSA), true);
 cek("pesannya sama dengan password salah",
     (staffHSA.match(/httpx\.Unauthorized\(c, "Username atau password salah"\)/g) ?? []).length, 3);
@@ -2743,7 +2751,7 @@ const docsLibBerkas = fs.readFileSync("lib/documents.ts", "utf8");
 // Dua pintu, dua pemeriksaan berbeda. Satu pintu untuk keduanya berarti satu
 // kekeliruan izin membocorkan seluruh dokumen setiap supplier.
 cek("pintu staf di balik StaffOnly",
-    /g := r\.Group\("\/api", auth\.StaffOnly\(\)\)[\s\S]*g\.GET\("\/files\/:name", func\(c \*gin\.Context\) \{ storage\.Serve\(c, c\.Param\("name"\)\) \}\)/.test(routerBerkas), true);
+    /g := r\.Group\("\/api", auth\.StaffOnly\(\), auth\.StaffPasswordGate\(\)\)[\s\S]*g\.GET\("\/files\/:name", func\(c \*gin\.Context\) \{ storage\.Serve\(c, c\.Param\("name"\)\) \}\)/.test(routerBerkas), true);
 cek("pintu supplier di balik VendorOnly",
     /g := r\.Group\("\/api", auth\.VendorOnly\(\)[\s\S]*g\.GET\("\/vendor\/files\/:name", vendor\.ServeOwnedFile\)/.test(routerBerkas), true);
 cek("supplier hanya boleh berkas miliknya",
@@ -2964,12 +2972,17 @@ for (const [halaman, berkas] of Object.entries({
   "reset password": "app/supplier/reset-password/page.tsx",
   "ganti password": "app/supplier/change-password/page.tsx",
   "masuk staf": "app/internal/login/page.tsx",
-  "akun superadmin": "app/internal/admin/page.tsx",
 })) {
   const isi = fs.readFileSync(berkas, "utf8");
   cek(`halaman ${halaman} memakainya`,
       /<PasswordInput|<PasswordField/.test(isi) && !/type="password"/.test(isi), true);
 }
+// Halaman akun superadmin tidak lagi meminta password sama sekali: akun baru
+// memakai password default dan tautan aktivasi lewat email, lalu pemiliknya
+// wajib membuat password sendiri. Yang dijaga tinggal: tidak ada kotak
+// password telanjang di sana.
+cek("halaman akun superadmin tanpa kotak password telanjang",
+    /type="password"/.test(fs.readFileSync("app/internal/admin/page.tsx", "utf8")), false);
 // Tidak ada satu pun kotak password telanjang yang tersisa di seluruh layar.
 const layarPassword = [];
 (function sisirLayar(dir) {
@@ -3965,9 +3978,9 @@ console.log("\nAudit log:");
   }
   // POST yang tidak mengubah apa pun (readOnlyPOST) memang tidak dicatat.
   const bacaSaja = new Set([.../var readOnlyPOST = map\[string\]bool\{([\s\S]*?)\n\}/.exec(acGo)?.[1]
-    .matchAll(/"([^"]+)": true/g) ?? []].map((m) => `POST ${m[1]}`));
+    .matchAll(/"([^"]+)":\s*true/g) ?? []].map((m) => `POST ${m[1]}`));
   cek("POST baca-saja hanya pratinjau dokumen wajib",
-      [...bacaSaja], ["POST /api/vendor/registrations/:id/edit-requests/doc-needs"]);
+      [...bacaSaja], ["POST /api/vendor/registrations/:id/edit-requests/doc-needs", "POST /api/vendors/:id/correction/doc-needs"]);
   const tanpaNama = (src) => rutePenuh.filter((r) => !bacaSaja.has(r) && !src.includes(`"${r}":`));
   cek(`semua rute pengubah punya nama aksi (${rutePenuh.length})`, tanpaNama(acGo), []);
   cek("mutasi: rute tanpa nama tertangkap", tanpaNama(acGo.replace('"POST /api/vendors/:id/review":', '"X":')).length, 1);
@@ -4141,7 +4154,7 @@ console.log("\nDropdown (Pengaturan → Dropdown):");
   cek("ganti berkas dari verifikator diajukan, bukan dipasang",
       /if CorrectionNeedsApproval\(auth\.Role\(c\)\) \{\n\t\tproposeDocumentCorrection\(/.test(kd), true);
   cek("isi usulan diperiksa lalu transaksinya dibatalkan",
-      /lama, err := writeField\(tx, v\.ID/.test(kr) && /_ = tx\.Rollback\(\)\n\n\tif len\(changes\) == 0/.test(kr), true);
+      /lama, err := writeField\(tx, v\.ID/.test(kr) && /_ = tx\.Rollback\(\)\n[\s\S]{0,400}?\n\tif len\(changes\) == 0/.test(kr), true);
   cek("keputusan hanya di grup superadmin",
       /a\.POST\("\/corrections\/:id\/decision", vendor\.DecideCorrectionRequest\)/.test(rt), true);
   cek("pengusul tidak memutuskan usulannya sendiri", /strings\.EqualFold\(penyetuju, oleh\)/.test(kr), true);
@@ -4269,6 +4282,72 @@ console.log("\nRole & akses, nilai lama saat dicek ulang, export:");
   cek("dasar tanggal bawaan pengajuan pertama", /f := Filter\{Basis: BasisSubmitted\}/.test(ft), true);
   cek("pengajuan pertama tidak ikut bergeser", /CREATE TRIGGER vendors_first_submitted/.test(mg), true);
   cek("panel export mengirim dasarnya", /query\.set\("by", by\);/.test(exp), true);
+}
+
+{
+  console.log("\nBerkas wajib ikut perubahan data, alasan tambah vs ubah:");
+  const dn = fs.readFileSync("../backend/internal/vendor/docneeds.go", "utf8");
+  const cg = fs.readFileSync("../backend/internal/vendor/correction.go", "utf8");
+  const cd = fs.readFileSync("../backend/internal/vendor/correction_docs.go", "utf8");
+  const crq = fs.readFileSync("../backend/internal/vendor/correction_request.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const sff = fs.readFileSync("components/StaffFieldFix.tsx", "utf8");
+  const sup = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+
+  // Nama/alamat/nomor NPWP yang berganti menuntut kartu NPWP terbaru — dari
+  // supplier maupun tim internal, satu hitungan.
+  cek("kolom kartu NPWP", /npwpCardCols = \[\]string\{"vendor\.npwp_name", "vendor\.npwp_address", "vendor\.npwp_16", "vendor\.npwp_nitku"\}/.test(dn), true);
+  cek("kartu NPWP hanya bila isinya benar-benar berganti",
+      /strings\.TrimSpace\(x\) != strings\.TrimSpace\(npwpCardValue\(v, k\)\)/.test(dn), true);
+  cek("edit internal memeriksa berkas wajib sebelum diajukan/diterapkan",
+      /docs, ok := saveCorrectionSwaps\(c, v, needs, files\)\n\tif !ok \{\n\t\treturn\n\t\}\n\n\tstaf := auth\.Username\(c\)\n\tif CorrectionNeedsApproval/.test(cg), true);
+  cek("kurang satu berkas ditolak", /if files\[n\.Key\] == nil \{\n\t\t\tkurang = append/.test(cd), true);
+  cek("edit internal juga menuntut dokumen yang BARU menjadi wajib (mis. SPPKP)",
+      /New:\s+n\.ReplaceDocID <= 0/.test(cd) && /if d\.DocumentID <= 0 \{\n\t\t\tf, err := insertCorrectionDocument/.test(cg), true);
+  cek("dokumen baru dari edit internal ditolak bila sudah ada", /if ada > 0 \{/.test(cd), true);
+  cek("berkas dipasang di transaksi yang sama dengan kolomnya",
+      /replaceDocumentFile\(tx, id, key, d\.FileName, d\.StoredName, false\)/.test(cg), true);
+  cek("berkas lama baru dibuang setelah commit", /tx\.Commit\(\); err != nil \{\n\t\treturn nil, err\n\t\}\n\tfor _, s := range buangLama/.test(cg), true);
+  cek("usulan menyimpan berkasnya", /ADD COLUMN IF NOT EXISTS documents JSONB/.test(mg) &&
+      /\(vendor_id, kind, fields, before_values, changes, documents, requested_by, requested_role\)/.test(crq), true);
+  cek("usulan ditolak membuang berkasnya", /storage\.Remove\(stored\)\n\t\t\}\n\t\tremoveSwapFiles\(docs\)/.test(crq), true);
+  cek("kotak edit internal menahan simpan tanpa berkas", /disabled=\{busy \|\| kurangBerkas\.length > 0\}/.test(sff), true);
+  cek("kotak edit internal mengirim kolom & berkas bersama", /form\.append\(n\.key, docFiles\[n\.key\]\)/.test(sff), true);
+
+  // Alasan data baru ditanyakan sebagai "ditambahkan", bukan "diubah".
+  cek("alasan tambah dibedakan dari ubah", /const tambah = isNewRowKey\(groupKey\);/.test(sup) &&
+      /Kenapa data ini perlu ditambahkan\?/.test(sup), true);
+}
+
+{
+  console.log("\nSesi staf: tetap masuk saat membuka halaman login, dicabut saat akunnya berubah:");
+  const sa = fs.readFileSync("../backend/internal/auth/staff_account.go", "utf8");
+  const tk = fs.readFileSync("../backend/internal/auth/token.go", "utf8");
+  const us = fs.readFileSync("../backend/internal/admin/users.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const aa = fs.readFileSync("lib/adminAuth.ts", "utf8");
+  const ag = fs.readFileSync("lib/useAuthGuard.ts", "utf8");
+  const lp = fs.readFileSync("app/internal/login/page.tsx", "utf8");
+
+  // Server: akun diperiksa ulang di SETIAP permintaan staf, juga /auth/me.
+  cek("token membawa waktu terbit", /c\.Iat = now\.Unix\(\)/.test(tk), true);
+  cek("akun diperiksa sebelum pengecualian /auth/me",
+      /staffSessionValid\(Username\(c\), Role\(c\), c\.GetInt64\(ctxIat\)\)[\s\S]{0,700}if bebas\[c\.FullPath\(\)\]/.test(sa), true);
+  cek("nonaktif, belum aktivasi, role berubah, atau terbit sebelum dicabut → ditolak",
+      /if !active \|\| !activated \|\| dbRole != role \|\| iat < validAfter \{/.test(sa), true);
+  cek("username dipakai ulang tertutup created_at", /GREATEST\(COALESCE\(sessions_valid_after, created_at\), created_at\)/.test(sa), true);
+  cek("sesi ditolak menghapus cookie-nya", /clearSession\(c, KindStaff\)\n\t\t\thttpx\.AbortUnauthorized\(c\)/.test(sa), true);
+  cek("ganti password mencabut sesi lain", /must_change_password = FALSE,\s+sessions_valid_after = now\(\)/.test(sa), true);
+  cek("superadmin mengubah username/role/aktif mencabut sesi",
+      /CASE WHEN username <> \$1 OR role <> \$2 OR active <> \$4\s+THEN now\(\)/.test(us), true);
+  cek("kolom pencabutan ada", /ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ/.test(mg), true);
+
+  // Layar: penanda dipulihkan dari server, bukan ditebak.
+  cek("sesi dipulihkan lewat /api/auth/me", /apiFetch\("\/api\/auth\/me"/.test(aa) && /restoreAdminSession\(\)/.test(ag), true);
+  cek("halaman login mengantar yang masih masuk ke dashboard", /restoreAdminSession\(\)\.then[\s\S]{0,120}router\.replace\(tujuan/.test(lp), true);
+  cek("logout menunggu server sebelum pindah halaman", /export function clearAdminSession\(\): Promise<void>/.test(aa), true);
+  cek("?next= hanya satu-asal di area staf",
+      /raw\.startsWith\("\/\/"\)/.test(aa) && /url\.origin !== window\.location\.origin/.test(aa) && /safeStaffNext\(next\)/.test(lp), true);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

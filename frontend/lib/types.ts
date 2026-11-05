@@ -571,6 +571,19 @@ export interface CorrectionRequest {
   changes: { field_key: string; label: string; old_value: string; new_value: string }[];
   /** Berkas usulan (kind document), bisa dibuka sebelum diputuskan. */
   stored_name?: string;
+  /**
+   * Berkas yang wajib ikut edit kolom (kind fields) — kartu NPWP untuk nama
+   * NPWP yang diedit, buku rekening untuk nomor rekening, SPPKP untuk Status
+   * PKP yang menjadi PKP. key = field_key barisnya di changes.
+   */
+  documents?: {
+    key?: string;
+    document_id: number;
+    label: string;
+    old_file_name: string;
+    file_name: string;
+    stored_name: string;
+  }[];
   requested_by: string;
   requested_role: string;
   requested_role_label: string;

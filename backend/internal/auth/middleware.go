@@ -19,6 +19,7 @@ const (
 	ctxKind = "auth_kind"
 	ctxRole = "auth_role"
 	ctxUID  = "auth_uid"
+	ctxIat  = "auth_iat"
 )
 
 // StaffOnly hanya meloloskan akun internal JNE (admin & reviewer).
@@ -92,6 +93,7 @@ func requireKind(kind string) gin.HandlerFunc {
 		c.Set(ctxKind, claims.Kind)
 		c.Set(ctxRole, claims.Role)
 		c.Set(ctxUID, claims.UID)
+		c.Set(ctxIat, claims.Iat)
 		c.Next()
 	}
 }

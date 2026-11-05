@@ -165,6 +165,7 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// kepala vendor/correction.go dan vendor/correction_request.go.
 	g.PUT("/vendors/:id/correction", vendor.Correct)
 	g.POST("/vendors/:id/correction/document", vendor.CorrectDocument)
+	g.POST("/vendors/:id/correction/doc-needs", vendor.PreviewCorrectionDocNeeds)
 	// Edit dari tim verifikator menunggu persetujuan superadmin. Daftarnya
 	// terbuka untuk semua staf (pengusul perlu tahu usulannya sampai di mana);
 	// keputusannya di grup /admin.

@@ -23,10 +23,69 @@ export function markAdminSession() {
   writeSession("staff", ADMIN_SESSION_KEY, "1");
 }
 
-/** Keluar: hapus penanda, dan minta server menghapus cookie sesinya. */
-export function clearAdminSession() {
+/**
+ * Keluar: hapus penanda, dan minta server menghapus cookie sesinya.
+ *
+ * Pindah ke halaman login SESUDAH janji ini selesai. Halaman login memulihkan
+ * sesi dari cookie (restoreAdminSession); bila cookie-nya belum terhapus saat
+ * halaman itu bertanya, staf yang baru menekan Logout diantar balik ke
+ * dashboard.
+ */
+export function clearAdminSession(): Promise<void> {
   clearSession("staff");
-  void apiFetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
+  return apiFetch("/api/auth/logout", { method: "POST", keepalive: true })
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+/**
+ * Memulihkan penanda sesi dari server.
+ *
+ * Penandanya tinggal di sessionStorage, jadi tab baru — atau alamat yang
+ * diketik ulang — tidak membawanya, padahal cookie sesinya masih berlaku di
+ * peramban yang sama. Tanpa ini, staf yang masih masuk dilempar ke halaman
+ * login seakan sudah keluar.
+ *
+ * Yang memutuskan tetap server: /api/auth/me hanya menjawab 200 untuk cookie
+ * staf yang sah DAN akun yang masih aktif dengan role yang sama (lihat
+ * auth.staffSessionValid). Selain itu penandanya dihapus dan hasilnya null.
+ */
+export async function restoreAdminSession(): Promise<{ mustChangePassword: boolean } | null> {
+  try {
+    const res = await apiFetch("/api/auth/me", { cache: "no-store" });
+    if (!res.ok) {
+      clearSession("staff");
+      return null;
+    }
+    const data = (await res.json().catch(() => ({}))) as { must_change_password?: boolean };
+    markAdminSession();
+    return { mustChangePassword: Boolean(data.must_change_password) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tujuan sesudah login (?next=), hanya bila aman: alamat satu-asal di dalam
+ * area staf. Selain itu null — termasuk "//situs-lain", "/\\situs-lain",
+ * dan "https://…". Tanpa penyaringan ini ?next= menjadi open redirect: tautan
+ * login asli JNE yang mengantar staf ke halaman tiruan sesudah masuk.
+ */
+export function safeStaffNext(raw: string | null): string | null {
+  if (!raw || typeof window === "undefined") return null;
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return null;
+  let url: URL;
+  try {
+    url = new URL(raw, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== window.location.origin) return null;
+  const gate = staffUrl();
+  if (url.pathname !== gate && !url.pathname.startsWith(gate + "/")) return null;
+  // Kembali ke halaman login atau aktivasi tidak ada artinya.
+  if (url.pathname.startsWith(staffUrl("/login")) || url.pathname.startsWith(staffUrl("/activate"))) return null;
+  return url.pathname + url.search;
 }
 
 /**

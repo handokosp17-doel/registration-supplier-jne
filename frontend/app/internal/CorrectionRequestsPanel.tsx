@@ -45,7 +45,13 @@ function waktu(s: string | null): string {
   const d = new Date(s);
   return Number.isNaN(d.getTime())
     ? s
-    : d.toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
 }
 
 export default function CorrectionRequestsPanel({
@@ -68,7 +74,10 @@ export default function CorrectionRequestsPanel({
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
-  const [confirm, setConfirm] = useState<{ req: CorrectionRequest; approve: boolean } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    req: CorrectionRequest;
+    approve: boolean;
+  } | null>(null);
 
   const scoped = vendorId !== undefined;
 
@@ -172,32 +181,36 @@ export default function CorrectionRequestsPanel({
               </div>
 
               <ul className="mt-2.5 divide-y divide-jne-border/40 overflow-hidden rounded-lg border border-jne-border">
-                {req.changes.map((f) => (
-                  <li key={f.field_key} className="bg-amber-50/30 px-3 py-2">
-                    <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
-                        {displayCountry(f.label, f.old_value) || "(kosong)"}
-                      </span>
-                      <span className="text-zinc-300">→</span>
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
-                        {req.kind === "document"
-                          ? `berkas baru: ${f.new_value}`
-                          : displayCountry(f.label, f.new_value) || "(kosong)"}
-                      </span>
-                      {req.kind === "document" && req.stored_name && (
-                        <a
-                          href={staffFileUrl(req.stored_name)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-semibold text-jne-red hover:underline"
-                        >
-                          Lihat berkas
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                ))}
+                {req.changes.map((f) => {
+                  // Berkas yang ikut edit kolom: bisa dibuka seperti usulan ganti dokumen.
+                  const ikut = req.documents?.find((d) => (d.key || `document.${d.document_id}`) === f.field_key);
+                  const berkas = req.kind === "document" || Boolean(ikut);
+                  const tautan = ikut?.stored_name || (req.kind === "document" ? req.stored_name : "");
+                  return (
+                    <li key={f.field_key} className="bg-amber-50/30 px-3 py-2">
+                      <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
+                          {displayCountry(f.label, f.old_value) || "(kosong)"}
+                        </span>
+                        <span className="text-zinc-300">→</span>
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                          {berkas ? `berkas baru: ${f.new_value}` : displayCountry(f.label, f.new_value) || "(kosong)"}
+                        </span>
+                        {tautan && (
+                          <a
+                            href={staffFileUrl(tautan)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-jne-red hover:underline"
+                          >
+                            Lihat berkas
+                          </a>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
 
               {req.status !== "pending" && (
