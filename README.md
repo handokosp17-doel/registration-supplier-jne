@@ -24,150 +24,243 @@ paralel, lalu data yang disetujui diekspor ke Excel format Oracle Fusion.
 
 ## Install di laptop baru
 
+Panduan ini ditulis untuk orang yang **belum pernah ngoding**. Ikuti urut dari
+atas ke bawah, jangan lompat. Setiap langkah ditutup dengan bagian
+**✅ Berhasil kalau…** — kalau hasilnya tidak sama, berhenti dulu dan cek
+[Masalah yang sering muncul](#masalah-yang-sering-muncul).
+
+**Yang dibutuhkan:**
+
+- Laptop Mac atau Windows 10/11, RAM minimal 8 GB, ruang kosong minimal 10 GB.
+- Internet lancar (pertama kali akan mengunduh sekitar 2–3 GB).
+- Waktu sekitar **45–90 menit** untuk pertama kali. Berikutnya cukup 1 menit.
+- Hak admin di laptop (untuk memasang aplikasi).
+
+### Kamus kecil
+
+| Istilah | Artinya |
+| --- | --- |
+| **Terminal** | Jendela hitam/putih tempat mengetik perintah. Di Windows, panduan ini memakai **Git Bash**. |
+| **Perintah** | Satu baris teks di dalam kotak abu-abu seperti `git --version`. Salin, tempel ke terminal, lalu tekan **Enter**. |
+| **Folder proyek** | Folder `registration-supplier-jne` hasil langkah 2. Hampir semua perintah dijalankan dari sini. |
+| **Docker** | Aplikasi yang menjalankan database, penyimpanan dokumen, email palsu, dan backend tanpa perlu memasangnya satu per satu. |
+| **Backend / Frontend** | Backend = "mesin" di belakang layar (port 8080). Frontend = tampilan web yang dibuka di browser (port 3000). |
+| `localhost` | Artinya "laptop ini sendiri". `http://localhost:3000` hanya bisa dibuka dari laptop yang menjalankannya. |
+
+**Cara menjalankan perintah di terminal:**
+
+1. Salin perintahnya (hanya teksnya, tanpa tulisan setelah tanda `#` — itu
+   catatan, boleh ikut tersalin, tidak berpengaruh).
+2. Tempel ke terminal: Mac `Cmd + V`; Git Bash klik kanan → **Paste** atau
+   `Shift + Insert`.
+3. Tekan **Enter**, lalu **tunggu** sampai baris ketik muncul lagi (di Mac
+   biasanya diakhiri `%`, di Git Bash diakhiri `$`). Selama belum muncul,
+   perintahnya masih berjalan — jangan diketik apa-apa dulu.
+4. Teks yang diawali `→` di panduan ini adalah contoh hasil yang muncul, **bukan**
+   untuk diketik.
+
 ### Gambaran: apa saja yang akan jalan
 
-| Komponen | Jalan di | Port di laptop |
+| Komponen | Jalan di | Alamat / port |
 | --- | --- | --- |
-| PostgreSQL (`db`) | Docker | 5432 |
+| PostgreSQL, database (`db`) | Docker | 5432 |
 | SeaweedFS, penyimpanan dokumen (`objectstore`) | Docker | 8333 |
-| Mailpit, penangkap email (`mailpit`) | Docker | 1025 (SMTP), 8025 (web) |
-| Backend Go (`backend`) | Docker | 8080 |
-| Frontend Next.js | langsung di laptop (`npm run dev`) | 3000 |
+| Mailpit, kotak masuk email palsu (`mailpit`) | Docker | http://localhost:8025 |
+| Backend Go (`backend`) | Docker | http://localhost:8080 |
+| Frontend Next.js | langsung di laptop (`npm run dev`) | http://localhost:3000 |
 
-Semuanya jalan di Docker **kecuali frontend**. Port di atas harus kosong.
-Kalau laptop sudah punya Postgres lain di port 5432, matikan dulu.
+Semua jalan di Docker **kecuali frontend**. Kelima port di atas harus tidak
+dipakai aplikasi lain.
 
-### 1. Yang perlu dipasang dulu
+### Langkah 0 — Buka terminal
 
-| Aplikasi | Versi | Untuk |
-| --- | --- | --- |
-| [Git](https://git-scm.com/downloads) | bebas | mengambil kode |
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | terbaru | database, storage, email, backend |
-| [Node.js](https://nodejs.org/) | **20.9 atau lebih baru** (disarankan 22/24 LTS) | frontend |
-| [Go](https://go.dev/dl/) | 1.25 | *opsional*, hanya bila backend dijalankan tanpa Docker |
+**Mac:** tekan `Cmd + Spasi`, ketik `Terminal`, tekan Enter.
 
-Buka Docker Desktop dan tunggu sampai ikon paus di menu bar atau taskbar
-berhenti berputar. Setelah itu cek semuanya dari terminal:
+**Windows:** pasang Git dulu (langkah 1a di bawah), lalu klik tombol Start,
+ketik `Git Bash`, buka. **Pakai Git Bash, bukan Command Prompt atau
+PowerShell** — semua perintah di panduan ini ditulis untuk Git Bash.
+
+### Langkah 1 — Pasang aplikasi yang dibutuhkan
+
+Pasang keempatnya. Setelah semuanya terpasang, **tutup terminal lalu buka
+lagi**, supaya terminal mengenali aplikasi yang baru dipasang.
+
+**1a. Git** — untuk mengambil kode.
+- Mac: di terminal ketik `git --version`. Kalau muncul jendela "install
+  command line developer tools", klik **Install** dan tunggu selesai.
+- Windows: unduh dari https://git-scm.com/download/win, jalankan, klik
+  **Next** terus sampai **Finish** (pilihan bawaannya sudah benar).
+
+**1b. Docker Desktop** — https://www.docker.com/products/docker-desktop/
+- Mac: pilih **Apple Silicon** (Mac M1/M2/M3/M4) atau **Intel** — cek di menu
+  Apple → **About This Mac**, baris "Chip". Buka file `.dmg`, seret ikon
+  Docker ke folder Applications.
+- Windows: jalankan installer, centang **Use WSL 2** bila ditanya, lalu
+  restart laptop bila diminta. Kalau muncul pesan WSL perlu diperbarui, buka
+  PowerShell sebagai administrator dan jalankan `wsl --update`.
+- Buka aplikasi Docker Desktop. Boleh lewati login (**Skip**). Tunggu sampai
+  tulisan di pojok kiri bawah menjadi **Engine running** (hijau).
+- Docker Desktop **harus menyala** setiap kali aplikasi ini dipakai.
+
+**1c. Node.js** — https://nodejs.org/ → unduh versi **LTS** (tombol yang
+kiri/hijau). Jalankan installer, klik **Next/Continue** terus sampai selesai.
+Versi minimal 20.9.
+
+**1d. Visual Studio Code** (editor teks untuk mengubah file konfigurasi) —
+https://code.visualstudio.com/ → unduh, pasang.
+
+**Cek semuanya** — buka terminal baru, jalankan satu per satu:
 
 ```bash
-git --version
-docker --version
-docker compose version
-node -v          # harus v20.9 atau lebih baru
+git --version            # → git version 2.x.x
+docker --version         # → Docker version 2x.x.x
+docker compose version   # → Docker Compose version v2.x.x
+node -v                  # → v22.x.x (harus v20.9 atau lebih baru)
+npm -v                   # → 10.x.x
 ```
 
-### 2. Ambil kode
+**✅ Berhasil kalau** kelima perintah menampilkan nomor versi. Kalau muncul
+`command not found` / `is not recognized`, aplikasinya belum terpasang atau
+terminalnya belum dibuka ulang.
+
+### Langkah 2 — Ambil kode
+
+Masuk ke folder Documents, lalu unduh kodenya:
 
 ```bash
+cd ~/Documents
 git clone https://github.com/FadhilNurA/registration-supplier-jne.git
 cd registration-supplier-jne
 ```
 
-Semua perintah berikutnya dijalankan dari folder ini (root repo), kecuali
-disebut lain.
+Kalau repo-nya privat, Git akan meminta login GitHub — ikuti jendela yang
+muncul. Tanpa akses ke repo, minta pemiliknya menambahkan akun GitHub Anda.
 
-### 3. Siapkan file konfigurasi
+**✅ Berhasil kalau** perintah `ls` menampilkan antara lain `backend`,
+`frontend`, `docker-compose.yml`, dan `README.md`.
 
-Ada tiga file yang perlu disalin dari contohnya. File hasil salinan sudah
-di-`.gitignore`, jadi tidak ikut ter-commit.
+> Setiap kali membuka terminal baru untuk proyek ini, masuk dulu ke foldernya:
+> `cd ~/Documents/registration-supplier-jne`
+
+### Langkah 3 — Siapkan file konfigurasi
+
+Aplikasi membaca pengaturannya dari tiga file. Contohnya sudah ada; tinggal
+disalin. Jalankan dari folder proyek:
 
 ```bash
-cp .env.example .env                          # variabel Docker Compose (database & storage)
-cp backend/.env.example backend/.env          # konfigurasi backend
-cp frontend/.env.example frontend/.env.local  # konfigurasi frontend
+cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
 ```
 
-> Windows (Command Prompt): ganti `cp` dengan `copy`, dan `/` dengan `\`.
+Perintah ini tidak menampilkan apa-apa bila berhasil — itu normal.
 
-| File | Gunanya |
-| --- | --- |
-| `.env` (root) | Dibaca Docker Compose untuk membuat database & storage. **Wajib ada.** Tanpanya `docker compose up` langsung berhenti. |
-| `backend/.env` | Konfigurasi backend: password akun staf, SMTP, dsb. Untuk lokal tidak perlu diubah. |
-| `frontend/.env.local` | Memberi tahu frontend alamat backend (`BACKEND_URL=http://localhost:8080`). Untuk lokal tidak perlu diubah. |
+| File | Gunanya | Perlu diubah? |
+| --- | --- | --- |
+| `.env` (di folder proyek) | Password database & storage untuk Docker. | **Ya, 2 baris** (di bawah). |
+| `backend/.env` | Pengaturan backend: password akun staf, email, dll. | Tidak, untuk pemakaian lokal. |
+| `frontend/.env.local` | Alamat backend untuk frontend. | Tidak. |
 
-Lalu buka `.env` (yang di root) dan ganti dua nilai placeholder ini dengan
-password buatan sendiri:
+**Ubah 2 password di `.env`:**
 
-```
-POSTGRES_PASSWORD=...   # password database
-S3_SECRET_KEY=...       # kunci storage dokumen
-```
+1. Buka folder proyek di VS Code:
+   ```bash
+   code .
+   ```
+   Kalau `code` tidak dikenal: buka VS Code → **File → Open Folder…** → pilih
+   folder `Documents/registration-supplier-jne`.
+2. Di panel kiri VS Code, klik file **`.env`** (paling atas, bukan
+   `.env.example`). File berawalan titik memang tersembunyi di Finder/Explorer
+   — itulah sebabnya dibuka lewat VS Code.
+3. Ganti teks setelah tanda `=` pada dua baris ini dengan password buatan
+   sendiri:
+   ```
+   POSTGRES_PASSWORD=ganti-dengan-password-kuat
+   S3_SECRET_KEY=ganti-dengan-secret-kuat
+   ```
+   Contoh: `POSTGRES_PASSWORD=RahasiaLokal2026`.
+   - Pakai **huruf dan angka saja** — tanpa spasi, tanpa `@ # / : % "`.
+   - Tidak perlu diingat; password ini hanya dipakai Docker di laptop Anda.
+4. Simpan: `Cmd + S` (Mac) atau `Ctrl + S` (Windows).
 
-Nilai lainnya (`POSTGRES_USER`, `POSTGRES_DB`, `S3_ACCESS_KEY`, …) boleh
-dibiarkan untuk pemakaian lokal. Arti setiap variabel ada di bagian
-[Konfigurasi (environment variable)](#konfigurasi-environment-variable).
+> ⚠️ `POSTGRES_PASSWORD` hanya berlaku saat database **pertama kali** dibuat
+> (langkah 4). Kalau diganti sesudahnya, backend gagal masuk ke database. Cara
+> membereskannya ada di [Masalah yang sering muncul](#masalah-yang-sering-muncul).
 
-> `POSTGRES_PASSWORD` hanya dipakai saat database **pertama kali** dibuat.
-> Kalau diganti setelahnya, database tetap memakai password lama dan backend
-> gagal konek. Jalankan `docker compose down -v`, yang **menghapus semua data
-> lokal**, lalu ulangi langkah 4.
+**✅ Berhasil kalau** di VS Code ada file `.env`, `backend/.env`, dan
+`frontend/.env.local`, dan dua baris di atas sudah berisi password Anda.
 
-### 4. Jalankan backend + database + storage + email
+### Langkah 4 — Jalankan backend, database, storage, dan email
 
-Dari folder root repo:
+Pastikan Docker Desktop menyala (**Engine running**). Dari folder proyek:
 
 ```bash
 docker compose up --build -d
 ```
 
-Yang terjadi:
-
-1. Docker mengunduh image Postgres, SeaweedFS, dan Mailpit.
-2. Backend Go di-build. Pertama kali butuh beberapa menit.
-3. `docker-compose.override.yml` **otomatis ikut terbaca**. File ini
-   menambahkan Mailpit dan mengarahkan semua email backend ke sana, jadi
-   tidak ada email yang terkirim ke alamat asli.
-4. Backend menunggu database sehat dan storage siap, baru kemudian menyala.
+Pertama kali, ini butuh **5–20 menit**: Docker mengunduh bahan-bahannya lalu
+merakit backend. Layar akan dipenuhi tulisan yang bergerak — itu normal.
+Tunggu sampai baris ketik muncul lagi, dengan beberapa baris akhir bertuliskan
+`Started` atau `Healthy`.
 
 Cek hasilnya:
 
 ```bash
-docker compose ps              # db, objectstore, mailpit, backend harus "running"
-docker compose logs -f backend # tunggu sampai muncul "database: migrasi selesai"
+docker compose ps
 ```
 
-Tekan `Ctrl + C` untuk keluar dari tampilan log. Container tetap jalan.
+**✅ Berhasil kalau** ada 4 baris — `my_postgres_db`, `object_storage`,
+`mailpit`, `gin_backend` — dan kolom STATUS-nya `Up` / `running` / `healthy`.
 
-Saat start, backend otomatis:
-- membuat semua tabel (migrasi),
-- mengisi data referensi (objek pajak PPh, dropdown, wilayah),
-- membuat akun staf bawaan (lihat langkah 6).
+Lalu buka **http://localhost:8080/api/ping** di browser.
 
-Pastikan backend menjawab. Buka http://localhost:8080/api/ping di browser,
-atau:
+**✅ Berhasil kalau** muncul tulisan yang memuat
+`Backend JNE Vendor Registration berjalan`.
+
+Kalau belum muncul, tunggu 30 detik lalu muat ulang. Masih belum? Lihat log
+backend:
 
 ```bash
-curl http://localhost:8080/api/ping
-# → {... "message":"Backend JNE Vendor Registration berjalan" ...}
+docker compose logs backend --tail 50
 ```
 
-### 5. Jalankan frontend
+Yang sehat diakhiri `database: migrasi selesai` dan `Listening and serving
+HTTP on :8080`. Saat menyala pertama kali, backend otomatis membuat semua
+tabel, mengisi data referensi (objek pajak, dropdown, wilayah), dan membuat
+akun staf bawaan. **Tidak ada langkah database manual.**
 
-Buka **terminal baru**, karena terminal ini akan terus terpakai selama
-frontend jalan:
+### Langkah 5 — Jalankan frontend
+
+Buka **jendela terminal baru** (Mac `Cmd + N` di Terminal; Windows buka Git
+Bash lagi). Terminal ini akan terus terpakai selama frontend menyala.
 
 ```bash
-cd frontend
-npm install     # cukup sekali, ulangi bila package.json berubah
+cd ~/Documents/registration-supplier-jne/frontend
+npm install
 npm run dev
 ```
 
-Tunggu sampai muncul `Ready` dan `Local: http://localhost:3000`. Jangan tutup
-terminalnya, karena frontend ikut mati kalau terminal ditutup.
+- `npm install` mengunduh pustaka frontend, 1–5 menit. Cukup sekali (ulangi
+  hanya bila disuruh, mis. setelah `git pull`). Tulisan `warn` / `deprecated`
+  boleh diabaikan; yang jadi masalah hanya `ERR!`.
+- `npm run dev` menyalakan frontend.
 
-Panggilan `/api/*` dari browser diteruskan otomatis ke backend di
-`localhost:8080` (lihat `BACKEND_URL` di `frontend/.env.local`), jadi tidak
-ada masalah CORS di lokal.
+**✅ Berhasil kalau** muncul `Ready` dan `Local: http://localhost:3000`.
 
-### 6. Buka & coba aplikasinya
+**Jangan tutup terminal ini** — menutupnya berarti mematikan frontend.
+
+### Langkah 6 — Buka & coba aplikasinya
 
 | Halaman | Alamat |
 | --- | --- |
 | Portal supplier (daftar / masuk) | http://localhost:3000 |
-| Login staf internal | http://localhost:3000/staff-console/login |
+| Login staf internal JNE | http://localhost:3000/staff-console/login |
 | Kotak masuk email lokal (Mailpit) | http://localhost:8025 |
 
-**Akun staf bawaan** dibuat otomatis saat backend pertama kali start:
+Membuka halaman pertama kali agak lambat (5–20 detik) karena frontend sedang
+menyiapkannya. Berikutnya cepat.
+
+**Akun staf bawaan** (dibuat otomatis):
 
 | Username | Peran |
 | --- | --- |
@@ -176,59 +269,73 @@ ada masalah CORS di lokal.
 | `jne_tax` | verifikator perpajakan |
 | `jne_treasury` | verifikator rekening bank |
 
-Passwordnya diambil dari `ADMIN_PASSWORD` dan `REVIEWER_PASSWORD` di
-`backend/.env`. Kalau `REVIEWER_PASSWORD` kosong, nilainya sama dengan
-`ADMIN_PASSWORD`. Ganti keduanya bila laptop dipakai bersama.
+**Password-nya:** buka `backend/.env` di VS Code, cari baris
+`ADMIN_PASSWORD=` — teks setelah `=` itulah password-nya. Baris
+`REVIEWER_PASSWORD=` untuk tiga akun verifikator; kalau kosong, password-nya
+sama dengan `ADMIN_PASSWORD`.
 
 > Alamat login staf sengaja **bukan** `/internal/login` (alamat itu 404).
 > Segmennya diatur `NEXT_PUBLIC_STAFF_PATH` (frontend) dan `STAFF_PATH`
 > (backend), dan keduanya harus sama. Bawaannya `staff-console`.
 
-**Uji alur supplier:**
+**Coba alur supplier:**
 
-1. Buka http://localhost:3000, lalu klik **Daftar**. Email apa saja boleh
-   dipakai karena tidak benar-benar terkirim.
-2. Buka Mailpit di http://localhost:8025. Email berisi **kode aktivasi 6 digit**
-   ada di sana.
-3. Masukkan kodenya, masuk, isi formulir registrasi, unggah dokumen, lalu
-   submit.
+1. Buka http://localhost:3000, klik **Daftar**. Email apa saja boleh — tidak
+   ada email yang benar-benar terkirim.
+2. Buka Mailpit di http://localhost:8025. **Kode aktivasi 6 digit** ada di
+   email yang baru masuk.
+3. Masukkan kodenya, masuk, isi formulir registrasi, unggah dokumen (PDF/JPG
+   apa saja boleh untuk uji coba), lalu kirim.
 
-**Uji alur staf:**
+**Coba alur staf:**
 
-1. Buka http://localhost:3000/staff-console/login dan masuk sebagai salah satu
+1. Buka http://localhost:3000/staff-console/login, masuk sebagai salah satu
    akun di atas.
-2. Supplier yang baru submit muncul di dashboard verifikasi. Setiap tim
-   (Procurement, Tax, Treasury) memverifikasi bagiannya masing-masing.
+2. Supplier yang baru dikirim muncul di dashboard. Setiap tim (Procurement,
+   Tax, Treasury) memverifikasi bagiannya masing-masing.
 
-Kalau ada langkah yang gagal, cek [Masalah yang sering muncul](#masalah-yang-sering-muncul).
+**✅ Instalasi selesai** kalau Anda bisa mendaftar sebagai supplier, menerima
+kodenya di Mailpit, dan melihat registrasinya dari akun staf.
 
-### 7. Mematikan & menyalakan lagi
+### Langkah 7 — Mematikan & menyalakan lagi
+
+**Selesai kerja:**
+1. Di terminal frontend, tekan `Ctrl + C` (Mac juga `Ctrl`, bukan `Cmd`).
+2. Di folder proyek: `docker compose stop`
+3. Docker Desktop boleh ditutup.
+
+**Mulai kerja lagi:**
+1. Buka Docker Desktop, tunggu **Engine running**.
+2. Terminal 1:
+   ```bash
+   cd ~/Documents/registration-supplier-jne
+   docker compose start
+   ```
+3. Terminal 2:
+   ```bash
+   cd ~/Documents/registration-supplier-jne/frontend
+   npm run dev
+   ```
+
+**Mengambil versi kode terbaru:**
+
+```bash
+cd ~/Documents/registration-supplier-jne
+git pull
+docker compose up --build -d     # rakit ulang backend dengan kode baru
+cd frontend && npm install       # pustaka frontend baru, bila ada
+npm run dev
+```
 
 | Perintah | Fungsi | Data hilang? |
 | --- | --- | --- |
 | `docker compose stop` | matikan semua layanan Docker | tidak |
 | `docker compose start` | nyalakan lagi | tidak |
-| `docker compose down` | hapus container | tidak, data tetap di volume |
-| `docker compose down -v` | hapus container **dan volume** | **ya, semua database & dokumen lokal** |
+| `docker compose down` | hapus container | tidak, data tetap tersimpan |
+| `docker compose down -v` | hapus container **dan semua data** | **ya — seluruh database & dokumen lokal** |
 
-Frontend dimatikan dengan `Ctrl + C` di terminalnya, lalu dinyalakan lagi
-dengan `npm run dev`.
-
-**Rutinitas sehari-hari:**
-
-```bash
-# mulai kerja
-docker compose start
-cd frontend && npm run dev
-
-# selesai kerja
-#   Ctrl + C di terminal frontend, lalu:
-docker compose stop
-
-# setelah git pull
-docker compose up --build -d     # build ulang backend
-cd frontend && npm install       # bila package.json berubah
-```
+Data yang Anda isi saat uji coba (supplier, dokumen) tetap tersimpan setelah
+laptop dimatikan, selama tidak menjalankan `down -v`.
 
 ---
 
@@ -416,6 +523,8 @@ postgres://<user>:<password>@<host>:<port>/<nama-db>?sslmode=<disable|require>
 
 - Karakter khusus di password **wajib di-URL-encode**. Contohnya `@` → `%40`, `#` → `%23`, `/` → `%2F`, dan `:` → `%3A`. Tanpa itu, alamatnya terbaca salah.
 - Saat start, backend mencoba tersambung hingga 30 kali (jeda 2 detik). Begitu tersambung, semua tabel dibuat atau dimigrasi otomatis (`backend/internal/database/migrate.go`), lalu data referensi diisi (`seed.go`, `pph_seed.json`, `provision_seed.json`). **Tidak ada langkah migrasi manual.**
+- Tabel objek pajak (`pph_reference`) mengikuti **baris** sheet **Master & Mapping Tax** di `Source dokumen Data & Data Model.xlsx` (objek, kualifikasi, urutan). **Tarif dan Kategori PPh-nya mengikuti peraturan**, bukan kolom tarif sheet yang tersalin ke bawah: konstruksi PP 9/2022 (1,75% / 2,65% / 4% / 3,5% / 6%, sama untuk Badan dan Orang Pribadi), PPh 21 tarif progresif Pasal 17 × 50% bruto, sewa harta selain tanah/bangunan PPh 23 2%. Rinciannya di komentar `backend/internal/database/pph_sync.go`. Database yang sudah berjalan disamakan sekali saja oleh `pph_sync.go` (dicatat di tabel `data_fixes`); baris yang tidak ada di sheet dinonaktifkan, bukan dihapus, supaya registrasi lama tetap terbaca. Sesudah itu perubahan dilakukan lewat layar Data Pajak.
+- Dokumen SBU ("Sertifikat Badan Usaha / Kompetensi Kerja") hanya dituntut bila objek pajak yang dipilih punya dokumen wajib berisi kata "Sertifikat" — saat ini semua kualifikasi konstruksi "Memiliki …", untuk Badan maupun Orang Pribadi (`DocTypesFromRequiredDoc` di `backend/internal/vendor/rules.go`).
 - Koneksinya diatur di `backend/internal/database/database.go`: driver `lib/pq`, maksimal 25 koneksi.
 
 ### Lokal lewat Docker (bawaan)
@@ -504,13 +613,23 @@ alamat ini dari environment `DATABASE_URL`.
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
-| `docker compose up` berhenti dengan pesan `isi POSTGRES_USER di .env` | File `.env` di root belum dibuat. Ulangi langkah 3. |
-| `Cannot connect to the Docker daemon` | Docker Desktop belum dinyalakan. Buka aplikasinya, tunggu ikon paus berhenti berputar, lalu ulangi perintahnya. |
-| `port is already allocated` (5432 / 8080 / 8333 / 8025) | Ada Postgres atau aplikasi lain yang memakai port itu. Matikan dulu, atau ubah port di `docker-compose.yml`. |
-| Backend log: `password authentication failed` | `POSTGRES_PASSWORD` diganti setelah volume dibuat. Jalankan `docker compose down -v` lalu `up` lagi (data lokal hilang). |
+| `command not found` / `is not recognized as an internal or external command` | Aplikasinya belum terpasang, atau terminal belum dibuka ulang sesudah memasangnya. Tutup terminal, buka lagi, ulangi. Masih sama → pasang ulang (langkah 1). |
+| Windows: perintah `cp` / `ls` tidak dikenal | Anda memakai Command Prompt atau PowerShell. Pakai **Git Bash** (langkah 0). |
+| `fatal: repository not found` / diminta login saat `git clone` | Repo-nya privat. Login GitHub di jendela yang muncul, dan pastikan akun Anda sudah diberi akses oleh pemilik repo. |
+| `No such file or directory` saat `cd` | Anda tidak sedang di folder yang benar. Jalankan `cd ~/Documents/registration-supplier-jne` dulu. |
+| `docker compose up` berhenti dengan pesan `isi POSTGRES_USER di .env` | File `.env` di folder proyek belum dibuat. Ulangi langkah 3. |
+| `Cannot connect to the Docker daemon` / `docker daemon is not running` | Docker Desktop belum menyala. Buka aplikasinya, tunggu **Engine running**, lalu ulangi perintahnya. |
+| Windows: Docker Desktop menampilkan error **WSL** | Buka PowerShell sebagai administrator (klik kanan → Run as administrator), jalankan `wsl --update`, restart laptop. |
+| `docker compose up --build` diam lama sekali (lebih dari 20 menit) | Biasanya internet lambat atau terputus. Tekan `Ctrl + C`, pastikan internet lancar, jalankan lagi perintah yang sama — bagian yang sudah terunduh tidak diulang. |
+| `port is already allocated` (5432 / 8080 / 8333 / 8025) | Ada aplikasi lain yang memakai port itu — paling sering Postgres yang pernah dipasang sendiri. Matikan aplikasi itu dulu, atau ubah port di `docker-compose.yml`. |
+| `gin_backend` tidak ada / statusnya `Exited` di `docker compose ps` | Lihat sebabnya: `docker compose logs backend --tail 50`, lalu cocokkan pesannya dengan baris lain di tabel ini. |
+| Backend log: `password authentication failed` | `POSTGRES_PASSWORD` di `.env` diganti setelah database dibuat. Kalau belum ada data penting: `docker compose down -v` lalu `docker compose up --build -d` (**semua data lokal hilang**). Kalau datanya mau disimpan, lihat "Mengganti password database lokal" di [Koneksi database](#koneksi-database-postgresql). |
+| `npm install` berisi `ERR!` | Biasanya versi Node terlalu lama (`node -v` harus v20.9+) atau internet terputus. Perbarui Node (langkah 1c), lalu ulangi. |
+| `npm run dev`: `Port 3000 is in use` | Frontend sudah menyala di terminal lain, atau aplikasi lain memakai port 3000. Tutup terminal frontend yang lama (`Ctrl + C`), lalu ulangi. |
+| Lupa password akun staf | Buka `backend/.env`, lihat baris `ADMIN_PASSWORD` (dan `REVIEWER_PASSWORD`). |
+| Kode aktivasi tidak datang | Email tidak pernah dikirim sungguhan di lokal. Buka Mailpit: http://localhost:8025. |
 | Frontend: `Failed to fetch` / login tidak jalan | Backend belum menyala. Cek `docker compose ps` dan `docker compose logs backend`. |
 | Halaman `/internal/...` 404 | Memang begitu. Pakai `/staff-console/...`. |
-| `npm install` gagal / error syntax | Versi Node terlalu lama. Pakai Node 20.9+. Cek dengan `node -v`. |
 | Dokumen tidak bisa dibuka | Layanan `objectstore` mati. Jalankan `docker compose up -d objectstore`. |
 | Backend log: `database: menunggu koneksi (n/30)` terus-menerus | Database belum menyala atau `DATABASE_URL` salah host/port. Di Docker, host-nya `db`. Tanpa Docker, host-nya `localhost`. |
 | Koneksi ke Supabase: `connection reset by peer` | IP diblokir karena password salah berulang kali. Hapus IP-nya di Supabase → Database → **Network Bans** (lihat [Koneksi database](#koneksi-database-postgresql)). Bisa juga jaringan kantor yang memblokir port 5432; coba lewat jaringan lain. |

@@ -338,9 +338,11 @@ cek("tidak ada baris kembar",
 cek("hanya tiga kategori pajak",
     [...new Set(seedRows.map(r => r.tax_category))].sort(), ["Badan", "Orang Pribadi", "Supplier Khusus"]);
 const konstOP = seedRows.filter(r => r.tax_category === "Orang Pribadi" && r.object_category.startsWith("Kontruksi"));
-cek("Konstruksi orang pribadi satu baris datar", konstOP.length, 1);
-cek("tarifnya tidak ditebak", konstOP[0]?.rate, null);
-cek("catatannya menjelaskan kenapa", (konstOP[0]?.rate_note ?? "").length > 0, true);
+// Mengikuti sheet Master & Mapping Tax: konstruksi orang pribadi punya
+// kualifikasi lengkap seperti badan usaha (dulu satu baris datar tanpa tarif).
+cek("Konstruksi orang pribadi mengikuti sheet (8 kualifikasi)", konstOP.length, 8);
+cek("kualifikasi \"Memiliki\" menuntut sertifikat",
+    konstOP.every((r) => r.qualification.startsWith("Memiliki") === (r.required_doc === "Copy Sertifikat")), true);
 
 // ── NITKU wajib ───────────────────────────────────────────────────────
 const rulesGo = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
@@ -3096,14 +3098,15 @@ const smuSup = pphSeedSMU.filter((r) => r.object_category === "Tarif SMU Supplie
 const smuAir = pphSeedSMU.filter((r) => r.object_category === "Tarif SMU Airlines");
 cek(`Tarif SMU Supplier berisi sembilan baris (${smuSup.length})`, smuSup.length, 9);
 cek("semuanya bukan admin fee", smuSup.every((r) => !r.object_type.startsWith("Admin Fee")), true);
-cek("Tarif SMU Airlines tinggal admin fee",
-    smuAir.length > 0 && smuAir.every((r) => r.object_type.startsWith("Admin Fee")), true);
+// Sheet Master & Mapping Tax memuat SMU, Handling, dst. juga di bawah
+// Tarif SMU Airlines, beserta admin fee-nya.
+cek(`Tarif SMU Airlines mengikuti sheet (${smuAir.length})`, smuAir.length, 17);
 cek("Lain-lain ada di daftar SMU Supplier",
     smuSup.some((r) => r.object_type === "Lain-lain"), true);
 cek("keduanya punya penjelasannya sendiri di layar",
     /"Tarif SMU Supplier": \{/.test(objekNoteTs) && /"Tarif SMU Airlines": \{/.test(objekNoteTs), true);
-cek("registrasi lama ikut dipindahkan",
-    /UPDATE pph_reference SET object_category = 'Tarif SMU Supplier'/.test(migSMU), true);
+cek("SMU Airlines tidak lagi dipindah ke SMU Supplier",
+    /UPDATE pph_reference SET object_category = 'Tarif SMU Supplier'/.test(migSMU), false);
 
 // "Lain-lain" tidak menjelaskan apa pun tanpa kalimat supplier.
 cek("keterangan punya kolomnya sendiri",
@@ -3132,7 +3135,7 @@ const wajibNote = pphSeedSMU.filter(
 );
 cek(`objek penampung di seed (${wajibNote.length})`,
     wajibNote.map((r) => `${r.object_category} >> ${r.object_type}`).sort(),
-    ["Jasa >> Jasa Lainnya", "Tarif SMU Supplier >> Lain-lain"]);
+    ["Jasa >> Jasa Lainnya", "Tarif SMU Airlines >> Lain-lain", "Tarif SMU Supplier >> Lain-lain"]);
 // Deretan nama yang MEMUAT kata "lain" tetapi sangat spesifik — tidak satu pun
 // boleh ikut menuntut keterangan.
 for (const nama of [

@@ -44,7 +44,7 @@ const INFO: Record<string, TaxObjectInfo> = {
   },
   "Kontruksi atas Jasa dan Material (Badan Usaha & Perorangan)": {
     group: "Jasa",
-    hint: "Pekerjaan bangunan beserta materialnya — mis. renovasi gudang, pembangunan kantor. Tarifnya bergantung ada tidaknya sertifikat badan usaha.",
+    hint: "Pekerjaan bangunan beserta materialnya — mis. renovasi gudang, pembangunan kantor. Tarifnya bergantung ada tidaknya sertifikat badan usaha; bila ada, salinannya wajib dilampirkan.",
   },
   "Royalti, Software License kepada Pemilik Lisensi": {
     group: "Jasa",
@@ -80,7 +80,7 @@ const INFO: Record<string, TaxObjectInfo> = {
   },
   "Tarif SMU Airlines": {
     group: "Jasa",
-    hint: "Admin fee maskapai atas biaya-biaya SMU di atas, bukan biaya pokoknya.",
+    hint: "Biaya kiriman udara yang dibayarkan ke maskapai — SMU, handling, warehouse, biaya bandara, beserta admin fee-nya.",
   },
 
   // ---------- Penghasilan Lain ----------

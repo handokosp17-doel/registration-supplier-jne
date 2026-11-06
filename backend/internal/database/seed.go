@@ -71,6 +71,9 @@ func SeedPphReference() {
 	if err := json.Unmarshal(pphSeedJSON, &refs); err != nil {
 		log.Fatalf("seed: pph_seed.json tidak bisa dibaca: %v", err)
 	}
+	// Sebelum seeder biasa: penggantian nama di dalamnya hanya berjalan bila
+	// baris bernama baru belum ada.
+	syncPphReferenceToSheet(refs)
 
 	tx, err := DB.Begin()
 	if err != nil {

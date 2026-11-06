@@ -977,17 +977,9 @@ func backfill() {
 		{"submitted_at data lama diisi dari created_at",
 			`UPDATE vendors SET submitted_at = created_at WHERE submitted_at IS NULL`},
 
-		// Tarif SMU dipecah dua: yang dibayar ke supplier, dan admin fee-nya.
-		//
-		// Keduanya memang ada dan memang mirip — bedanya baris Airlines selalu
-		// berupa "Admin Fee ...". Selama keduanya satu object_category,
-		// supplier harus membedakan delapan belas baris yang namanya berpasangan
-		// dalam satu daftar. Registrasi lama menunjuk id barisnya, bukan nama
-		// kategorinya, jadi mereka ikut pindah tanpa perlu disentuh.
-		{"Tarif SMU Supplier dipisah dari Tarif SMU Airlines",
-			`UPDATE pph_reference SET object_category = 'Tarif SMU Supplier'
-			 WHERE object_category = 'Tarif SMU Airlines'
-			   AND object_type NOT LIKE 'Admin Fee%'`},
+		// (Langkah "Tarif SMU Supplier dipisah dari Tarif SMU Airlines" dicabut:
+		// sheet Master & Mapping Tax memuat SMU, Handling, dst. di KEDUA
+		// kategori. Lihat pph_sync.go.)
 
 		// Jenis dokumennya disebut "SKET Legalisir KPP" di seluruh tabel
 		// referensi, tetapi daftar unggahan memakai nama panjang bernomor
