@@ -53,7 +53,7 @@ export function FieldWarning({ field }: { field: FieldRef }) {
   return (
     <p
       className={`mt-2 flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
-        danger ? "border-red-200 bg-red-50 text-jne-red" : "border-amber-200 bg-amber-50 text-amber-800"
+        danger ? "border-danger-200 bg-danger-50 text-jne-red" : "border-warning-200 bg-warning-50 text-warning-800"
       }`}
     >
       <span aria-hidden>{danger ? "⚠" : "⏳"}</span>

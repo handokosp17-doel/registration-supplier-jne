@@ -986,7 +986,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       <div
         key={docType}
         className={`rounded-xl border p-3.5 transition-all duration-200 ${
-          wajib ? "border-jne-red/20 bg-red-50/30" : "border-jne-border bg-white"
+          wajib ? "border-jne-red/20 bg-danger-50/30" : "border-jne-border bg-white"
         }`}
       >
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
@@ -997,7 +997,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             <span className="rounded-full bg-jne-bg px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">{t("Opsional")}</span>
           )}
           {adaBerkas && (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+            <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
               {t("Terpilih")}
             </span>
           )}
@@ -1119,12 +1119,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       .join(" · ");
 
     const kartu = (key: string, judul: string, keterangan: string, file: File | null, onPick: (f: File | null) => void) => (
-      <div key={key} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+      <div key={key} className="rounded-xl border border-jne-red/20 bg-danger-50/30 p-3.5 transition-all duration-200">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
           {judul}
           <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
           {file && (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+            <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
               {t("Terpilih")}
             </span>
           )}
@@ -1180,12 +1180,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       .join(" · ");
 
     return (
-      <div key={`boq-doc-${index}`} className="rounded-xl border border-jne-red/20 bg-red-50/30 p-3.5 transition-all duration-200">
+      <div key={`boq-doc-${index}`} className="rounded-xl border border-jne-red/20 bg-danger-50/30 p-3.5 transition-all duration-200">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
           {t("Surat PKS / Surat Penawaran Harga")}
           <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
           {adaBerkas && (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+            <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
               {t("Terpilih")}
             </span>
           )}
@@ -2024,7 +2024,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             {/* Penanda tersimpan. Ada supaya keluar dari halaman ini terasa
                 aman — bukan sekadar aman. */}
             {!done && savedAt && (
-              <span className="hidden items-center gap-1.5 text-[11px] font-medium text-emerald-700 sm:flex">
+              <span className="hidden items-center gap-1.5 text-[11px] font-medium text-success-700 sm:flex">
                 <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5" aria-hidden>
                   <path
                     fillRule="evenodd"
@@ -2049,9 +2049,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       {/* ===== Halaman Terima Kasih ===== */}
       {done ? (
         <div className="mx-auto mt-10 max-w-2xl px-4 animate-fade-in">
-          <div className="rounded-2xl border border-green-200 bg-white p-6 text-center shadow-md sm:p-8">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
-              <svg className="h-9 w-9 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <div className="rounded-2xl border border-success-200 bg-white p-6 text-center shadow-md sm:p-8">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-success-100">
+              <svg className="h-9 w-9 text-success-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
@@ -2125,7 +2125,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                         : !bisa
                           ? "cursor-not-allowed bg-zinc-100 text-zinc-400"
                           : state === "done"
-                            ? "bg-green-50 text-green-700 hover:bg-green-100"
+                            ? "bg-success-50 text-success-700 hover:bg-success-100"
                             : "bg-zinc-100 text-zinc-400"
                     }`}
                   >
@@ -2134,7 +2134,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                         state === "current"
                           ? "bg-white/20"
                           : state === "done" && bisa
-                            ? "bg-green-600 text-white"
+                            ? "bg-success-600 text-white"
                             : "bg-zinc-300 text-white"
                       }`}
                     >
@@ -2150,16 +2150,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
           {/* ===== Draf yang dipulihkan ===== */}
           {restored && (
-            <div className="animate-fade-in rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+            <div className="animate-fade-in rounded-xl border border-info-200 bg-info-50 px-4 py-3">
               <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-                <p className="min-w-0 flex-1 text-sm text-sky-900">
+                <p className="min-w-0 flex-1 text-sm text-info-900">
                   <span className="font-bold">{t("Isian Anda dipulihkan")}</span> —{" "}
                   {tf("tersimpan otomatis {when}.", { when: describeSavedAt(restored.at) })}
                 </p>
                 <button
                   type="button"
                   onClick={discardDraft}
-                  className="shrink-0 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-900 transition-all hover:bg-sky-100"
+                  className="shrink-0 rounded-lg border border-info-300 bg-white px-3 py-1.5 text-xs font-semibold text-info-900 transition-all hover:bg-info-100"
                 >
                   {t("Kosongkan Isian")}
                 </button>
@@ -2169,8 +2169,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   sedang menjelaskan bahwa berkasnya hilang justru terbaca
                   sebagai tanda terima — persis kebalikan dari maksudnya. */}
               {restored.hadFiles && (
-                <div className="mt-2 border-t border-sky-200 pt-2">
-                  <p className="text-xs font-semibold leading-relaxed text-sky-900">
+                <div className="mt-2 border-t border-info-200 pt-2">
+                  <p className="text-xs font-semibold leading-relaxed text-info-900">
                     {t(
                       "Berkas tidak ikut tersimpan. Buka kembali langkah Dokumen dan unggah ulang seluruh berkas sebelum mengirim — belum ada berkas yang tersimpan di sistem."
                     )}
@@ -2182,7 +2182,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
           {message && (
             <div
-              className={`rounded-xl px-4 py-3 text-sm font-medium border animate-fade-in ${message.ok ? "bg-green-50 text-green-800 border-green-200" : "bg-red-50 text-jne-red border-red-200"
+              className={`rounded-xl px-4 py-3 text-sm font-medium border animate-fade-in ${message.ok ? "bg-success-50 text-success-800 border-success-200" : "bg-danger-50 text-jne-red border-danger-200"
                 }`}
             >
               {message.text}
@@ -2600,7 +2600,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 type="button"
                                 onClick={() => removeRow(i)}
                                 title={t("Hapus objek pajak")}
-                                className="rounded-full p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-jne-red"
+                                className="rounded-full p-1.5 text-zinc-400 transition hover:bg-danger-50 hover:text-jne-red"
                               >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m1 0v12a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z" />
@@ -2647,7 +2647,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                     ini, memilih objek pajak jadi menebak — dan
                                     salah objek berarti salah tarif potong. */}
                                 {taxObjectHint(row.objectCategory) && (
-                                  <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-xs leading-relaxed text-sky-900">
+                                  <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-info-200 bg-info-50/70 px-2.5 py-1.5 text-xs leading-relaxed text-info-900">
                                     <svg className="mt-0.5 h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                     </svg>
@@ -2748,7 +2748,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                             </div>
 
                             {ref ? (
-                              <div className="mt-4 rounded-lg border border-jne-red/15 bg-red-50/30 p-3">
+                              <div className="mt-4 rounded-lg border border-jne-red/15 bg-danger-50/30 p-3">
                                 <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
                                   {/* Tarif yang ditampilkan adalah tarif yang
                                       benar-benar berlaku. Sertifikat Khusus ada
@@ -2774,7 +2774,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                   )}
                                 </div>
                                 {provisionOf(row)?.required_doc && (
-                                  <div className="mt-3 flex items-start gap-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                                  <div className="mt-3 flex items-start gap-2 rounded-md bg-warning-50 px-2.5 py-2 text-xs text-warning-800">
                                     <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                                     </svg>
@@ -2785,7 +2785,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                   </div>
                                 )}
                                 {ref.required_doc && (
-                                  <div className="mt-3 flex items-start gap-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                                  <div className="mt-3 flex items-start gap-2 rounded-md bg-warning-50 px-2.5 py-2 text-xs text-warning-800">
                                     <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                                     </svg>
@@ -2867,7 +2867,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 type="button"
                                 onClick={() => removeBank(i)}
                                 title={t("Hapus rekening")}
-                                className="rounded-full p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-jne-red"
+                                className="rounded-full p-1.5 text-zinc-400 transition hover:bg-danger-50 hover:text-jne-red"
                               >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m1 0v12a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z" />
@@ -2986,7 +2986,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             <section className={section}>
               <h2 className={sectionTitle}>{t("5. Upload Document")}</h2>
               <p className="mb-4 text-xs text-zinc-500">
-                {t("Dokumen bertanda")} <span className="font-bold text-red-600">{t("Wajib")}</span>{" "}
+                {t("Dokumen bertanda")} <span className="font-bold text-danger-600">{t("Wajib")}</span>{" "}
                 {t("harus diunggah; yang bertanda Opsional boleh dilewati. Daftarnya menyesuaikan otomatis dengan Tipe Supplier, Kategori Pajak, Status PKP, negara supplier, dan Sertifikat Khusus yang Anda pilih. Format file: PDF, DOC, DOCX, JPG, JPEG, PNG (maks. 10 MB).")}
               </p>
 
@@ -3185,7 +3185,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 </span>
                               )}
                               {getDoc(docType).validTo && (
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                <span className="rounded bg-warning-100 px-1.5 py-0.5 text-[10px] font-semibold text-warning-800">
                                   {tf("berlaku s.d. {tgl}", { tgl: getDoc(docType).validTo })}
                                 </span>
                               )}
@@ -3200,7 +3200,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                             ...(row.hasDoc2 && row.doc2File ? [{ type: row.doc2Type, file: row.doc2File, number: row.doc2Number }] : []),
                           ];
                           return docsOfRow.map((rd, di) => (
-                            <li key={`boq-${index}-${di}`} className="rounded-lg border border-red-100 bg-red-50/40 px-3 py-2">
+                            <li key={`boq-${index}-${di}`} className="rounded-lg border border-danger-100 bg-danger-50/40 px-3 py-2">
                               <div className="flex flex-wrap items-center gap-2 text-sm">
                                 <span className="font-medium text-jne-navy">{t(rd.type)}</span>
                                 <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">

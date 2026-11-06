@@ -112,19 +112,19 @@ function LoginForm() {
           </div>
 
           {expired && (
-            <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
+            <div className="mb-4 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2.5 text-xs font-medium text-warning-800">
               {t("Sesi Anda sudah berakhir. Silakan masuk lagi.")}
             </div>
           )}
 
           {notice && !error && (
-            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800">
+            <div className="mb-4 rounded-lg border border-success-200 bg-success-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-success-800">
               {notice}
             </div>
           )}
 
           {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-jne-red">
+            <div className="mb-4 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2.5 text-xs font-medium text-jne-red">
               {error}
             </div>
           )}

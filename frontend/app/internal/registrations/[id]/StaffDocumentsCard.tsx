@@ -111,7 +111,7 @@ export default function StaffDocumentsCard({
   return (
     <section
       className={
-        embedded ? "" : "mb-5 rounded-2xl border border-violet-200 bg-white p-4 shadow-sm sm:p-5"
+        embedded ? "" : "mb-5 rounded-2xl border border-info-200 bg-white p-4 shadow-sm sm:p-5"
       }
     >
       {!embedded && (
@@ -124,15 +124,15 @@ export default function StaffDocumentsCard({
               isi nomor dan masa berlakunya. Setiap unggahan tercatat di Riwayat Perubahan.
             </p>
           </div>
-          <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
+          <span className="shrink-0 rounded-full bg-info-100 px-2.5 py-1 text-[11px] font-bold text-info-700">
             Hasil impor
           </span>
         </div>
       )}
 
-      {note && <p className="mt-3 text-xs font-semibold text-emerald-700">{note}</p>}
+      {note && <p className="mt-3 text-xs font-semibold text-success-700">{note}</p>}
       {kurang > 0 && (
-        <p className="mt-3 text-xs font-semibold text-amber-700">{kurang} dokumen wajib belum diunggah.</p>
+        <p className="mt-3 text-xs font-semibold text-warning-700">{kurang} dokumen wajib belum diunggah.</p>
       )}
 
       <div className="mt-4 flex flex-col gap-2">
@@ -214,7 +214,7 @@ function DocRow({
             {slot?.bank_label && <span className="ml-1.5 text-xs font-normal text-zinc-500">· {slot.bank_label}</span>}
           </p>
           <p className="truncate text-xs text-zinc-500">
-            {adaBerkas ? doc?.file_name : <span className="font-semibold text-amber-700">Berkas belum diunggah</span>}
+            {adaBerkas ? doc?.file_name : <span className="font-semibold text-warning-700">Berkas belum diunggah</span>}
             {doc?.doc_number && <span className="ml-2 font-mono text-[11px] text-zinc-400">{doc.doc_number}</span>}
             {(doc?.valid_from || doc?.valid_to) && (
               <span className="ml-2 text-[11px] text-zinc-400">

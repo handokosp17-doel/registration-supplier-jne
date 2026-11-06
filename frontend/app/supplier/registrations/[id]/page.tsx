@@ -873,12 +873,12 @@ export default function VendorRegistrationDetailPage() {
         </div>
 
         {notice && (
-          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+          <div className="mb-4 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-sm font-medium text-success-800">
             {notice}
           </div>
         )}
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
+          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">
             {error}
           </div>
         )}
@@ -934,8 +934,8 @@ export default function VendorRegistrationDetailPage() {
                   taxProvisions={taxProvisions}
                 />
                 {selecting && wajibKarena(f.key).length > 0 && (
-                  <li className="bg-sky-50/60 px-5 pb-3.5">
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900">
+                  <li className="bg-info-50/60 px-5 pb-3.5">
+                    <div className="rounded-lg border border-warning-300 bg-warning-50 px-3 py-2.5 text-[12px] leading-relaxed text-warning-900">
                       <p className="font-bold">
                         {tf("Perubahan ini wajib disertai unggah ulang {docs}.", {
                           docs: wajibKarena(f.key).map((d) => t(d.nama)).join(", "),
@@ -952,7 +952,7 @@ export default function VendorRegistrationDetailPage() {
                               key={d.baris}
                               type="button"
                               onClick={() => keBaris(d.baris)}
-                              className="rounded-md border border-amber-400 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100"
+                              className="rounded-md border border-warning-400 bg-white px-2 py-1 text-[11px] font-semibold text-warning-900 transition hover:bg-warning-100"
                             >
                               {tf("Ke baris {doc}", { doc: t(d.nama) })} ↓
                             </button>
@@ -1054,7 +1054,7 @@ export default function VendorRegistrationDetailPage() {
             </ol>
 
             {wajibDocs.length > 0 && (
-              <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+              <p className="mb-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-[11px] leading-relaxed text-warning-900">
                 {tf("Wajib unggah ulang: {docs}. Unggah berkas terbarunya di baris dokumen yang ditandai Wajib — juga bila berkasnya sama. Tanpa itu permintaan tidak bisa diajukan.", {
                   docs: wajibDocs.map((d) => t(d.nama)).join(", "),
                 })}
@@ -1237,16 +1237,16 @@ function StepChip({
   hint: string;
 }) {
   const tone = done
-    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+    ? "border-success-200 bg-success-50 text-success-900"
     : active
-      ? "border-jne-red/30 bg-red-50 text-jne-navy"
+      ? "border-jne-red/30 bg-danger-50 text-jne-navy"
       : "border-jne-border bg-white text-zinc-400";
 
   return (
     <li className={`flex min-w-0 flex-1 basis-40 items-start gap-2 rounded-lg border px-2.5 py-1.5 ${tone}`}>
       <span
         className={`mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-          done ? "bg-emerald-600 text-white" : active ? "bg-jne-red text-white" : "bg-zinc-200 text-zinc-500"
+          done ? "bg-success-600 text-white" : active ? "bg-jne-red text-white" : "bg-zinc-200 text-zinc-500"
         }`}
         aria-hidden
       >
@@ -1307,7 +1307,7 @@ function ClusterReason({
   return (
     <div
       className={`rounded-lg border p-3 ${
-        terisi ? "border-emerald-200 bg-emerald-50/50" : "border-jne-red/30 bg-red-50/50"
+        terisi ? "border-success-200 bg-success-50/50" : "border-jne-red/30 bg-danger-50/50"
       }`}
     >
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
@@ -1317,7 +1317,7 @@ function ClusterReason({
         <span className="text-[11px] font-bold text-jne-navy">{t(title)}</span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-            terisi ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-jne-red"
+            terisi ? "bg-success-100 text-success-800" : "bg-danger-100 text-jne-red"
           }`}
         >
           {terisi ? t("Alasan terisi") : t("Alasan wajib")}
@@ -1522,12 +1522,12 @@ function FieldRow({
       className={`py-3.5 ${
         reason
           ? partial
-            ? "border-l-4 border-jne-red bg-amber-50/25 pl-4 pr-5"
-            : "bg-amber-50/50 px-5"
+            ? "border-l-4 border-jne-red bg-warning-50/25 pl-4 pr-5"
+            : "bg-warning-50/50 px-5"
           : picked
-            ? "bg-sky-50/60 px-5"
+            ? "bg-info-50/60 px-5"
             : willOpen
-              ? "bg-amber-50/30 px-5"
+              ? "bg-warning-50/30 px-5"
               : "px-5"
       }`}
     >
@@ -1549,10 +1549,10 @@ function FieldRow({
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   reason === "rejected"
-                    ? "bg-red-100 text-jne-red"
+                    ? "bg-danger-100 text-jne-red"
                     : reason === "requested"
-                      ? "bg-sky-100 text-sky-800"
-                      : "bg-amber-100 text-amber-800"
+                      ? "bg-info-100 text-info-800"
+                      : "bg-warning-100 text-warning-800"
                 }`}
               >
                 {UNLOCK_LABEL[reason]}
@@ -1561,7 +1561,7 @@ function FieldRow({
             {reason && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  ready ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-500"
+                  ready ? "bg-success-100 text-success-800" : "bg-zinc-100 text-zinc-500"
                 }`}
               >
                 {ready ? t("Sudah diperiksa") : t("Belum diperiksa")}
@@ -1587,7 +1587,7 @@ function FieldRow({
               </button>
             )}
             {willOpen && !reason && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+              <span className="rounded-full bg-warning-100 px-2 py-0.5 text-[10px] font-bold text-warning-800">
                 {t("Ikut terbuka")}
               </span>
             )}
@@ -1599,20 +1599,20 @@ function FieldRow({
               </span>
             )}
             {mandatoryDoc && (
-              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-red">
+              <span className="rounded-full bg-danger-100 px-2 py-0.5 text-[10px] font-bold uppercase text-jne-red">
                 {t("Wajib diunggah")}
               </span>
             )}
             {isDraft && (
               <>
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
                   {t("Data baru")}
                 </span>
                 <button
                   type="button"
                   onClick={() => onRemoveDraft(field.key)}
                   title={t("Batalkan penambahan ini")}
-                  className="ml-auto rounded-full p-1 text-zinc-400 transition hover:bg-red-50 hover:text-jne-red"
+                  className="ml-auto rounded-full p-1 text-zinc-400 transition hover:bg-danger-50 hover:text-jne-red"
                 >
                   <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -1629,7 +1629,7 @@ function FieldRow({
             {proposing && (changedHere || !collapsed) && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  changedHere ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
+                  changedHere ? "bg-success-100 text-success-800" : "bg-info-100 text-info-800"
                 }`}
               >
                 {changedHere ? t("Isi baru terisi") : t("Menunggu diisi")}
@@ -1676,7 +1676,7 @@ function FieldRow({
 
           {/* Alasan penolakan reviewer */}
           {rejected && review?.note && (
-            <p className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-jne-red">
+            <p className="mt-2 rounded-lg border border-danger-200 bg-white px-3 py-2 text-xs text-jne-red">
               <span className="font-semibold">{t("Catatan verifikator:")} </span>
               {review.note}
             </p>
@@ -1684,7 +1684,7 @@ function FieldRow({
 
           {/* Penjelasan kenapa ikut terbuka padahal tidak diminta */}
           {reason === "block" && block && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-800">
+            <p className="mt-1.5 text-[11px] leading-relaxed text-warning-800">
               {tf("Ikut terbuka bersama {block} karena isinya saling terkait — harus diperiksa bersama supaya datanya tidak bertentangan.", { block: t(block.label) })}
             </p>
           )}
@@ -1775,7 +1775,7 @@ function FieldRow({
                         >
                           {t(label)}
                           {flagged && (
-                            <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9.5px] font-bold text-jne-red">
+                            <span className="rounded-full bg-danger-100 px-1.5 py-0.5 text-[9.5px] font-bold text-jne-red">
                               {t("Ditolak")}
                             </span>
                           )}
@@ -1838,11 +1838,11 @@ function FieldRow({
               field.system
                 ? "bg-zinc-100 text-zinc-500"
                 : pendingEdit
-                  ? "bg-amber-100 text-amber-900"
+                  ? "bg-warning-100 text-warning-900"
                   : rejected
-                    ? "bg-red-100 text-jne-red"
+                    ? "bg-danger-100 text-jne-red"
                     : approved
-                      ? "bg-emerald-100 text-emerald-800"
+                      ? "bg-success-100 text-success-800"
                       : "bg-zinc-100 text-zinc-500"
             }`}
           >
@@ -1902,7 +1902,7 @@ function ProposedFileInput({
       </label>
       {file ? (
         <>
-          <p className="mt-1.5 text-[11px] text-emerald-700">
+          <p className="mt-1.5 text-[11px] text-success-700">
             {t("Akan diajukan:")} <span className="font-medium">{file.name}</span>
           </p>
           <DocMetaFields

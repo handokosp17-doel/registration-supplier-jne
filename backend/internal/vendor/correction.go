@@ -3,7 +3,7 @@ package vendor
 // Koreksi data registrasi oleh tim internal.
 //
 // Dari tim verifikator, koreksi tidak langsung berlaku: ia diajukan dan baru
-// diterapkan setelah superadmin menyetujuinya — yang mengedit dan yang
+// diterapkan setelah Head Department timnya menyetujuinya — yang mengedit dan yang
 // menyetujui dua orang berbeda (lihat correction_request.go). Edit superadmin
 // langsung berlaku karena dialah penyetujunya. Aturan di bawah berlaku saat
 // koreksinya DITERAPKAN, lewat jalur mana pun.
@@ -22,18 +22,12 @@ package vendor
 // dan supplier disuruh mengirim ulang data yang sebenarnya sudah benar
 // menurutnya.
 //
-// Koreksi MENGULANG verifikasi, tetapi hanya untuk data yang benar-benar
-// disentuh. Nilai yang sudah dicentang tiga tim lalu diganti diam-diam adalah
-// persetujuan atas sesuatu yang tidak pernah mereka lihat — dan itu berlaku
-// sama apakah yang mengganti supplier atau tim internal sendiri. Karena itu
-// keputusan ketiga tim atas field yang dikoreksi dibatalkan, sign-off tim yang
-// bagiannya jadi menggantung dicabut, dan registrasi yang tadinya disetujui
-// kembali ke antrean.
-//
-// Yang TIDAK diulang: field yang tidak disentuh. Satu digit rekening yang
-// diperbaiki tidak boleh memaksa tiga tim mencentang ulang dua ratus baris
-// lainnya — tuntutan seperti itu dipenuhi dengan mencentang cepat, dan centang
-// yang cepat tidak memeriksa apa pun.
+// Koreksi yang sudah disetujui TIDAK mengulang verifikasi. Persetujuan Head
+// Department (atau edit superadmin) atas "sebelum → sesudah" itulah
+// verifikasinya: field yang disentuh tercatat disetujui atas nama penyetuju,
+// dan registrasi tetap pada statusnya. Dulu field itu dibuka lagi untuk
+// dicentang tim pemiliknya — tim yang sama dengan pengusulnya — sehingga satu
+// edit butuh dua kali persetujuan. Lihat correction_approve.go.
 
 import (
 	"database/sql"
@@ -171,7 +165,7 @@ func Correct(c *gin.Context) {
 		return
 	}
 
-	rolesToRedo, err := applyCorrection(v, fields, docs, staf, nil, nil)
+	rolesToRedo, err := applyCorrection(v, fields, docs, staf, staf, nil, nil)
 	if err != nil {
 		removeSwapFiles(docs)
 		respondCorrectionError(c, "vendor.Correct", err)
@@ -204,8 +198,12 @@ func respondCorrectionError(c *gin.Context, where string, err error) {
 }
 
 // applyCorrection menulis koreksi ke data registrasi, lalu menjalankan
-// seluruh akibatnya: verifikasi field yang disentuh diulang, tim yang
-// bagiannya terbuka lagi dikabari, dan supplier diberi tahu apa yang berubah.
+// seluruh akibatnya: field yang disentuh tercatat disetujui atas nama
+// penyetujunya (lihat correction_approve.go), dan supplier diberi tahu apa
+// yang berubah. Registrasi tidak kembali ke antrean verifikasi.
+//
+// editor = pengusul edit; approver = yang menyetujuinya (Head Department, atau
+// superadmin yang editnya langsung berlaku — editor dan approver sama).
 //
 // expectBefore (boleh nil) = isi tiap field saat koreksinya diajukan. Bila
 // isinya sudah lain saat disetujui, koreksinya dibatalkan: persetujuan itu
@@ -218,7 +216,7 @@ func respondCorrectionError(c *gin.Context, where string, err error) {
 // inTx (boleh nil) dijalankan di transaksi yang sama sebelum commit — dipakai
 // persetujuan untuk menandai usulannya, supaya data dan status usulan tidak
 // pernah berbeda pendapat.
-func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, editor string,
+func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, editor, approver string,
 	expectBefore map[string]string, inTx func(*sql.Tx) error) ([]string, error) {
 	id := v.ID
 	tx, err := database.DB.Begin()
@@ -227,20 +225,13 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 	}
 	defer tx.Rollback()
 
-	// Registrasi yang sudah disetujui menyimpan isi sebelum editnya: bila
-	// verifikasi ulang menolak hasil edit ini, datanya dikembalikan ke sana
-	// (lihat staffedit_undo.go).
-	simpan := v.Status == workflow.StatusApproved
-
 	// Yang berubah, untuk email pemberitahuan ke supplier sesudah commit.
 	berubah := make([]model.EditRequestField, 0, len(fields))
+	// Field yang disentuh, untuk dicatat disetujui sesudah commit.
+	disentuh := make([]string, 0, len(fields)+len(docs))
 	for key, value := range fields {
 		label := labelOfFix(v, key)
-		if simpan {
-			if err := rememberStaffEdit(tx, id, reviewKeyOf(key), editor); err != nil {
-				return nil, err
-			}
-		}
+		disentuh = append(disentuh, reviewKeyOf(key))
 		before, err := writeField(tx, id, v.Revision, key, value, label, editor+" ("+ActorStaff+")")
 		if err != nil {
 			return nil, &correctionError{http.StatusBadRequest, err.Error()}
@@ -257,10 +248,8 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 				FieldKey: key, Label: label, OldValue: lama, NewValue: baru, Requested: true,
 			})
 		}
-		// Keputusan SELURUH tim atas field ini dibatalkan — invalidateFieldReview
-		// menghapus barisnya tanpa memandang role, dan itu memang yang
-		// dikehendaki: yang berubah bukan bagian satu tim saja, melainkan data
-		// yang ketiganya pernah lihat.
+		// Keputusan lama atas field ini dibuang — ia keputusan atas isi lama.
+		// Penggantinya ditulis sesudah commit: persetujuan atas isi baru.
 		if err := invalidateFieldReview(tx, id, reviewKeyOf(key)); err != nil {
 			return nil, err
 		}
@@ -277,6 +266,7 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 				return nil, err
 			}
 			berubah = append(berubah, f)
+			disentuh = append(disentuh, f.FieldKey)
 			continue
 		}
 		key := d.key()
@@ -292,11 +282,7 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 				"Berkas %s sudah diganti sejak usulan ini diajukan (sekarang: %s). "+
 					"Tolak usulan ini dan minta pengusulnya mengajukan ulang.", label, oldFile)}
 		}
-		if simpan {
-			if err := rememberStaffEdit(tx, id, key, editor); err != nil {
-				return nil, err
-			}
-		}
+		disentuh = append(disentuh, key)
 		LogFieldChange(tx, id, v.Revision, key, label, oldFile, d.FileName, editor+" ("+ActorStaff+")")
 		if err := replaceDocumentFile(tx, id, key, d.FileName, d.StoredName, false); err != nil {
 			return nil, &correctionError{http.StatusBadRequest, err.Error()}
@@ -304,7 +290,7 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 		if err := applyDocMeta(tx, id, v.Revision, d.DocumentID, label, editor+" ("+ActorStaff+")", d.Meta); err != nil {
 			return nil, err
 		}
-		if !simpan && oldStored != "" && oldStored != d.StoredName {
+		if oldStored != "" && oldStored != d.StoredName {
 			buangLama = append(buangLama, oldStored)
 		}
 		berubah = append(berubah, model.EditRequestField{
@@ -322,11 +308,6 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 	if err := syncPrimaryBankFromAccounts(tx, id); err != nil {
 		return nil, err
 	}
-	if simpan {
-		if err := recordStaffEditChanges(tx, id, berubah); err != nil {
-			return nil, err
-		}
-	}
 	if inTx != nil {
 		if err := inTx(tx); err != nil {
 			return nil, err
@@ -339,13 +320,7 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 		storage.Remove(s)
 	}
 
-	// Dibaca ulang dari database: sign-off mana yang masih berlaku dihitung dari
-	// keputusan yang tersisa, dan keputusan itu baru saja berubah.
-	fresh, err := LoadByID(id)
-	if err != nil || fresh == nil {
-		return nil, fmt.Errorf("baca ulang vendor %d: %v", id, err)
-	}
-	rolesToRedo, err := reopenForCorrection(fresh)
+	rolesToRedo, fresh, err := settleApprovedEdit(id, disentuh, approver)
 	if err != nil {
 		return nil, err
 	}

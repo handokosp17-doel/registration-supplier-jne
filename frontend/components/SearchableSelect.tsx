@@ -114,7 +114,7 @@ export default function SearchableSelect({
                 <button
                   type="button"
                   onClick={() => pick(OTHER)}
-                  className="block w-full px-3 py-1.5 text-left font-medium text-jne-red hover:bg-red-50"
+                  className="block w-full px-3 py-1.5 text-left font-medium text-jne-red hover:bg-danger-50"
                 >
                   {t("Lainnya… (ketik manual)")}
                 </button>

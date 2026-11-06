@@ -103,7 +103,7 @@ export default function VendorDetailPage() {
 
       <main className="mx-auto mt-6 max-w-6xl px-4">
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
+          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">
             {error}
           </div>
         )}
@@ -124,7 +124,7 @@ export default function VendorDetailPage() {
                   {DISPLAY_STATUS_LABEL[shownStatus]}
                 </span>
                 {v.imported_by && (
-                  <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-700">
+                  <span className="rounded-full bg-info-100 px-2.5 py-1 text-[11px] font-bold text-info-700">
                     Input tim internal
                   </span>
                 )}
@@ -139,7 +139,7 @@ export default function VendorDetailPage() {
                 )}
                 {v.revision > 0 && (
                   <span
-                    className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800"
+                    className="rounded-full bg-warning-100 px-2.5 py-1 text-[11px] font-bold text-warning-800"
                     title="Registrasi ini pernah dikembalikan ke supplier untuk diperbaiki"
                   >
                     Perbaikan ke-{v.revision}
@@ -153,7 +153,7 @@ export default function VendorDetailPage() {
                   ada tanda tangan tim. Tanpa baris ini, pertanyaan "ini dari
                   mana?" tidak punya jawaban di halaman mana pun. */}
               {v.imported_by && (
-                <p className="mt-0.5 text-xs font-medium text-violet-700">
+                <p className="mt-0.5 text-xs font-medium text-info-700">
                   Diimpor oleh {v.imported_by}
                   {v.imported_at ? " · " + v.imported_at : ""}
                 </p>

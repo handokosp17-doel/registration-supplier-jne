@@ -158,6 +158,15 @@ type VendorAccount struct {
 	MinPasswordLength   int
 }
 
+// Mail = aturan umum pengiriman email, di luar setelan tiap jalurnya.
+type Mail struct {
+	// RealInDev = izinkan email SUNGGUHAN (Gmail API, Brevo, SMTP ke server
+	// luar) walaupun APP_ENV bukan production. Bawaannya false: di laptop,
+	// email hanya ke penangkap lokal (Mailpit) atau dicetak ke log — lihat
+	// ExternalMailAllowed.
+	RealInDev bool
+}
+
 type SMTP struct {
 	Host     string
 	Port     string
@@ -208,6 +217,7 @@ type Config struct {
 	Digest        Digest
 	Validity      Validity
 	VendorAccount VendorAccount
+	Mail          Mail
 	SMTP          SMTP
 	Brevo         Brevo
 	Gmail         Gmail
@@ -329,6 +339,9 @@ func Load() Config {
 			PasswordResetTTL:  envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
 			MinPasswordLength: envInt("MIN_PASSWORD_LENGTH", 8),
 		},
+		Mail: Mail{
+			RealInDev: envBool("EMAIL_SEND_REAL_IN_DEV", false),
+		},
 		SMTP: SMTP{
 			Host:     envOr("SMTP_HOST", ""),
 			Port:     envOr("SMTP_PORT", "587"),
@@ -385,6 +398,12 @@ func (c Config) mustBeSendable() {
 	if !c.EmailEnabled() || c.MailStaysLocal() || !c.FrontendURLIsLocal() {
 		return
 	}
+	// Di laptop dengan EMAIL_SEND_REAL_IN_DEV=true, orangnya sengaja mencoba
+	// jalur email sungguhan dari mesinnya sendiri — tautan ke localhost memang
+	// bisa ia buka. Cukup diingatkan (lihat warn), tidak dihentikan.
+	if !c.IsProduction() {
+		return
+	}
 	log.Fatalf("config: BERHENTI — jalur kirim email aktif tetapi FRONTEND_URL masih %q.\n"+
 		"Setiap email yang terkirim akan memuat tautan yang tidak bisa dibuka penerimanya.\n"+
 		"Isi FRONTEND_URL dengan alamat frontend yang sesungguhnya, mis.\n"+
@@ -414,10 +433,40 @@ var localMailHosts = map[string]bool{
 // tidak: emailnya berhenti di kotak yang dibuka lewat peramban di komputer yang
 // sama, dan di sana tautan ke localhost justru alamat yang benar.
 func (c Config) MailStaysLocal() bool {
-	if c.BrevoEnabled() {
+	if c.GmailEnabled() || c.BrevoEnabled() {
 		return false
 	}
+	return c.smtpHostIsLocal()
+}
+
+func (c Config) smtpHostIsLocal() bool {
 	return localMailHosts[strings.ToLower(strings.TrimSpace(c.SMTP.Host))]
+}
+
+// ExternalMailAllowed menjawab apakah email boleh meninggalkan mesin ini.
+//
+// Hanya di produksi (APP_ENV=production, mis. Railway), atau bila sengaja
+// dibuka dengan EMAIL_SEND_REAL_IN_DEV=true. Di luar itu Gmail API, Brevo, dan
+// SMTP ke server luar dianggap tidak ada, walaupun kredensialnya terisi.
+//
+// Alasannya: backend/.env lokal kerap berisi salinan kredensial produksi
+// (GMAIL_* dari `go run ./cmd/gmail-token`), dan satu kali uji alur di laptop
+// lalu mengirim email sungguhan ke alamat staf dan supplier — dengan tautan
+// ke localhost. Lingkungan pengembangan tidak boleh bergantung pada orang
+// ingat mengosongkan variabel; yang aman harus menjadi bawaan.
+func (c Config) ExternalMailAllowed() bool { return c.IsProduction() || c.Mail.RealInDev }
+
+// externalMailSuppressed = ada jalur email sungguhan yang terisi tetapi
+// sengaja tidak dipakai karena bukan produksi.
+func (c Config) externalMailSuppressed() bool {
+	if c.ExternalMailAllowed() {
+		return false
+	}
+	g := c.Gmail
+	gmail := g.ClientID != "" && g.ClientSecret != "" && g.RefreshToken != "" && g.Sender != ""
+	brevo := c.Brevo.APIKey != "" && c.Brevo.SenderEmail != ""
+	smtpLuar := c.SMTP.Host != "" && !c.smtpHostIsLocal()
+	return gmail || brevo || smtpLuar
 }
 
 // SupplierURL dan StaffURL adalah dua pintu masuk aplikasi.
@@ -445,7 +494,11 @@ func (c Config) FrontendURLIsLocal() bool {
 	return strings.Contains(u, "localhost") || strings.Contains(u, "127.0.0.1") || strings.Contains(u, "0.0.0.0")
 }
 
-func (c Config) SMTPEnabled() bool { return c.SMTP.Host != "" }
+// SMTPEnabled: SMTP_HOST terisi, dan — di luar produksi — tujuannya penangkap
+// lokal seperti Mailpit (lihat ExternalMailAllowed).
+func (c Config) SMTPEnabled() bool {
+	return c.SMTP.Host != "" && (c.smtpHostIsLocal() || c.ExternalMailAllowed())
+}
 
 // BrevoEnabled menjawab apakah email dikirim lewat HTTPS API, bukan SMTP.
 //
@@ -453,18 +506,25 @@ func (c Config) SMTPEnabled() bool { return c.SMTP.Host != "" }
 // pada setiap email, dan menjatuhkannya ke SMTP di keadaan itu lebih baik
 // daripada memilih jalur yang sudah pasti gagal.
 func (c Config) BrevoEnabled() bool {
-	return c.Brevo.APIKey != "" && c.Brevo.SenderEmail != ""
+	return c.Brevo.APIKey != "" && c.Brevo.SenderEmail != "" && c.ExternalMailAllowed()
 }
 
 // GmailEnabled menjawab apakah email dikirim lewat Gmail API. Keempat nilainya
 // wajib: tanpa salah satunya, setiap pengiriman pasti ditolak Google.
+//
+// Di luar produksi selalu false kecuali EMAIL_SEND_REAL_IN_DEV=true.
 func (c Config) GmailEnabled() bool {
 	g := c.Gmail
-	return g.ClientID != "" && g.ClientSecret != "" && g.RefreshToken != "" && g.Sender != ""
+	return g.ClientID != "" && g.ClientSecret != "" && g.RefreshToken != "" && g.Sender != "" &&
+		c.ExternalMailAllowed()
 }
 
 // EmailEnabled menjawab apakah ada jalur kirim sama sekali.
-func (c Config) EmailEnabled() bool { return c.BrevoEnabled() || c.SMTPEnabled() }
+//
+// Gmail ikut dihitung. Sebelumnya tidak, sehingga deployment yang hanya
+// memakai Gmail API dianggap "tanpa email" — peringatannya salah, dan
+// pengaman FRONTEND_URL di mustBeSendable tidak pernah menyala untuknya.
+func (c Config) EmailEnabled() bool { return c.GmailEnabled() || c.BrevoEnabled() || c.SMTPEnabled() }
 
 // warn menyalakan lampu kuning untuk konfigurasi yang berisiko di produksi.
 func (c Config) warn() {
@@ -476,15 +536,34 @@ func (c Config) warn() {
 		log.Printf("config: email dikirim lewat HTTPS API Brevo, pengirim %s", c.Brevo.SenderEmail)
 	case c.SMTPEnabled():
 		log.Printf("config: email dikirim lewat SMTP %s:%s", c.SMTP.Host, c.SMTP.Port)
+	case c.externalMailSuppressed():
+		log.Println("config: email tidak dikirim, isinya hanya dicetak ke log (lihat catatan APP_ENV di bawah)")
 	default:
 		log.Println("config: GMAIL_*, BREVO_API_KEY, dan SMTP_HOST kosong — email tidak dikirim, isinya hanya dicetak ke log")
 	}
 	// API key terisi tetapi pengirimnya tidak: diam-diam jatuh ke SMTP, dan
 	// pada Railway itu berarti tidak ada email yang pernah sampai. Pantas
 	// disebut, karena dari luar keadaan ini terlihat seperti Brevo yang rusak.
+	if c.externalMailSuppressed() {
+		log.Printf("config: APP_ENV=%s — kredensial email sungguhan (GMAIL_* / BREVO_* / SMTP luar) "+
+			"DIABAIKAN; email hanya ke Mailpit atau dicetak ke log. "+
+			"Set EMAIL_SEND_REAL_IN_DEV=true bila memang ingin mengirim sungguhan dari mesin ini", c.Server.Env)
+	}
+	if !c.IsProduction() && c.Mail.RealInDev && c.EmailEnabled() && !c.MailStaysLocal() {
+		log.Println("config: PERINGATAN — EMAIL_SEND_REAL_IN_DEV=true: email SUNGGUHAN akan terkirim " +
+			"dari lingkungan pengembangan, ke alamat asli penerimanya")
+	}
+	// Railway mengisi RAILWAY_ENVIRONMENT_NAME sendiri. Deployment Railway yang
+	// lupa APP_ENV=production tidak akan mengirim email sama sekali — disebut
+	// lantang, karena dari luar ia terlihat seperti Gmail yang rusak.
+	if os.Getenv("RAILWAY_ENVIRONMENT_NAME") != "" && !c.IsProduction() {
+		log.Println("config: PERINGATAN — berjalan di Railway tetapi APP_ENV bukan production; " +
+			"Gmail API/Brevo tidak dipakai dan email tidak terkirim. Set APP_ENV=production")
+	}
 	// Sebagian GMAIL_* terisi: biasanya refresh token belum diambil. Tanpa
 	// peringatan ini, email diam-diam jatuh ke jalur lain atau hanya ke log.
-	if g := c.Gmail; !c.GmailEnabled() && (g.ClientID != "" || g.RefreshToken != "") {
+	if g := c.Gmail; (g.ClientID == "" || g.ClientSecret == "" || g.RefreshToken == "" || g.Sender == "") &&
+		(g.ClientID != "" || g.RefreshToken != "") {
 		log.Println("config: PERINGATAN — GMAIL_* baru terisi sebagian; Gmail API tidak dipakai. " +
 			"Lengkapi GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_SENDER, lalu jalankan " +
 			"`go run ./cmd/gmail-token` untuk GMAIL_REFRESH_TOKEN")
@@ -499,7 +578,7 @@ func (c Config) warn() {
 	// rusak hanya tautannya, di komputer orang lain. Itu jenis kegagalan yang
 	// paling lama tidak ketahuan, jadi disebut di setiap start, bukan hanya di
 	// produksi: APP_ENV sendiri sering lupa diisi pada platform seperti Railway.
-	if c.FrontendURLIsLocal() && (c.IsProduction() || c.EmailEnabled()) {
+	if c.FrontendURLIsLocal() && (c.IsProduction() || (c.EmailEnabled() && !c.MailStaysLocal())) {
 		log.Printf("config: PERINGATAN — FRONTEND_URL masih %q, jadi tautan di email "+
 			"menunjuk komputer server dan tidak bisa dibuka penerimanya. "+
 			"Isi dengan alamat frontend yang sesungguhnya.", c.Server.FrontendURL)

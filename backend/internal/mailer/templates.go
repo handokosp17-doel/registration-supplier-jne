@@ -432,12 +432,12 @@ Buka Pengaturan → Persetujuan Edit untuk memutuskan:
 	SendAsync(to, fmt.Sprintf("[JNE] Edit Data %s — menunggu persetujuan Head Department", v.RegistrationNo), body)
 }
 
-// CorrectionDecided dikirim ke pengusul edit tim internal setelah superadmin
-// memutuskan.
+// CorrectionDecided dikirim ke pengusul edit tim internal setelah Head
+// Department (atau superadmin) memutuskan.
 func CorrectionDecided(to string, v *model.Vendor, fields []model.EditRequestField, approved bool, note, decidedBy string) {
 	hasil, lanjut := "DITOLAK", "Data registrasi tidak berubah."
 	if approved {
-		hasil, lanjut = "DISETUJUI", "Perubahannya sudah diterapkan, dan data yang berubah masuk antrean verifikasi ulang."
+		hasil, lanjut = "DISETUJUI", "Perubahannya sudah diterapkan dan langsung berlaku — tidak perlu verifikasi ulang."
 	}
 	catatan := ""
 	if strings.TrimSpace(note) != "" {

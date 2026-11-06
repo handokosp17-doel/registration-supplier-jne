@@ -130,8 +130,7 @@ export const en: Record<string, string> = {
   // ---------- Status registrasi ----------
   "Draft": "Draft",
   "Menunggu Verifikasi": "Awaiting Verification",
-  "Perlu Perbaikan": "Needs Fixing",
-  "Menunggu Perbaikan": "Awaiting Fix",
+  "Menunggu Supplier": "Waiting on Supplier",
 
   // ---------- Dashboard internal ----------
   "Dashboard": "Dashboard",
@@ -784,18 +783,32 @@ export const en: Record<string, string> = {
     "The email queue is visible to admin accounts only.",
 
   "Menunggu bagian {team}": "Waiting on {team}",
-  "Menunggu review": "Waiting for review",
+  "Menunggu verifikasi": "Awaiting verification",
   "Tim Anda": "Your team",
   "registrasi": "registrations",
   "Tampilan": "View",
   "Pilih daftar yang ditampilkan": "Choose which list is shown",
 
   "Permintaan ubah": "Change requests",
+  "Dari supplier": "From supplier",
+  "Edit internal": "Internal edits",
+  "Menunggu supplier": "Waiting on supplier",
+  "Registrasi yang menunggu diverifikasi tim JNE.": "Registrations waiting for JNE verification.",
+  "Bagian tim Anda sudah selesai, tim lain masih memeriksa.":
+    "Your team's part is done; other teams are still reviewing.",
+  "Ada data yang ditolak — registrasi dikembalikan dan supplier sedang memperbaikinya.":
+    "Some data was rejected — the registration is back with the supplier for fixes.",
+  "Sudah disetujui ketiga tim.": "Approved by all three teams.",
+  "Seluruh registrasi, apa pun statusnya.": "Every registration, whatever its status.",
+  "Supplier minta mengubah data yang sudah disetujui; menunggu keputusan.":
+    "The supplier asked to change approved data; awaiting a decision.",
+  "Edit dari PIC yang menunggu persetujuan Head Department.":
+    "Edits by a PIC awaiting Head Department approval.",
 
   "Antrean saya": "My queue",
-  "Sudah saya periksa": "Reviewed by me",
-  "Belum ada yang selesai Anda periksa hari ini.":
-    "You haven't finished reviewing anything yet.",
+  "Sudah diverifikasi": "Verified",
+  "Belum ada registrasi yang sudah diverifikasi tim Anda.":
+    "No registrations verified by your team yet.",
   "Semua registrasi": "All registrations",
   "Cari vendor / no. registrasi…": "Search vendor / registration no…",
 

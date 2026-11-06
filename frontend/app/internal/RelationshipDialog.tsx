@@ -136,13 +136,13 @@ export default function RelationshipDialog({
 export function RelationshipBadge({ value }: { value: string }) {
   if (value === SPEND_AUTHORIZED) {
     return (
-      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+      <span className="rounded-full bg-success-50 px-2.5 py-1 text-[11px] font-bold text-success-700">
         {SPEND_AUTHORIZED}
       </span>
     );
   }
   if (value === PROSPECTIVE) {
-    return <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">{PROSPECTIVE}</span>;
+    return <span className="rounded-full bg-info-50 px-2.5 py-1 text-[11px] font-bold text-info-700">{PROSPECTIVE}</span>;
   }
   return <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-bold text-zinc-500">Belum ditetapkan</span>;
 }

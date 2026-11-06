@@ -456,7 +456,7 @@ function OptionRow({
       <td className="px-4 py-2.5">
         <span
           className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${
-            o.active ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"
+            o.active ? "bg-success-50 text-success-700" : "bg-zinc-100 text-zinc-500"
           }`}
         >
           {o.active ? "Aktif" : "Nonaktif"}
@@ -505,7 +505,7 @@ function OptionRow({
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              className="ml-2 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-red-50"
+              className="ml-2 rounded-lg border border-danger-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-danger-50"
             >
               Hapus
             </button>
@@ -531,7 +531,7 @@ function LockBadge() {
   return (
     <span
       title="Dipakai langsung oleh aturan aplikasi — tidak bisa dinonaktifkan atau dihapus"
-      className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700"
+      className="inline-flex rounded-full bg-warning-50 px-2 py-0.5 text-[10px] font-bold text-warning-700"
     >
       Terkunci
     </span>
@@ -552,7 +552,7 @@ function NoteBar({ note }: { note: NoteState }) {
   return (
     <div
       className={`mb-3 rounded-xl border px-4 py-2.5 text-sm font-medium ${
-        note.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-jne-red"
+        note.ok ? "border-success-200 bg-success-50 text-success-800" : "border-danger-200 bg-danger-50 text-jne-red"
       }`}
     >
       {note.text}

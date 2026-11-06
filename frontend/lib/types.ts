@@ -203,6 +203,8 @@ export interface Vendor {
    * "pending" (menunggu Procurement) atau "approved" (data sudah dibuka).
    */
   edit_request_status?: EditRequestStatus;
+  /** true bila ada usulan edit tim internal yang menunggu Head Department (hanya di endpoint staf). */
+  internal_edit_pending?: boolean;
   /**
    * Permintaan ubah data TERAKHIR yang sudah diputuskan, beserta kapan.
    *
@@ -426,14 +428,16 @@ export const STATUS_LABEL: Record<RegistrationStatus, string> = {
   draft: "Draft",
   submitted: "Menunggu Verifikasi",
   approved: "Disetujui",
-  rejected: "Perlu Perbaikan",
+  // Menyebut siapa yang ditunggu, sejajar dengan "Menunggu Verifikasi" (tim
+  // JNE). "Perlu Perbaikan" saja tidak menjawab perbaikan oleh siapa.
+  rejected: "Menunggu Supplier",
 };
 
 export const STATUS_CLASS: Record<RegistrationStatus, string> = {
   draft: "bg-zinc-100 text-zinc-600",
-  submitted: "bg-amber-100 text-amber-800",
-  approved: "bg-emerald-100 text-emerald-800",
-  rejected: "bg-red-100 text-jne-red",
+  submitted: "bg-warning-100 text-warning-800",
+  approved: "bg-success-100 text-success-800",
+  rejected: "bg-danger-100 text-jne-red",
 };
 
 /**
@@ -486,7 +490,7 @@ export const DISPLAY_STATUS_LABEL: Record<DisplayStatus, string> = {
 
 export const DISPLAY_STATUS_CLASS: Record<DisplayStatus, string> = {
   ...STATUS_CLASS,
-  edit_pending: "bg-sky-100 text-sky-800",
+  edit_pending: "bg-info-100 text-info-800",
 };
 
 // ================= Aturan pengisian field =================
@@ -646,10 +650,10 @@ export const EDIT_REQUEST_LABEL: Record<EditRequestStatus, string> = {
 };
 
 export const EDIT_REQUEST_CLASS: Record<EditRequestStatus, string> = {
-  pending: "bg-amber-100 text-amber-800",
-  approved: "bg-sky-100 text-sky-800",
-  rejected: "bg-red-100 text-jne-red",
-  applied: "bg-emerald-100 text-emerald-800",
+  pending: "bg-warning-100 text-warning-800",
+  approved: "bg-info-100 text-info-800",
+  rejected: "bg-danger-100 text-jne-red",
+  applied: "bg-success-100 text-success-800",
 };
 
 // ================= Antrean email =================
@@ -690,10 +694,10 @@ export const EMAIL_STATUS_LABEL: Record<EmailStatus, string> = {
 };
 
 export const EMAIL_STATUS_CLASS: Record<EmailStatus, string> = {
-  pending: "bg-amber-100 text-amber-800",
-  sending: "bg-sky-100 text-sky-800",
-  sent: "bg-emerald-100 text-emerald-800",
-  failed: "bg-red-100 text-jne-red",
+  pending: "bg-warning-100 text-warning-800",
+  sending: "bg-info-100 text-info-800",
+  sent: "bg-success-100 text-success-800",
+  failed: "bg-danger-100 text-jne-red",
 };
 
 // ================= Riwayat perubahan =================

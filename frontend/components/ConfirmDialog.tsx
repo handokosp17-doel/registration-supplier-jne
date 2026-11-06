@@ -76,7 +76,7 @@ export default function ConfirmDialog({
         <div className="flex gap-4 p-6">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
-              danger ? "bg-red-100" : "bg-jne-navy/10"
+              danger ? "bg-danger-100" : "bg-jne-navy/10"
             }`}
             aria-hidden
           >

@@ -35,9 +35,9 @@ const STATUS_LABEL: Record<CorrectionRequest["status"], string> = {
   rejected: "Ditolak",
 };
 const STATUS_CLASS: Record<CorrectionRequest["status"], string> = {
-  pending: "bg-amber-100 text-amber-900",
-  approved: "bg-emerald-100 text-emerald-800",
-  rejected: "bg-red-100 text-jne-red",
+  pending: "bg-warning-100 text-warning-900",
+  approved: "bg-success-100 text-success-800",
+  rejected: "bg-danger-100 text-jne-red",
 };
 
 function waktu(s: string | null): string {
@@ -126,10 +126,10 @@ export default function CorrectionRequestsPanel({
   if ((scoped || decidableOnly) && requests.length === 0 && !error) return null;
 
   return (
-    <section className="mb-5 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center gap-2 border-b border-jne-border bg-amber-50/60 px-5 py-3">
+    <section className="mb-5 overflow-hidden rounded-2xl border border-warning-200 bg-white shadow-sm">
+      <header className="flex flex-wrap items-center gap-2 border-b border-jne-border bg-warning-50/60 px-5 py-3">
         <h2 className="text-sm font-bold text-jne-navy">Edit Tim Internal</h2>
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+        <span className="rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-bold text-warning-900">
           {pending} menunggu persetujuan
         </span>
         {!scoped && !decidableOnly && (
@@ -146,12 +146,12 @@ export default function CorrectionRequestsPanel({
       </header>
 
       {notice && (
-        <p className="border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
+        <p className="border-b border-success-200 bg-success-50 px-5 py-2.5 text-xs font-medium text-success-800">
           {notice}
         </p>
       )}
       {error && (
-        <p className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-jne-red">{error}</p>
+        <p className="border-b border-danger-200 bg-danger-50 px-5 py-2.5 text-xs font-medium text-jne-red">{error}</p>
       )}
 
       {requests.length === 0 ? (
@@ -187,14 +187,14 @@ export default function CorrectionRequestsPanel({
                   const berkas = req.kind === "document" || Boolean(ikut);
                   const tautan = ikut?.stored_name || (req.kind === "document" ? req.stored_name : "");
                   return (
-                    <li key={f.field_key} className="bg-amber-50/30 px-3 py-2">
+                    <li key={f.field_key} className="bg-warning-50/30 px-3 py-2">
                       <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                         <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
                           {displayCountry(f.label, f.old_value) || "(kosong)"}
                         </span>
                         <span className="text-zinc-300">→</span>
-                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                        <span className="rounded bg-success-50 px-1.5 py-0.5 font-medium text-success-800">
                           {berkas ? `berkas baru: ${f.new_value}` : displayCountry(f.label, f.new_value) || "(kosong)"}
                         </span>
                         {tautan && (
@@ -239,7 +239,7 @@ export default function CorrectionRequestsPanel({
                       onClick={() => setConfirm({ req, approve: false })}
                       disabled={busyId === req.id || !(notes[req.id] ?? "").trim()}
                       title={(notes[req.id] ?? "").trim() ? undefined : "Isi alasan penolakan dulu"}
-                      className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-red-50 disabled:opacity-50"
+                      className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-danger-50 disabled:opacity-50"
                     >
                       Tolak
                     </button>
@@ -266,8 +266,8 @@ export default function CorrectionRequestsPanel({
           confirm?.approve ? (
             <>
               <strong>{confirm?.req.changes.length} data</strong> diperbarui dengan isi usulan{" "}
-              {confirm?.req.requested_by}. Data yang berubah diverifikasi ulang oleh ketiga tim, dan suppliernya
-              menerima email pemberitahuan.
+              {confirm?.req.requested_by}. Persetujuan Anda langsung final — data yang berubah tercatat disetujui
+              atas nama Anda tanpa verifikasi ulang, dan suppliernya menerima email pemberitahuan.
             </>
           ) : (
             <>Data registrasi tidak berubah. Pengusulnya menerima email berisi catatan Anda.</>

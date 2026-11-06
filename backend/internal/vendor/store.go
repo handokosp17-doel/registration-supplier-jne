@@ -289,10 +289,31 @@ func AttachEditRequestStatus(vendors []model.Vendor) error {
 		return err
 	}
 
+	// Usulan edit tim internal yang menunggu Head Department.
+	internal := map[int]bool{}
+	irows, err := database.DB.Query(`
+		SELECT DISTINCT vendor_id FROM vendor_correction_requests WHERE status = $1`,
+		CorrectionPending)
+	if err != nil {
+		return err
+	}
+	defer irows.Close()
+	for irows.Next() {
+		var id int
+		if err := irows.Scan(&id); err != nil {
+			return err
+		}
+		internal[id] = true
+	}
+	if err := irows.Err(); err != nil {
+		return err
+	}
+
 	for i := range vendors {
 		if pending[vendors[i].ID] {
 			vendors[i].EditRequestStatus = model.EditRequestPending
 		}
+		vendors[i].InternalEditPending = internal[vendors[i].ID]
 	}
 	return nil
 }

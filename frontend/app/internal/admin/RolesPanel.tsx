@@ -253,7 +253,7 @@ export default function RolesPanel({ onExpired }: { onExpired: () => void }) {
                             onClick={() => setRemoving(r)}
                             disabled={r.users > 0}
                             title={r.users > 0 ? "Pindahkan akunnya ke role lain dulu" : "Hapus role ini"}
-                            className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-red-50 disabled:opacity-40"
+                            className="rounded-lg border border-danger-200 bg-white px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-danger-50 disabled:opacity-40"
                           >
                             Hapus
                           </button>
@@ -311,7 +311,7 @@ function NoteBar({ note }: { note: NonNullable<Note> }) {
   return (
     <p
       className={`mb-3 rounded-lg border px-3 py-2 text-xs font-medium ${
-        note.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-jne-red"
+        note.ok ? "border-success-200 bg-success-50 text-success-800" : "border-danger-200 bg-danger-50 text-jne-red"
       }`}
     >
       {note.text}
@@ -566,7 +566,7 @@ function OwnershipEditor({
                     <span className="min-w-0 flex-1 text-sm text-zinc-800">
                       {it.label}
                       {moved && (
-                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                        <span className="ml-2 rounded bg-warning-100 px-1.5 py-0.5 text-[10px] font-bold text-warning-900">
                           bawaan: {data.departments.find((d) => d.key === def)?.label ?? def}
                         </span>
                       )}

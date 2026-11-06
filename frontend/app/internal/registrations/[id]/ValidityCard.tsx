@@ -127,14 +127,14 @@ function StatusBadge({
 }) {
   if (kind === "unset") {
     return (
-      <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">
+      <span className="rounded-full bg-info-50 px-2.5 py-1 text-[11px] font-bold text-info-700">
         Belum ditetapkan
       </span>
     );
   }
   if (kind === "expired") {
     return (
-      <span className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-jne-red">
+      <span className="rounded-full bg-danger-50 px-2.5 py-1 text-[11px] font-bold text-jne-red">
         Kedaluwarsa {-days} hari
       </span>
     );
@@ -142,7 +142,7 @@ function StatusBadge({
   if (kind === "soon") {
     return (
       <span
-        className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800"
+        className="rounded-full bg-warning-100 px-2.5 py-1 text-[11px] font-bold text-warning-800"
         title={`Berlaku sampai ${formatDateID(validUntil)}`}
       >
         {days === 0 ? "Berakhir hari ini" : `${days} hari lagi`}
@@ -151,7 +151,7 @@ function StatusBadge({
   }
   return (
     <span
-      className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700"
+      className="rounded-full bg-success-50 px-2.5 py-1 text-[11px] font-bold text-success-700"
       title={`Berlaku sampai ${formatDateID(validUntil)}`}
     >
       Berlaku · {days} hari lagi

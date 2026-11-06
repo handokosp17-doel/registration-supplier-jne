@@ -374,7 +374,7 @@ function Importer() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
+        <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">
           {error}
         </div>
       )}
@@ -383,8 +383,8 @@ function Importer() {
         <div
           className={`mb-4 rounded-xl border px-4 py-3 text-sm font-medium ${
             done.imported > 0
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-jne-red"
+              ? "border-success-200 bg-success-50 text-success-800"
+              : "border-danger-200 bg-danger-50 text-jne-red"
           }`}
         >
           <p>{done.message}</p>
@@ -465,7 +465,7 @@ function ProgressPanel({
 
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-jne-bg">
         <div
-          className={`h-full rounded-full transition-all ${gagal.length > 0 ? "bg-jne-red" : "bg-emerald-500"}`}
+          className={`h-full rounded-full transition-all ${gagal.length > 0 ? "bg-jne-red" : "bg-success-500"}`}
           style={{ width: `${persen}%` }}
         />
       </div>
@@ -488,32 +488,32 @@ function ProgressPanel({
               <div
                 key={`${a.email}-${i}`}
                 className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 ${
-                  a.created || a.notified ? "border-jne-border bg-jne-bg/40" : "border-amber-200 bg-amber-50/60"
+                  a.created || a.notified ? "border-jne-border bg-jne-bg/40" : "border-warning-200 bg-warning-50/60"
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-jne-navy">{a.name}</span>
                 {a.email ? (
                   <span className="font-mono text-[11px] text-zinc-500">{a.email}</span>
                 ) : (
-                  <span className="text-[11px] italic text-amber-800">tanpa email</span>
+                  <span className="text-[11px] italic text-warning-800">tanpa email</span>
                 )}
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     a.created
-                      ? "bg-emerald-100 text-emerald-800"
+                      ? "bg-success-100 text-success-800"
                       : a.notified
                         ? "bg-jne-navy/10 text-jne-navy"
-                        : "bg-amber-100 text-amber-900"
+                        : "bg-warning-100 text-warning-900"
                   }`}
                 >
                   {a.created ? "Akun dibuat · password dikirim" : a.notified ? "Sudah punya akun · ter-email" : "Tanpa akun"}
                 </span>
-                {a.reason && <span className="w-full text-[11px] text-amber-800">{a.reason}</span>}
+                {a.reason && <span className="w-full text-[11px] text-warning-800">{a.reason}</span>}
               </div>
             ))}
           </div>
           {tanpaAkun.length > 0 && (
-            <p className="mt-2 text-[11px] leading-relaxed text-amber-800">
+            <p className="mt-2 text-[11px] leading-relaxed text-warning-800">
               {tanpaAkun.length} vendor tidak punya akun portal — mereka tidak bisa melihat datanya sendiri sampai
               kolom Email-nya diisi dan datanya dikoreksi.
             </p>
@@ -526,7 +526,7 @@ function ProgressPanel({
           <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-jne-red">Vendor yang gagal</p>
           <div className="flex flex-col gap-1.5">
             {gagal.map((r) => (
-              <div key={r.line} className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2">
+              <div key={r.line} className="rounded-lg border border-danger-200 bg-danger-50/60 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3">
                   <span className="font-mono text-[11px] text-zinc-500">vendor #{r.line}</span>
                   <span className="text-sm font-semibold text-jne-navy">
@@ -578,7 +578,7 @@ function PreviewPanel({
               type="button"
               disabled={downloading}
               onClick={onDownloadFailed}
-              className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-xs font-bold text-jne-red transition-all hover:bg-red-50 disabled:opacity-40"
+              className="rounded-lg border border-danger-300 bg-white px-4 py-2.5 text-xs font-bold text-jne-red transition-all hover:bg-danger-50 disabled:opacity-40"
             >
               {downloading ? "Menyusun berkas…" : `Unduh file ${preview.invalid} vendor gagal (.xlsx)`}
             </button>
@@ -630,7 +630,7 @@ function PreviewPanel({
           </p>
           <div className="flex flex-col gap-1.5">
             {preview.issues.map((it) => (
-              <div key={it.line} className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2">
+              <div key={it.line} className="rounded-lg border border-danger-200 bg-danger-50/60 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3">
                   <span className="font-mono text-[11px] text-zinc-500">vendor #{it.line}</span>
                   <span className="text-sm font-semibold text-jne-navy">{it.name || <em className="text-zinc-400">tanpa nama</em>}</span>
@@ -651,10 +651,10 @@ function PreviewPanel({
           {/* Rekening yang salah ketik nomor registrasinya adalah rekening yang
               hilang tanpa jejak — dan hilangnya baru ketahuan saat ada
               pembayaran yang tidak bisa dijalankan. */}
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-700">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-warning-700">
             Baris yang tidak menemukan vendornya — tidak akan ikut
           </p>
-          <ul className="list-inside list-disc text-xs text-amber-800">
+          <ul className="list-inside list-disc text-xs text-warning-800">
             {orphans.map((o) => (
               <li key={o}>{o}</li>
             ))}
@@ -667,9 +667,9 @@ function PreviewPanel({
 
 function Warning() {
   return (
-    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5">
-      <p className="text-xs font-semibold text-amber-900">Yang perlu diketahui sebelum menjalankan</p>
-      <ul className="mt-1 list-inside list-disc text-xs leading-relaxed text-amber-800">
+    <div className="mt-3 rounded-xl border border-warning-200 bg-warning-50 px-3.5 py-2.5">
+      <p className="text-xs font-semibold text-warning-900">Yang perlu diketahui sebelum menjalankan</p>
+      <ul className="mt-1 list-inside list-disc text-xs leading-relaxed text-warning-800">
         <li>
           <span className="font-semibold">Dokumen diunggah setelah vendornya masuk.</span> Kartu Dokumen Vendor di
           halaman registrasinya menampilkan dokumen wajibnya menurut isian berkas ini — NPWP, KTP, NIB, SPPKP / Non
@@ -700,9 +700,9 @@ function Warning() {
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "ok" | "bad" }) {
   const warna =
     tone === "ok"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      ? "border-success-200 bg-success-50 text-success-800"
       : tone === "bad"
-      ? "border-red-200 bg-red-50 text-jne-red"
+      ? "border-danger-200 bg-danger-50 text-jne-red"
       : "border-jne-border bg-jne-bg/50 text-jne-navy";
   return (
     <div className={`rounded-xl border px-3.5 py-2 ${warna}`}>

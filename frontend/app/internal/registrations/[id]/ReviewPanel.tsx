@@ -261,12 +261,12 @@ export default function ReviewPanel({
         <StatusBanner data={data} />
 
         {editable && isRevision && (
-          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+          <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-900">
             <span className="font-bold">Perbaikan ke-{data.vendor.revision}.</span>{" "}
             {recheckCount > 0 ? (
               <>
                 Cukup periksa <span className="font-bold">{recheckCount} data</span> bertanda{" "}
-                <span className="rounded bg-amber-200/70 px-1 py-0.5 font-bold">Perlu dicek ulang</span> — sisanya
+                <span className="rounded bg-warning-200/70 px-1 py-0.5 font-bold">Perlu dicek ulang</span> — sisanya
                 sudah disetujui pada putaran sebelumnya, tidak berubah, dan keputusannya terkunci.
               </>
             ) : (
@@ -276,18 +276,18 @@ export default function ReviewPanel({
         )}
 
         {warningCount > 0 && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-jne-red">
+          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-xs font-semibold text-jne-red">
             ⚠ {warningCount} dokumen masa berlakunya sudah habis — cari tanda merah di bawah.
           </div>
         )}
 
         {err && (
-          <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-jne-red">
+          <div className="mb-3 rounded-xl border border-danger-200 bg-danger-50 px-4 py-2.5 text-xs font-medium text-jne-red">
             {err}
           </div>
         )}
         {info && (
-          <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+          <div className="mb-3 rounded-xl border border-success-200 bg-success-50 px-4 py-2.5 text-xs font-medium text-success-800">
             {info}
           </div>
         )}
@@ -373,23 +373,35 @@ export default function ReviewPanel({
 
         {editable && (
           <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-jne-border bg-white p-4 shadow-md">
-            {missingNote ? (
-              <p className="mr-auto text-xs font-medium text-jne-red">Data yang ditolak wajib diberi alasan.</p>
-            ) : missingColumns ? (
-              <p className="mr-auto text-xs font-medium text-jne-red">
-                Sebutkan kolom mana yang salah pada data yang Anda tolak — hanya kolom itu yang akan
-                dibuka untuk supplier.
+            <div className="mr-auto min-w-0 basis-full space-y-1 sm:basis-auto sm:flex-1">
+              {missingNote ? (
+                <p className="text-xs font-medium text-jne-red">Data yang ditolak wajib diberi alasan.</p>
+              ) : missingColumns ? (
+                <p className="text-xs font-medium text-jne-red">
+                  Sebutkan kolom mana yang salah pada data yang Anda tolak — hanya kolom itu yang akan
+                  dibuka untuk supplier.
+                </p>
+              ) : decidedCount < total ? (
+                <p className="text-xs text-zinc-500">
+                  Sisa {total - decidedCount} data bagian Anda belum diputuskan.
+                </p>
+              ) : (
+                <p className="text-xs text-zinc-500">Bagian Anda sudah lengkap.</p>
+              )}
+              {/* Bedanya dua tombol di kanan tidak terbaca dari namanya saja:
+                  tanpa penjelasan ini, verifikator mengira Simpan Sementara
+                  sudah mengirim keputusannya ke supplier. */}
+              <p className="text-[11px] leading-snug text-zinc-400">
+                <span className="font-semibold text-zinc-500">Simpan Sementara</span> menyimpan keputusan yang
+                sudah diisi sebagai draf — boleh sebagian, masih bisa diubah, dan belum dikirim ke tim lain
+                maupun supplier. Registrasi tetap di antrean sampai Anda menekan{" "}
+                <span className="font-semibold text-zinc-500">Selesaikan Bagian Saya</span>.
               </p>
-            ) : decidedCount < total ? (
-              <p className="mr-auto text-xs text-zinc-500">
-                Sisa {total - decidedCount} data bagian Anda belum diputuskan.
-              </p>
-            ) : (
-              <p className="mr-auto text-xs text-zinc-500">Bagian Anda sudah lengkap.</p>
-            )}
+            </div>
 
             <button
               onClick={() => send("save")}
+              title="Simpan keputusan sebagai draf tanpa mengunci bagian Anda. Belum dikirim ke tim lain maupun supplier."
               disabled={busy || decidedCount === 0 || blocked}
               className="rounded-lg border border-jne-navy/20 bg-jne-navy/5 px-4 py-2.5 text-sm font-semibold text-jne-navy transition-all hover:bg-jne-navy/10 disabled:opacity-50"
             >
@@ -456,7 +468,7 @@ function SectionNav({
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                     pending === 0
-                      ? "bg-emerald-100 text-emerald-700"
+                      ? "bg-success-100 text-success-700"
                       : mine
                         ? "bg-jne-red/10 text-jne-red"
                         : "bg-zinc-200 text-zinc-500"
@@ -502,8 +514,8 @@ function ProgressBoard({ progress, myRole }: { progress: RoleProgress[]; myRole:
             className={`rounded-xl border p-3 ${
               p.done
                 ? p.rejected > 0
-                  ? "border-red-200 bg-red-50/60"
-                  : "border-emerald-200 bg-emerald-50/60"
+                  ? "border-danger-200 bg-danger-50/60"
+                  : "border-success-200 bg-success-50/60"
                 : isMine
                   ? "border-jne-red/40 bg-white shadow-sm"
                   : "border-jne-border bg-white"
@@ -545,7 +557,7 @@ function StatusBanner({ data }: { data: ReviewResponse }) {
   // boleh diperbaiki. Ini yang membedakan "tersimpan" dari "final".
   if (data.can_review && data.signed_off) {
     return (
-      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs leading-relaxed text-emerald-900">
+      <div className="mb-4 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs leading-relaxed text-success-900">
         <span className="font-bold">Bagian Anda sudah tersimpan.</span>{" "}
         {waiting.length > 0
           ? `Menunggu ${waitingNames} menyelesaikan bagiannya — email baru dikirim ke supplier setelah semua bagian selesai.`
@@ -576,7 +588,7 @@ function StatusBanner({ data }: { data: ReviewResponse }) {
   }
 
   return (
-    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-relaxed text-amber-800">
+    <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs font-medium leading-relaxed text-warning-800">
       {data.status === "submitted"
         ? `Registrasi ini menunggu verifikasi, tetapi tidak ada bagian yang menjadi tanggung jawab role Anda (${data.my_role_label}).`
         : `Registrasi berstatus "${STATUS_LABEL[data.status]}" — sudah final, keputusan di bawah tidak bisa diubah lagi.`}
@@ -709,11 +721,11 @@ function FieldRow({
     <li
       className={`py-3.5 ${
         rejected
-          ? "border-l-4 border-jne-red bg-red-50/60 pl-4 pr-5"
+          ? "border-l-4 border-jne-red bg-danger-50/60 pl-4 pr-5"
           : approved
-            ? "border-l-4 border-emerald-400 bg-emerald-50/40 pl-4 pr-5"
+            ? "border-l-4 border-success-400 bg-success-50/40 pl-4 pr-5"
             : recheck
-              ? "border-l-4 border-amber-400 bg-amber-50/50 pl-4 pr-5"
+              ? "border-l-4 border-warning-400 bg-warning-50/50 pl-4 pr-5"
               : "px-5"
       }`}
     >
@@ -722,12 +734,12 @@ function FieldRow({
           <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-500">
             {field.label}
             {recheck && (
-              <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+              <span className="rounded bg-warning-200/70 px-1.5 py-0.5 text-[10px] font-bold text-warning-900">
                 Perlu dicek ulang
               </span>
             )}
             {changes && changes.length > 0 && (
-              <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
+              <span className="rounded bg-info-100 px-1.5 py-0.5 text-[10px] font-bold text-info-800">
                 Diubah sejak keputusan terakhir
               </span>
             )}
@@ -740,7 +752,7 @@ function FieldRow({
               </span>
             )}
             {staffEditBy !== undefined && (
-              <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900">
+              <span className="rounded bg-info-100 px-1.5 py-0.5 text-[10px] font-bold text-info-900">
                 Hasil edit tim internal{staffEditBy ? ` · ${staffEditBy}` : ""}
               </span>
             )}
@@ -776,7 +788,7 @@ function FieldRow({
           {/* Satu usulan per data: selama yang pertama belum diputuskan
               superadmin, tombolnya diganti penanda. */}
           {pendingFix ? (
-            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+            <span className="shrink-0 rounded-full bg-warning-100 px-2 py-0.5 text-[10px] font-bold text-warning-900">
               Edit menunggu Head
             </span>
           ) : (
@@ -791,15 +803,15 @@ function FieldRow({
             <>
               <Choice
                 label="Setuju"
-                color="text-emerald-700"
-                accent="accent-emerald-600"
+                color="text-success-700"
+                accent="accent-success-600"
                 checked={approved}
                 onChange={() => onToggle("approved")}
               />
               <Choice
                 label="Tolak"
                 color="text-jne-red"
-                accent="accent-red-600"
+                accent="accent-danger-600"
                 checked={rejected}
                 onChange={() => onToggle("rejected")}
               />
@@ -812,7 +824,7 @@ function FieldRow({
               {(approved || rejected) && (
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    rejected ? "bg-red-100 text-jne-red" : "bg-emerald-100 text-emerald-800"
+                    rejected ? "bg-danger-100 text-jne-red" : "bg-success-100 text-success-800"
                   }`}
                 >
                   {rejected ? "Ditolak" : "Disetujui"}
@@ -829,11 +841,11 @@ function FieldRow({
               <span
                 className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-bold ${
                   pendingEdit
-                    ? "bg-amber-100 text-amber-900"
+                    ? "bg-warning-100 text-warning-900"
                     : rejected
-                      ? "bg-red-100 text-jne-red"
+                      ? "bg-danger-100 text-jne-red"
                       : approved
-                        ? "bg-emerald-100 text-emerald-800"
+                        ? "bg-success-100 text-success-800"
                         : "bg-zinc-100 text-zinc-500"
                 }`}
               >
@@ -876,7 +888,7 @@ function FieldRow({
       )}
 
       {rejected && canEdit && columnsOf(field.key).length > 0 && (
-        <div className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2">
+        <div className="mt-2 rounded-lg border border-danger-200 bg-white px-3 py-2">
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-[11px] font-semibold text-jne-red">
               Yang salah bagian mana? <span className="font-normal">Wajib dipilih.</span>
@@ -896,7 +908,7 @@ function FieldRow({
               <label key={col} className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-700">
                 <input
                   type="checkbox"
-                  className="h-3.5 w-3.5 accent-red-600"
+                  className="h-3.5 w-3.5 accent-danger-600"
                   checked={(decision?.columns ?? []).includes(col)}
                   onChange={() => onToggleColumn(col)}
                 />
@@ -909,14 +921,14 @@ function FieldRow({
 
       {rejected && canEdit && (
         <input
-          className="mt-2 w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
+          className="mt-2 w-full rounded-lg border border-danger-200 bg-white px-3 py-2 text-xs text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
           placeholder="Alasan penolakan (wajib) — dikirim ke email supplier"
           value={decision?.note ?? ""}
           onChange={(e) => onNote(e.target.value)}
         />
       )}
       {rejected && !canEdit && shown?.note && (
-        <p className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-jne-red">
+        <p className="mt-2 rounded-lg border border-danger-200 bg-white px-3 py-2 text-xs text-jne-red">
           <span className="font-semibold">Alasan: </span>
           {shown.note}
         </p>
@@ -933,8 +945,8 @@ function FieldRow({
  */
 function ChangedValues({ changes }: { changes: FieldChange[] }) {
   return (
-    <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 text-[11px]">
-      <p className="font-semibold text-violet-900">Sebelumnya</p>
+    <div className="mt-2 rounded-lg border border-info-200 bg-info-50/60 px-3 py-2 text-[11px]">
+      <p className="font-semibold text-info-900">Sebelumnya</p>
       <ul className="mt-1 space-y-1">
         {changes.map((c, i) => (
           <li key={i} className="text-zinc-700">
@@ -965,7 +977,7 @@ function DecisionHistory({ history }: { history: FieldReviewEvent[] }) {
       <ol className="mt-1.5 space-y-1 border-l-2 border-jne-border pl-3">
         {[...history].reverse().map((e, i) => (
           <li key={i}>
-            <span className={`font-bold ${e.status === "rejected" ? "text-jne-red" : "text-emerald-700"}`}>
+            <span className={`font-bold ${e.status === "rejected" ? "text-jne-red" : "text-success-700"}`}>
               {e.status === "rejected" ? "Ditolak" : "Disetujui"}
             </span>
             {" · "}

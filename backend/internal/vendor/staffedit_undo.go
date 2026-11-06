@@ -22,6 +22,12 @@ package vendor
 // Hanya untuk registrasi yang SUDAH DISETUJUI saat diedit. Registrasi yang
 // masih berstatus ditolak sedang dikerjakan supplier, dan isi sebelum editnya
 // belum pernah disetujui siapa pun — tidak ada "setelan awal" untuk dituju.
+//
+// SUDAH TIDAK ADA SIMPANAN BARU. Sejak persetujuan Head Department menjadi
+// keputusan final (lihat correction_approve.go), edit tim internal tidak lagi
+// membuka verifikasi ulang, jadi tidak ada lagi yang perlu dibatalkan. Kode di
+// bawah tetap ada untuk menuntaskan simpanan yang lahir sebelum perubahan itu
+// — registrasi yang saat itu masih menunggu verifikasi ulang.
 
 import (
 	"database/sql"
@@ -84,48 +90,6 @@ func undoTargetOf(vendorID int, reviewKey string) (undoTarget, error) {
 		return undoTarget{}, fmt.Errorf("data tidak dikenal: %s", reviewKey)
 	}
 	return undoTarget{undoTables[parts[0]], cols, "t.id = %d AND t.vendor_id = %d", []any{rowID, vendorID}}, nil
-}
-
-// rememberStaffEdit menyimpan isi baris sebelum diedit. Dipanggil di dalam
-// transaksi edit, SEBELUM kolomnya ditulis. Baris yang sudah tersimpan tidak
-// ditimpa: edit kedua pada baris yang sama dalam satu koreksi tidak boleh
-// mengganti "sebelum" dengan hasil edit pertama.
-func rememberStaffEdit(tx *sql.Tx, vendorID int, reviewKey, editor string) error {
-	t, err := undoTargetOf(vendorID, reviewKey)
-	if err != nil {
-		// Key yang tidak dikenal ditolak writeField sesudah ini, dengan pesan
-		// yang layak dibaca pengedit.
-		return nil
-	}
-	// Nama tabel, kolom, dan angka id berasal dari daftar di atas dan dari
-	// strconv — aman dirakit langsung.
-	var snap string
-	q := fmt.Sprintf(`SELECT row_to_json(x)::text FROM (SELECT %s FROM %s t WHERE %s) x`,
-		strings.Join(t.cols, ", "), t.table, fmt.Sprintf(t.where, t.args...))
-	if err := tx.QueryRow(q).Scan(&snap); err != nil {
-		return fmt.Errorf("simpan isi sebelum edit %s: %w", reviewKey, err)
-	}
-	_, err = tx.Exec(`INSERT INTO vendor_staff_edit_undo (vendor_id, review_key, snapshot, editor)
-		VALUES ($1, $2, $3::jsonb, $4) ON CONFLICT (vendor_id, review_key) DO NOTHING`,
-		vendorID, reviewKey, snap, editor)
-	return err
-}
-
-// recordStaffEditChanges menempelkan "sebelum → sesudah" ke baris simpanannya.
-func recordStaffEditChanges(tx *sql.Tx, vendorID int, changes []model.EditRequestField) error {
-	byKey := map[string][]model.EditRequestField{}
-	for _, f := range changes {
-		k := reviewKeyOfRequest(f.FieldKey)
-		byKey[k] = append(byKey[k], f)
-	}
-	for k, fs := range byKey {
-		raw, _ := json.Marshal(fs)
-		if _, err := tx.Exec(`UPDATE vendor_staff_edit_undo SET changes = $1::jsonb
-			WHERE vendor_id = $2 AND review_key = $3`, string(raw), vendorID, k); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // UndoneStaffEdit = satu edit tim internal yang dibatalkan verifikasi.

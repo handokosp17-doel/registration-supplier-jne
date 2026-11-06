@@ -344,8 +344,8 @@ function UserRow({
             !u.active
               ? "bg-zinc-100 text-zinc-500"
               : u.activated
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-amber-50 text-amber-700"
+                ? "bg-success-50 text-success-700"
+                : "bg-warning-50 text-warning-700"
           }`}
         >
           {!u.active ? "Nonaktif" : u.activated ? "Aktif" : "Menunggu aktivasi"}
@@ -358,7 +358,7 @@ function UserRow({
             disabled={changed}
             title={changed ? "Simpan perubahan email lebih dulu" : "Kirim tautan aktivasi baru ke email akun ini"}
             onClick={() => onResendActivation(u)}
-            className="mr-2 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-all hover:bg-amber-50 disabled:opacity-30"
+            className="mr-2 rounded-lg border border-warning-200 px-3 py-1.5 text-xs font-semibold text-warning-700 transition-all hover:bg-warning-50 disabled:opacity-30"
           >
             Kirim ulang aktivasi
           </button>
@@ -402,7 +402,7 @@ function UserRow({
           <button
             type="button"
             onClick={() => setConfirming(true)}
-            className="ml-2 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-red-50"
+            className="ml-2 rounded-lg border border-danger-200 px-3 py-1.5 text-xs font-semibold text-jne-red transition-all hover:bg-danger-50"
           >
             Hapus
           </button>
@@ -517,7 +517,7 @@ function Note({ note }: { note: { ok: boolean; text: string } | null }) {
   return (
     <div
       className={`mb-3 rounded-xl border px-4 py-2.5 text-sm font-medium ${
-        note.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-jne-red"
+        note.ok ? "border-success-200 bg-success-50 text-success-800" : "border-danger-200 bg-danger-50 text-jne-red"
       }`}
     >
       {note.text}

@@ -204,7 +204,7 @@ function PdfPreview({ url, label, compact }: { url: string; label: string; compa
   return (
     <div className="mt-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-jne-red">PDF</span>
+        <span className="rounded bg-danger-50 px-1.5 py-0.5 text-[10px] font-bold text-jne-red">PDF</span>
         <button
           onClick={() => {
             if (!open) {

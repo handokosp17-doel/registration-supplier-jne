@@ -12,9 +12,30 @@ paralel, lalu data yang disetujui diekspor ke Excel format Oracle Fusion.
 | Penyimpanan dokumen | SeaweedFS (S3-compatible) | Docker (`objectstore`) |
 | Email lokal | Mailpit (penangkap email) | Docker (`mailpit`) |
 
+**Daftar isi:**
+[Install](#install-di-laptop-baru) ·
+[Konfigurasi env](#konfigurasi-environment-variable) ·
+[Koneksi database](#koneksi-database-postgresql) ·
+[Masalah umum](#masalah-yang-sering-muncul) ·
+[Fitur & alur data](#fitur--alur-data) ·
+[Struktur folder](#struktur-folder)
+
 ---
 
 ## Install di laptop baru
+
+### Gambaran: apa saja yang akan jalan
+
+| Komponen | Jalan di | Port di laptop |
+| --- | --- | --- |
+| PostgreSQL (`db`) | Docker | 5432 |
+| SeaweedFS, penyimpanan dokumen (`objectstore`) | Docker | 8333 |
+| Mailpit, penangkap email (`mailpit`) | Docker | 1025 (SMTP), 8025 (web) |
+| Backend Go (`backend`) | Docker | 8080 |
+| Frontend Next.js | langsung di laptop (`npm run dev`) | 3000 |
+
+Semuanya jalan di Docker **kecuali frontend**. Port di atas harus kosong.
+Kalau laptop sudah punya Postgres lain di port 5432, matikan dulu.
 
 ### 1. Yang perlu dipasang dulu
 
@@ -23,10 +44,17 @@ paralel, lalu data yang disetujui diekspor ke Excel format Oracle Fusion.
 | [Git](https://git-scm.com/downloads) | bebas | mengambil kode |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | terbaru | database, storage, email, backend |
 | [Node.js](https://nodejs.org/) | **20.9 atau lebih baru** (disarankan 22/24 LTS) | frontend |
-| [Go](https://go.dev/dl/) | 1.25 | *opsional* — hanya bila backend dijalankan tanpa Docker |
+| [Go](https://go.dev/dl/) | 1.25 | *opsional*, hanya bila backend dijalankan tanpa Docker |
 
-Pastikan Docker Desktop sudah **menyala** sebelum lanjut, yaitu ikon paus di
-menu bar atau taskbar tidak lagi berputar.
+Buka Docker Desktop dan tunggu sampai ikon paus di menu bar atau taskbar
+berhenti berputar. Setelah itu cek semuanya dari terminal:
+
+```bash
+git --version
+docker --version
+docker compose version
+node -v          # harus v20.9 atau lebih baru
+```
 
 ### 2. Ambil kode
 
@@ -34,6 +62,9 @@ menu bar atau taskbar tidak lagi berputar.
 git clone https://github.com/FadhilNurA/registration-supplier-jne.git
 cd registration-supplier-jne
 ```
+
+Semua perintah berikutnya dijalankan dari folder ini (root repo), kecuali
+disebut lain.
 
 ### 3. Siapkan file konfigurasi
 
@@ -48,19 +79,28 @@ cp frontend/.env.example frontend/.env.local  # konfigurasi frontend
 
 > Windows (Command Prompt): ganti `cp` dengan `copy`, dan `/` dengan `\`.
 
-Lalu buka `.env` (yang di root) dan ganti dua nilai ini dengan password
-buatan sendiri:
+| File | Gunanya |
+| --- | --- |
+| `.env` (root) | Dibaca Docker Compose untuk membuat database & storage. **Wajib ada.** Tanpanya `docker compose up` langsung berhenti. |
+| `backend/.env` | Konfigurasi backend: password akun staf, SMTP, dsb. Untuk lokal tidak perlu diubah. |
+| `frontend/.env.local` | Memberi tahu frontend alamat backend (`BACKEND_URL=http://localhost:8080`). Untuk lokal tidak perlu diubah. |
+
+Lalu buka `.env` (yang di root) dan ganti dua nilai placeholder ini dengan
+password buatan sendiri:
 
 ```
 POSTGRES_PASSWORD=...   # password database
 S3_SECRET_KEY=...       # kunci storage dokumen
 ```
 
-Nilai lainnya boleh dibiarkan untuk pemakaian lokal.
+Nilai lainnya (`POSTGRES_USER`, `POSTGRES_DB`, `S3_ACCESS_KEY`, …) boleh
+dibiarkan untuk pemakaian lokal. Arti setiap variabel ada di bagian
+[Konfigurasi (environment variable)](#konfigurasi-environment-variable).
 
 > `POSTGRES_PASSWORD` hanya dipakai saat database **pertama kali** dibuat.
-> Kalau diganti setelahnya, jalankan `docker compose down -v`. Perintah ini
-> **menghapus semua data lokal**, lalu jalankan ulang langkah 4.
+> Kalau diganti setelahnya, database tetap memakai password lama dan backend
+> gagal konek. Jalankan `docker compose down -v`, yang **menghapus semua data
+> lokal**, lalu ulangi langkah 4.
 
 ### 4. Jalankan backend + database + storage + email
 
@@ -70,32 +110,56 @@ Dari folder root repo:
 docker compose up --build -d
 ```
 
-Pertama kali butuh beberapa menit untuk mengunduh image dan meng-compile Go.
+Yang terjadi:
+
+1. Docker mengunduh image Postgres, SeaweedFS, dan Mailpit.
+2. Backend Go di-build. Pertama kali butuh beberapa menit.
+3. `docker-compose.override.yml` **otomatis ikut terbaca**. File ini
+   menambahkan Mailpit dan mengarahkan semua email backend ke sana, jadi
+   tidak ada email yang terkirim ke alamat asli.
+4. Backend menunggu database sehat dan storage siap, baru kemudian menyala.
+
 Cek hasilnya:
 
 ```bash
-docker compose ps              # semua layanan harus "running"
+docker compose ps              # db, objectstore, mailpit, backend harus "running"
 docker compose logs -f backend # tunggu sampai muncul "database: migrasi selesai"
 ```
+
+Tekan `Ctrl + C` untuk keluar dari tampilan log. Container tetap jalan.
 
 Saat start, backend otomatis:
 - membuat semua tabel (migrasi),
 - mengisi data referensi (objek pajak PPh, dropdown, wilayah),
 - membuat akun staf bawaan (lihat langkah 6).
 
+Pastikan backend menjawab. Buka http://localhost:8080/api/ping di browser,
+atau:
+
+```bash
+curl http://localhost:8080/api/ping
+# → {... "message":"Backend JNE Vendor Registration berjalan" ...}
+```
+
 ### 5. Jalankan frontend
+
+Buka **terminal baru**, karena terminal ini akan terus terpakai selama
+frontend jalan:
 
 ```bash
 cd frontend
-npm install
+npm install     # cukup sekali, ulangi bila package.json berubah
 npm run dev
 ```
 
-Frontend jalan di **http://localhost:3000**. Panggilan `/api/*` diteruskan
-otomatis ke backend di `localhost:8080` (lihat `BACKEND_URL` di
-`frontend/.env.local`).
+Tunggu sampai muncul `Ready` dan `Local: http://localhost:3000`. Jangan tutup
+terminalnya, karena frontend ikut mati kalau terminal ditutup.
 
-### 6. Buka aplikasinya
+Panggilan `/api/*` dari browser diteruskan otomatis ke backend di
+`localhost:8080` (lihat `BACKEND_URL` di `frontend/.env.local`), jadi tidak
+ada masalah CORS di lokal.
+
+### 6. Buka & coba aplikasinya
 
 | Halaman | Alamat |
 | --- | --- |
@@ -116,28 +180,55 @@ Passwordnya diambil dari `ADMIN_PASSWORD` dan `REVIEWER_PASSWORD` di
 `backend/.env`. Kalau `REVIEWER_PASSWORD` kosong, nilainya sama dengan
 `ADMIN_PASSWORD`. Ganti keduanya bila laptop dipakai bersama.
 
-**Akun supplier** dibuat sendiri lewat tombol daftar di http://localhost:3000.
-Kode aktivasi 6 digit tidak benar-benar terkirim ke email. Kodenya tertangkap
-di Mailpit (http://localhost:8025).
-
 > Alamat login staf sengaja **bukan** `/internal/login` (alamat itu 404).
 > Segmennya diatur `NEXT_PUBLIC_STAFF_PATH` (frontend) dan `STAFF_PATH`
 > (backend), dan keduanya harus sama. Bawaannya `staff-console`.
 
+**Uji alur supplier:**
+
+1. Buka http://localhost:3000, lalu klik **Daftar**. Email apa saja boleh
+   dipakai karena tidak benar-benar terkirim.
+2. Buka Mailpit di http://localhost:8025. Email berisi **kode aktivasi 6 digit**
+   ada di sana.
+3. Masukkan kodenya, masuk, isi formulir registrasi, unggah dokumen, lalu
+   submit.
+
+**Uji alur staf:**
+
+1. Buka http://localhost:3000/staff-console/login dan masuk sebagai salah satu
+   akun di atas.
+2. Supplier yang baru submit muncul di dashboard verifikasi. Setiap tim
+   (Procurement, Tax, Treasury) memverifikasi bagiannya masing-masing.
+
+Kalau ada langkah yang gagal, cek [Masalah yang sering muncul](#masalah-yang-sering-muncul).
+
 ### 7. Mematikan & menyalakan lagi
 
+| Perintah | Fungsi | Data hilang? |
+| --- | --- | --- |
+| `docker compose stop` | matikan semua layanan Docker | tidak |
+| `docker compose start` | nyalakan lagi | tidak |
+| `docker compose down` | hapus container | tidak, data tetap di volume |
+| `docker compose down -v` | hapus container **dan volume** | **ya, semua database & dokumen lokal** |
+
+Frontend dimatikan dengan `Ctrl + C` di terminalnya, lalu dinyalakan lagi
+dengan `npm run dev`.
+
+**Rutinitas sehari-hari:**
+
 ```bash
-docker compose stop        # matikan (data tetap ada)
-docker compose start       # nyalakan lagi
-docker compose down        # hapus container (data TETAP ada di volume)
-docker compose down -v     # hapus container + SELURUH DATA lokal
+# mulai kerja
+docker compose start
+cd frontend && npm run dev
+
+# selesai kerja
+#   Ctrl + C di terminal frontend, lalu:
+docker compose stop
+
+# setelah git pull
+docker compose up --build -d     # build ulang backend
+cd frontend && npm install       # bila package.json berubah
 ```
-
-Frontend dimatikan dengan `Ctrl + C` di terminalnya, lalu `npm run dev` lagi
-untuk menyalakan.
-
-Setelah menarik kode terbaru (`git pull`), build ulang backend dengan
-`docker compose up --build -d`.
 
 ---
 
@@ -158,17 +249,276 @@ kode aktivasi dan tautan reset password, dicetak ke log terminal.
 
 ---
 
+## Konfigurasi (environment variable)
+
+Ada tiga tempat konfigurasi. Masing-masing punya file contoh yang ikut
+di-commit. Salinannya **tidak** ikut di-commit karena sudah di-`.gitignore`.
+
+| File | Dibaca oleh | Contohnya |
+| --- | --- | --- |
+| `.env` (root) | Docker Compose: membuat database & storage, lalu meneruskan nilainya ke backend | `.env.example` |
+| `backend/.env` | Backend Go | `backend/.env.example` (lokal), `backend/.env.production.example` (produksi) |
+| `frontend/.env.local` | Next.js | `frontend/.env.example` |
+
+**Urutan baca backend** (yang lebih awal menang): environment asli dari sistem,
+Docker, atau Railway → `backend/.env` → `backend/.env.<APP_ENV>` →
+`backend/.env.local`. File `backend/.env.development` berisi default aman
+untuk dev dan sengaja ikut di-commit. Kodenya ada di
+`backend/internal/config/` (`config.go`, `dotenv.go`).
+
+> **Penting saat memakai Docker:** `docker-compose.yml` menimpa
+> `DATABASE_URL`, `UPLOAD_DIR`, `TZ`, `STORAGE_DRIVER`, dan semua `S3_*`.
+> `docker-compose.override.yml` menimpa `SMTP_*` supaya email masuk ke
+> Mailpit. Mengubah variabel-variabel itu di `backend/.env` **tidak
+> berpengaruh** selama backend jalan di Docker. Ubah nilainya di `.env` root.
+
+### `.env` (root, untuk Docker Compose)
+
+| Variabel | Wajib | Fungsi |
+| --- | --- | --- |
+| `POSTGRES_USER` | ya | Username database yang dibuat container `db`. |
+| `POSTGRES_PASSWORD` | ya | Password database. Hanya berlaku saat volume **pertama kali** dibuat (lihat [Koneksi database](#koneksi-database-postgresql)). |
+| `POSTGRES_DB` | ya | Nama database. |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | ya | Kunci SeaweedFS. Dipakai container `objectstore` sekaligus backend. |
+| `S3_PUBLIC_ENDPOINT` | tidak | Alamat storage yang dibuka browser untuk signed URL. Bawaannya `http://localhost:8333`. |
+| `S3_BUCKET` | tidak | Nama bucket. Bawaannya `jne-vendor-documents`. |
+| `TZ` | tidak | Zona waktu container backend. Bawaannya `Asia/Jakarta`, dan ini menentukan jam kirim ringkasan harian. |
+
+### `backend/.env`
+
+Semua variabel di bawah punya nilai bawaan. Kolom **Produksi** menandai yang
+wajib diubah atau dicek sebelum go-live. Penjelasan panjang per variabel ada
+sebagai komentar di `backend/.env.example`.
+
+**Server & alamat**
+
+| Variabel | Produksi | Fungsi |
+| --- | --- | --- |
+| `APP_ENV` | `production` | `development` atau `production`. Di produksi, backend mengeluarkan peringatan untuk setelan yang masih bawaan. |
+| `PORT` | — | Port HTTP, bawaannya `8080`. Kosongkan di Railway, karena Railway mengisinya sendiri. |
+| `FRONTEND_URL` | **wajib** | Alamat frontend untuk tautan di email. Kalau email aktif tapi nilainya masih `localhost`, backend **berhenti saat start**. Mailpit dikecualikan. |
+| `STAFF_PATH` | **wajib** | Segmen URL konsol staf. Harus sama dengan `NEXT_PUBLIC_STAFF_PATH` di frontend. |
+| `ALLOWED_ORIGIN` | **wajib** | Origin frontend yang boleh memanggil API, dipisah koma, tanpa `/` di ujung. Jangan `*` di produksi. |
+
+**Penyimpanan dokumen**
+
+| Variabel | Produksi | Fungsi |
+| --- | --- | --- |
+| `STORAGE_DRIVER` | `s3` | `disk` (folder `UPLOAD_DIR`) atau `s3`. Kalau kosong: `s3` bila `S3_ENDPOINT` terisi, selain itu `disk`. Disk container Railway **hilang saat redeploy**, jadi produksi wajib pakai `s3`. |
+| `UPLOAD_DIR` | — | Folder dokumen untuk driver `disk`. Juga sumber pemindahan otomatis berkas lama ke S3. |
+| `S3_ENDPOINT` | wajib bila s3 | Alamat S3 yang dipakai backend. |
+| `S3_PUBLIC_ENDPOINT` | — | Alamat S3 yang dibuka browser. Kalau kosong, berkas diproksi lewat backend. |
+| `S3_REGION`, `S3_BUCKET` | — | Region dan nama bucket. Bucket dibuat otomatis bila belum ada. |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | wajib bila s3 | Kredensial S3. |
+| `S3_URL_TTL_MINUTES` | — | Umur signed URL, 1–60 menit (bawaan 5). |
+| `S3_URL_STYLE` | — | `path` (SeaweedFS/MinIO) atau `virtual` (Railway Buckets). |
+
+**Database**
+
+| Variabel | Produksi | Fungsi |
+| --- | --- | --- |
+| `DATABASE_URL` | **wajib** | Alamat PostgreSQL. Formatnya dijelaskan di [Koneksi database](#koneksi-database-postgresql). |
+| `DB_TIMEZONE` | — | Zona waktu sesi database, bawaannya `Asia/Jakarta`. Ditambahkan otomatis ke `DATABASE_URL` supaya jam yang tampil tidak dalam UTC. |
+
+**Sesi & akun staf**
+
+| Variabel | Produksi | Fungsi |
+| --- | --- | --- |
+| `AUTH_SECRET` | **wajib** | Kunci penanda tangan token sesi. Buat dengan `openssl rand -hex 32`. Kalau kosong, kunci dibuat acak setiap restart dan semua orang ter-logout. |
+| `SESSION_TTL_HOURS` | — | Lama sesi supplier, dalam jam. |
+| `STAFF_SESSION_TTL_HOURS` | — | Lama sesi staf, dalam jam (lebih pendek dari sesi supplier). |
+| `COOKIE_SAMESITE` | cek | `lax` bila frontend dan backend satu situs, `none` bila beda situs (Vercel ↔ Railway). `none` wajib disertai `ALLOWED_ORIGIN` yang bukan `*`, kalau tidak backend berhenti saat start. |
+| `COOKIE_DOMAIN` | — | Domain cookie, misalnya `.vendor.jne.co.id`. Kosong = hanya host backend. |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | **ganti** | Akun superadmin bawaan. Backend memperingatkan bila password masih nilai contoh. |
+| `REVIEWER_PASSWORD` | **ganti** | Password awal akun `jne_<role>`. Kalau kosong, nilainya sama dengan `ADMIN_PASSWORD`. |
+| `STAFF_DEFAULT_PASSWORD` | **ganti** | Password awal akun yang dibuat superadmin. Wajib diganti pemiliknya saat login pertama. |
+| `STAFF_ACTIVATION_TTL_HOURS` | — | Masa berlaku tautan aktivasi staf, dalam jam. |
+| `REVIEW_STAGES` | — | Tim verifikator, maksimal 3, misalnya `procurement,tax,treasury`. Isi `admin` bila satu orang memegang semua bagian. |
+
+**Akun supplier**
+
+| Variabel | Produksi | Fungsi |
+| --- | --- | --- |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` | Wajib memasukkan kode aktivasi sebelum bisa masuk. |
+| `EMAIL_VERIFICATION_TTL_MINUTES` | — | Umur kode aktivasi, dalam **menit**. (`EMAIL_VERIFICATION_TTL_HOURS` yang lama sudah tidak dibaca.) |
+| `VERIFICATION_RESEND_COOLDOWN_MINUTES` | — | Jeda minimum antar kirim ulang kode. |
+| `PASSWORD_RESET_TTL_HOURS` | — | Umur tautan reset password. |
+| `MIN_PASSWORD_LENGTH` | — | Panjang password minimum. |
+| `ALLOWED_EMAIL_DOMAINS` | — | Batasi domain email pendaftar, dipisah koma. Kosong = semua domain boleh. |
+
+**Email tim internal & penjadwal**
+
+| Variabel | Fungsi |
+| --- | --- |
+| `STAFF_EMAILS` | Tujuan email per tim, format `role:email`, dipisah koma. Disinkronkan ke database setiap backend start. |
+| `DAILY_DIGEST_ENABLED`, `DAILY_DIGEST_HOUR`, `DAILY_DIGEST_MINUTE` | Ringkasan harian (Senin–Jumat). |
+| `VALIDITY_REMINDER_ENABLED`, `VALIDITY_REMINDER_HOUR`, `VALIDITY_REMINDER_MINUTE` | Pengingat masa berlaku data vendor (H-30, H-7, lewat). |
+
+**Pengiriman email.** Hanya satu jalur yang dipakai. Urutan prioritasnya:
+Gmail API → Brevo → SMTP → tanpa pengirim (isi email hanya dicetak ke log).
+
+**Email sungguhan hanya terkirim di produksi** (`APP_ENV=production`, misalnya
+Railway). Di lokal (`APP_ENV=development`), Gmail API, Brevo, dan SMTP ke
+server luar **diabaikan** walaupun kredensialnya terisi di `backend/.env`.
+Email masuk ke Mailpit kalau backend jalan di Docker, atau hanya dicetak ke
+log kalau backend jalan tanpa Docker. Saat start, log backend menyebut jalur
+mana yang dipakai. Kalau perlu mencoba Gmail sungguhan dari laptop (misalnya
+setelah mengambil refresh token baru), set `EMAIL_SEND_REAL_IN_DEV=true`.
+Email lalu terkirim ke alamat asli penerimanya, jadi pakai alamat uji.
+
+| Jalur | Variabel | Catatan |
+| --- | --- | --- |
+| Gmail API (HTTPS) | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_SENDER` | Aktif bila keempatnya terisi. Refresh token didapat dengan `go run ./cmd/gmail-token` (dari folder `backend`). |
+| Brevo (HTTPS) | `BREVO_API_KEY`, `BREVO_SENDER` | Pilihan untuk Railway paket Free/Hobby, karena paket itu memblokir port SMTP. |
+| SMTP | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | Lokal otomatis ke Mailpit (`mailpit:1025`). Di luar produksi, hanya host lokal (`mailpit`, `localhost`) yang dipakai. |
+| Pengaman | `EMAIL_SEND_REAL_IN_DEV` | Bawaannya `false`. `true` = izinkan email sungguhan walaupun `APP_ENV` bukan `production`. Jangan diisi di Railway. |
+
+**Lain-lain**
+
+| Variabel | Fungsi |
+| --- | --- |
+| `CLAMAV_ENABLED`, `CLAMAV_ADDR`, `CLAMAV_TIMEOUT_SECONDS` | Pemindai virus. Saat ini **mati** (`false`). Cara menyalakannya ada di komentar `docker-compose.yml`. |
+| `AUDIT_RETENTION_YEARS` | Lama audit log disimpan (1–50 tahun) sebelum dihapus otomatis. |
+
+### `frontend/.env.local`
+
+| Variabel | Fungsi |
+| --- | --- |
+| `BACKEND_URL` | Dipakai saat frontend dan backend **satu asal** (lokal): `/api/*` diteruskan oleh rewrite di `next.config.ts`. Lokal: `http://localhost:8080`. |
+| `NEXT_PUBLIC_API_URL` | Dipakai saat frontend dan backend **beda asal** (Vercel ↔ Railway): browser memanggil backend langsung. Kosongkan untuk lokal. Wajib diisi di Vercel karena Vercel membatasi body 4,5 MB, sedangkan unggahan dokumen sampai 10 MB. |
+| `NEXT_PUBLIC_STAFF_PATH` | Segmen URL konsol staf. Harus sama dengan `STAFF_PATH` di backend. |
+| `NEXT_PUBLIC_APP_NAME` | Nama aplikasi di antarmuka (opsional). |
+
+Variabel berawalan `NEXT_PUBLIC_` ikut terkirim ke browser. Jangan pernah
+taruh rahasia di sana.
+
+### Peta penempatan produksi
+
+| Bagian | Platform | Variabel yang diisi di dashboard platform |
+| --- | --- | --- |
+| Frontend | Vercel | `NEXT_PUBLIC_API_URL` (alamat Railway), `NEXT_PUBLIC_STAFF_PATH` |
+| Backend | Railway (image `fadhilnur/jne-backend`, dibuat dengan `backend/scripts/release.sh <tag>`) | Semua isi `backend/.env.production.example`. Minimal: `APP_ENV`, `FRONTEND_URL`, `STAFF_PATH`, `ALLOWED_ORIGIN`, `DATABASE_URL`, `AUTH_SECRET`, `COOKIE_SAMESITE`, password akun, `S3_*`, dan satu jalur email |
+| Database | Supabase (PostgreSQL) | — (alamatnya masuk ke `DATABASE_URL` backend) |
+| Dokumen | S3-compatible (Railway Buckets / SeaweedFS / R2) | — (masuk ke `S3_*` backend) |
+
+Railway tidak otomatis menarik ulang image dengan tag yang sama. Setelah
+`release.sh` mendorong tag yang sama, tekan **Redeploy** di Railway.
+
+---
+
+## Koneksi database (PostgreSQL)
+
+Backend memakai `DATABASE_URL` dengan format standar:
+
+```
+postgres://<user>:<password>@<host>:<port>/<nama-db>?sslmode=<disable|require>
+```
+
+- Karakter khusus di password **wajib di-URL-encode**. Contohnya `@` → `%40`, `#` → `%23`, `/` → `%2F`, dan `:` → `%3A`. Tanpa itu, alamatnya terbaca salah.
+- Saat start, backend mencoba tersambung hingga 30 kali (jeda 2 detik). Begitu tersambung, semua tabel dibuat atau dimigrasi otomatis (`backend/internal/database/migrate.go`), lalu data referensi diisi (`seed.go`, `pph_seed.json`, `provision_seed.json`). **Tidak ada langkah migrasi manual.**
+- Koneksinya diatur di `backend/internal/database/database.go`: driver `lib/pq`, maksimal 25 koneksi.
+
+### Lokal lewat Docker (bawaan)
+
+Container `db` (`my_postgres_db`) membuka port **hanya** di `127.0.0.1:5432`.
+User, password, dan nama database diambil dari `.env` root.
+
+| Dari mana | Host | Port | SSL |
+| --- | --- | --- | --- |
+| Backend di dalam Docker | `db` (diisi otomatis oleh `docker-compose.yml`) | 5432 | `disable` |
+| Laptop (psql / backend tanpa Docker / aplikasi GUI) | `localhost` atau `127.0.0.1` | 5432 | `disable` |
+
+Membuka konsol `psql` tanpa perlu mengetik password (dari folder root repo):
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Beberapa perintah yang sering dipakai di dalam `psql`:
+
+```sql
+\dt                                   -- daftar tabel
+\d vendors                            -- struktur satu tabel
+SELECT id, vendor_name, status FROM vendors ORDER BY id DESC LIMIT 10;
+\q                                    -- keluar
+```
+
+**Aplikasi GUI** (DBeaver, TablePlus, pgAdmin, DataGrip): pilih PostgreSQL,
+host `127.0.0.1`, port `5432`, lalu isi user, password, dan database sesuai
+`.env` root. SSL dimatikan.
+
+**Backup & restore lokal:**
+
+```bash
+# backup ke file
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backup.sql
+
+# restore ke database (sebaiknya database kosong, mis. setelah down -v lalu up)
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backup.sql
+```
+
+**Mengganti password database lokal.** `POSTGRES_PASSWORD` hanya dipakai saat
+volume pertama kali dibuat. Ada dua cara menggantinya:
+1. Tanpa kehilangan data: masuk `psql` seperti di atas, jalankan
+   `ALTER USER <user> PASSWORD '<baru>';`, lalu samakan nilainya di `.env`.
+2. Mulai dari nol: `docker compose down -v` (seluruh data lokal hilang), lalu
+   `docker compose up --build -d`.
+
+### Lokal tanpa Docker
+
+Pasang PostgreSQL 15 di laptop, buat databasenya (`createdb mydatabase`),
+lalu isi `backend/.env`:
+
+```
+DATABASE_URL=postgres://<user>:<password>@localhost:5432/mydatabase?sslmode=disable
+```
+
+### Produksi (Supabase)
+
+1. Buka Supabase Dashboard, pilih project, lalu tekan **Connect**. Salin
+   alamat **Session pooler** (port `5432`). Bentuknya:
+   ```
+   postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+   ```
+2. Jangan lupa URL-encode password-nya, lalu tempel sebagai `DATABASE_URL`
+   di Railway.
+3. Pakai **pooler**, bukan host langsung `db.<project-ref>.supabase.co`. Host
+   langsung hanya bisa diakses lewat IPv6 (kecuali membeli add-on IPv4), dan
+   Railway atau jaringan kantor sering tidak mendukungnya.
+4. `sslmode=require` wajib.
+
+> **Hati-hati dengan password yang salah.** Supabase memblokir IP yang
+> berulang kali gagal login. Backend mencoba hingga 30 kali saat start, jadi
+> satu kesalahan ketik bisa langsung membuat IP-nya diblokir. Gejalanya,
+> koneksi diputus (`connection reset by peer`) walaupun password sudah
+> dibetulkan. Cara membukanya: Dashboard → Project Settings → Database →
+> **Network Bans**, lalu hapus IP-nya. Cek password sebelum redeploy.
+
+Untuk memeriksa data produksi dari laptop, pakai alamat pooler yang sama di
+psql atau aplikasi GUI (SSL: require). Perintah `cmd/inject-uat` juga membaca
+alamat ini dari environment `DATABASE_URL`.
+
+---
+
 ## Masalah yang sering muncul
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
 | `docker compose up` berhenti dengan pesan `isi POSTGRES_USER di .env` | File `.env` di root belum dibuat. Ulangi langkah 3. |
-| `port is already allocated` (5432 / 8080 / 8333) | Ada Postgres atau aplikasi lain yang memakai port itu. Matikan dulu, atau ubah port di `docker-compose.yml`. |
+| `Cannot connect to the Docker daemon` | Docker Desktop belum dinyalakan. Buka aplikasinya, tunggu ikon paus berhenti berputar, lalu ulangi perintahnya. |
+| `port is already allocated` (5432 / 8080 / 8333 / 8025) | Ada Postgres atau aplikasi lain yang memakai port itu. Matikan dulu, atau ubah port di `docker-compose.yml`. |
 | Backend log: `password authentication failed` | `POSTGRES_PASSWORD` diganti setelah volume dibuat. Jalankan `docker compose down -v` lalu `up` lagi (data lokal hilang). |
 | Frontend: `Failed to fetch` / login tidak jalan | Backend belum menyala. Cek `docker compose ps` dan `docker compose logs backend`. |
 | Halaman `/internal/...` 404 | Memang begitu. Pakai `/staff-console/...`. |
 | `npm install` gagal / error syntax | Versi Node terlalu lama. Pakai Node 20.9+. Cek dengan `node -v`. |
 | Dokumen tidak bisa dibuka | Layanan `objectstore` mati. Jalankan `docker compose up -d objectstore`. |
+| Backend log: `database: menunggu koneksi (n/30)` terus-menerus | Database belum menyala atau `DATABASE_URL` salah host/port. Di Docker, host-nya `db`. Tanpa Docker, host-nya `localhost`. |
+| Koneksi ke Supabase: `connection reset by peer` | IP diblokir karena password salah berulang kali. Hapus IP-nya di Supabase → Database → **Network Bans** (lihat [Koneksi database](#koneksi-database-postgresql)). Bisa juga jaringan kantor yang memblokir port 5432; coba lewat jaringan lain. |
+| `DATABASE_URL` tidak terbaca / password dianggap salah padahal benar | Ada karakter khusus di password yang belum di-URL-encode (misalnya `@` → `%40`). |
+| Backend berhenti: `FRONTEND_URL masih "http://localhost:3000"` | Jalur email aktif tapi `FRONTEND_URL` belum diisi alamat frontend sebenarnya. Isi `FRONTEND_URL`. |
+| Backend berhenti: `COOKIE_SAMESITE=none wajib disertai ALLOWED_ORIGIN` | Isi `ALLOWED_ORIGIN` dengan origin frontend (bukan `*`). |
+| Dokumen hilang setelah redeploy Railway | `STORAGE_DRIVER` masih `disk`. Pakai `s3` (lihat tabel penyimpanan dokumen). |
+| Semua orang ter-logout setiap backend restart | `AUTH_SECRET` kosong. Isi dengan `openssl rand -hex 32`. |
 
 ---
 
@@ -295,10 +645,15 @@ Yang memutuskan adalah pemegang izin `approve_edit_request` (bawaannya Procureme
 | Edit field milik tim sendiri (+ dokumen yang jadi wajib) | `components/StaffFieldFix.tsx` (dari `ReviewPanel.tsx`), `components/DocMetaFields.tsx` | `PUT /api/vendors/:id/correction` | `vendor/correction.go`, `vendor/correction_docs.go`, `vendor/permission.go` | lihat dua baris di bawah |
 | Ganti satu berkas dokumen | `components/StaffFieldFix.tsx` (`StaffDocumentFix`) | `POST /api/vendors/:id/correction/document` | `vendor/correction_document.go` | sama |
 | Dari PIC → jadi **usulan** | sama | sama | `vendor/correction_request.go` → `mailer/templates.go` (`CorrectionApprovalNeeded`) | `vendor_correction_requests` (+ berkas di storage) |
-| Head Department / superadmin memutuskan | `app/internal/CorrectionRequestsPanel.tsx` | `GET /api/corrections`, `POST /api/corrections/:id/decision` | `vendor/correction_request.go` → `vendor/correction.go` (`applyCorrection`) | `vendors` + anaknya, `vendor_documents`, `vendor_change_log` |
-| Ditolak saat verifikasi ulang → data dikembalikan | otomatis | `POST /api/vendors/:id/review` | `vendor/staffedit_undo.go` → `mailer/templates.go` (`StaffEditRejectedInReview`) | `vendor_staff_edit_undo` |
+| Head Department / superadmin memutuskan (satu langkah, langsung final) | `app/internal/CorrectionRequestsPanel.tsx`, dashboard → Tampilan **Edit internal menunggu Head** | `GET /api/corrections`, `POST /api/corrections/:id/decision` | `vendor/correction_request.go` → `vendor/correction.go` (`applyCorrection`) → `vendor/correction_approve.go` | `vendors` + anaknya, `vendor_documents`, `vendor_change_log`, `vendor_field_reviews` |
 
-Edit oleh superadmin langsung berlaku tanpa usulan.
+Persetujuan Head Department langsung final. Field yang diedit tercatat
+**disetujui atas nama Head** di riwayat keputusan, dan registrasi tidak kembali
+ke antrean verifikasi (yang sudah disetujui tetap disetujui). Edit oleh
+superadmin langsung berlaku tanpa usulan, dengan aturan yang sama.
+
+`vendor/staffedit_undo.go` hanya menuntaskan simpanan lama dari sebelum aturan
+ini berlaku, yaitu edit yang dulu masih menunggu verifikasi ulang.
 
 ### 9. Input supplier oleh tim internal (manual & impor massal)
 
@@ -424,7 +779,8 @@ server. Seluruh logika ada di `internal/`.
 | `editrequest.go` | Permintaan ubah data dari supplier setelah disetujui (diputuskan Procurement). |
 | `correction.go`, `correction_document.go`, `correction_request.go`, `correction_docs.go` | Edit data oleh tim internal (sesuai bagian timnya) beserta persetujuan Head Department; `correction_docs.go` menangani dokumen yang jadi wajib karena editnya. |
 | `permission.go` | Pemeriksaan izin staf per aksi (mengikuti role & field ownership). |
-| `staffedit_undo.go` | Mengembalikan data ke isi sebelum edit bila edit tim internal ditolak saat verifikasi ulang. |
+| `correction_approve.go` | Persetujuan edit internal = verifikasi: field yang diedit dicatat disetujui atas nama penyetujunya. |
+| `staffedit_undo.go` | Menuntaskan simpanan "isi sebelum edit" yang lahir sebelum persetujuan Head menjadi final (tidak ada simpanan baru). |
 | `internalcreate.go`, `staffdoc.go` | Registrasi supplier manual oleh Procurement dan unggah dokumen oleh staf. |
 | `relationship.go`, `validity.go` | Hubungan bisnis (Prospective / Spend Authorized) dan masa berlaku kerja sama. |
 | `addrow.go`, `changelog.go` | Tambah kontak/rekening/objek pajak dan riwayat perubahan data. |

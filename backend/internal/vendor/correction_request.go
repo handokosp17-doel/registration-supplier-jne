@@ -3,17 +3,18 @@ package vendor
 // Persetujuan edit data oleh tim internal.
 //
 // Edit dari tim verifikator (Procurement, Tax, Treasury) tidak langsung
-// mengubah data registrasi. Ia disimpan sebagai USULAN, lalu superadmin yang
-// memutuskan:
+// mengubah data registrasi. Ia disimpan sebagai USULAN, lalu Head Department
+// tim pengusul (atau superadmin) yang memutuskan — satu langkah:
 //
-//	verifikator menekan Edit → Simpan
+//	PIC menekan Edit → Simpan
 //	         ↓                         data BELUM berubah
-//	usulan menunggu superadmin  →  email ke akun admin
+//	usulan menunggu Head Department  →  email ke Head tim itu
 //	         ↓
-//	superadmin Setujui  →  diterapkan dengan aturan koreksi biasa (correction.go):
-//	                       verifikasi field yang disentuh diulang ketiga tim,
-//	                       supplier dikabari
-//	superadmin Tolak    →  data tetap, pengusulnya dikabari alasannya
+//	Head Setujui  →  diterapkan (correction.go) dan langsung final: field yang
+//	                 disentuh tercatat disetujui atas nama Head, registrasi
+//	                 tidak kembali ke antrean (correction_approve.go),
+//	                 supplier dikabari
+//	Head Tolak    →  data tetap, pengusulnya dikabari alasannya
 //
 // Alasannya sama dengan permintaan ubah data dari supplier: yang mengedit dan
 // yang menyetujui harus dua orang. Aturan cek ulang saja tidak cukup — petugas
@@ -450,12 +451,12 @@ func DecideCorrectionRequest(c *gin.Context) {
 		if len(docs) > 0 {
 			meta = docs[0].Meta
 		}
-		rolesToRedo, err = applyDocumentCorrection(v, docID, fileName, stored, meta, oleh, oldFile, inTx)
+		rolesToRedo, err = applyDocumentCorrection(v, docID, fileName, stored, meta, oleh, penyetuju, oldFile, inTx)
 	} else {
 		var fields, before map[string]string
 		_ = json.Unmarshal(fieldsJSON, &fields)
 		_ = json.Unmarshal(beforeJSON, &before)
-		rolesToRedo, err = applyCorrection(v, fields, docs, oleh, before, inTx)
+		rolesToRedo, err = applyCorrection(v, fields, docs, oleh, penyetuju, before, inTx)
 	}
 	if err != nil {
 		respondCorrectionError(c, "vendor.DecideCorrectionRequest/apply", err)

@@ -2,7 +2,7 @@
 
 :root {
   --background: #F2F4F7;
-  --foreground: #1B1464;
+  --foreground: #1E3378;
 }
 
 @theme inline {
@@ -13,16 +13,77 @@
   --breakpoint-xs: 25rem;
 
   --color-background: #F2F4F7;
-  --color-foreground: #1B1464;
-  --color-jne-navy: #1B1464;
-  --color-jne-navy-light: #2D2494;
-  --color-jne-navy-dark: #110D3F;
-  --color-jne-red: #D71921;
-  --color-jne-red-light: #F03A3A;
-  --color-jne-red-dark: #B51218;
+  --color-foreground: #1E3378;
+  /* Navy & merah JNE = warna logo resmi (public/jne-logo.svg: #1E3378,
+     #E11B22). Sebelumnya #1B1464 / #D71921 — navy-nya condong ungu dan
+     tidak sama dengan logo yang tampil tepat di sebelahnya. */
+  --color-jne-navy: #1E3378;
+  --color-jne-navy-light: #2B4A9C;
+  --color-jne-navy-dark: #14224F;
+  --color-jne-red: #E11B22;
+  --color-jne-red-light: #EF4046;
+  --color-jne-red-dark: #BC141A;
   --color-jne-bg: #F2F4F7;
   --color-jne-bg-warm: #FAFBFC;
   --color-jne-border: #E2E6ED;
+
+  /* Warna status, diturunkan dari palet JNE.
+     Dulu tiap komponen memakai palet bawaan Tailwind — sky dan violet untuk
+     info, red, emerald/green, amber — sehingga satu layar bisa memuat biru
+     muda, ungu, dan merah yang bukan merah JNE sekaligus. Sekarang hanya ada
+     empat makna, masing-masing satu skala:
+       info     tint navy JNE  (catatan, penanda, lencana netral)
+       danger   tint merah JNE (ditolak, galat)
+       success  hijau tua yang senada dengan navy (disetujui, berhasil)
+       warning  amber (menunggu, perlu perhatian)
+     Jangan memakai palet bawaan Tailwind untuk warna di luar zinc. */
+  --color-info-50: #F2F5FB;
+  --color-info-100: #E3E9F5;
+  --color-info-200: #C6D1EA;
+  --color-info-300: #9DAFD8;
+  --color-info-400: #6E86C0;
+  --color-info-500: #4A63A6;
+  --color-info-600: #2B4A9C;
+  --color-info-700: #253E86;
+  --color-info-800: #1E3378;
+  --color-info-900: #18295F;
+  --color-info-950: #14224F;
+
+  --color-danger-50: #FEF3F3;
+  --color-danger-100: #FDE3E4;
+  --color-danger-200: #FAC4C6;
+  --color-danger-300: #F4999C;
+  --color-danger-400: #EF4046;
+  --color-danger-500: #E5333A;
+  --color-danger-600: #E11B22;
+  --color-danger-700: #BC141A;
+  --color-danger-800: #981319;
+  --color-danger-900: #7D141A;
+  --color-danger-950: #44060A;
+
+  --color-success-50: #EFF8F3;
+  --color-success-100: #DAEFE3;
+  --color-success-200: #B5DEC8;
+  --color-success-300: #85C6A6;
+  --color-success-400: #4FA87F;
+  --color-success-500: #2A8C61;
+  --color-success-600: #1E734F;
+  --color-success-700: #1A5C41;
+  --color-success-800: #174A36;
+  --color-success-900: #133D2D;
+  --color-success-950: #0A2219;
+
+  --color-warning-50: #FFF8EB;
+  --color-warning-100: #FDEDC8;
+  --color-warning-200: #FBDA8E;
+  --color-warning-300: #F8C155;
+  --color-warning-400: #F5A524;
+  --color-warning-500: #E58A0B;
+  --color-warning-600: #C46A06;
+  --color-warning-700: #9C4E09;
+  --color-warning-800: #7E3E0E;
+  --color-warning-900: #68340F;
+  --color-warning-950: #3B1A03;
   --font-sans: "Poppins", system-ui, sans-serif;
 }
 
@@ -30,7 +91,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #F2F4F7;
-    --foreground: #1B1464;
+    --foreground: #1E3378;
   }
 }
 
@@ -58,8 +119,8 @@ body {
 
 /* Smooth selection highlight matching JNE red */
 ::selection {
-  background: rgba(215, 25, 33, 0.15);
-  color: #1B1464;
+  background: rgba(225, 27, 34, 0.15);
+  color: #1E3378;
 }
 
 /* Animated gradient for the header accent line */
@@ -69,7 +130,7 @@ body {
 }
 .jne-accent-line {
   height: 3px;
-  background: linear-gradient(90deg, #D71921, #1B1464, #D71921, #1B1464);
+  background: linear-gradient(90deg, #E11B22, #1E3378, #E11B22, #1E3378);
   background-size: 200% 100%;
   animation: jne-accent-slide 4s linear infinite;
 }

@@ -26,7 +26,7 @@ export default function HomeContent() {
 
       <main className="flex flex-1 flex-col">
         {/* ---------- Pita hero ---------- */}
-        <section className="bg-jne-navy bg-[radial-gradient(900px_340px_at_82%_-10%,#2D2494_0%,transparent_70%)]">
+        <section className="bg-jne-navy bg-[radial-gradient(900px_340px_at_82%_-10%,#2B4A9C_0%,transparent_70%)]">
           <div className="animate-fade-in mx-auto w-full max-w-5xl px-4 py-16 sm:px-6 sm:py-20">
             <h1 className="max-w-2xl text-3xl font-extrabold leading-[1.12] tracking-tight text-white text-balance sm:text-4xl lg:text-[2.75rem]">
               {t("Portal Registrasi Supplier JNE")}
@@ -40,7 +40,7 @@ export default function HomeContent() {
             <div className="mt-8 flex flex-col gap-3 xs:flex-row xs:flex-wrap">
               <Link
                 href="/supplier/register"
-                className="rounded-lg bg-jne-red px-6 py-3 text-center text-sm font-bold text-white shadow-[0_6px_18px_-6px_rgba(215,25,33,0.7)] transition-all duration-200 hover:bg-jne-red-dark"
+                className="rounded-lg bg-jne-red px-6 py-3 text-center text-sm font-bold text-white shadow-[0_6px_18px_-6px_rgba(225,27,34,0.7)] transition-all duration-200 hover:bg-jne-red-dark"
               >
                 {t("Daftar Sebagai Supplier")}
               </Link>

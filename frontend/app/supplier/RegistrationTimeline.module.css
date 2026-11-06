@@ -28,7 +28,7 @@
     left: 0;
     bottom: 0;
     border-radius: 999px;
-    background: linear-gradient(90deg, #1B1464, #2D2494, #1B1464);
+    background: linear-gradient(90deg, #1E3378, #2B4A9C, #1E3378);
     background-size: 200% 100%;
     animation: timelineGradient 3s ease infinite;
     transition: width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -90,7 +90,7 @@
   border-radius: 999px;
 }
 .connectorDone {
-  background: linear-gradient(180deg, #1B1464, #2D2494);
+  background: linear-gradient(180deg, #1E3378, #2B4A9C);
 }
 @media (min-width: 640px) {
   .connector {
@@ -115,24 +115,24 @@
 }
 
 .dot_done {
-  background: linear-gradient(135deg, #1B1464, #2D2494);
+  background: linear-gradient(135deg, #1E3378, #2B4A9C);
   color: white;
-  box-shadow: 0 2px 8px rgba(27, 20, 100, 0.3);
+  box-shadow: 0 2px 8px rgba(30, 51, 120, 0.3);
 }
 
 .dot_active {
   background: white;
-  color: #D71921;
-  border: 2.5px solid #D71921;
+  color: #E11B22;
+  border: 2.5px solid #E11B22;
   box-shadow:
-    0 0 0 4px rgba(215, 25, 33, 0.1),
-    0 2px 8px rgba(215, 25, 33, 0.15);
+    0 0 0 4px rgba(225, 27, 34, 0.1),
+    0 2px 8px rgba(225, 27, 34, 0.15);
 }
 
 .dot_alert {
-  background: linear-gradient(135deg, #D71921, #B51218);
+  background: linear-gradient(135deg, #E11B22, #BC141A);
   color: white;
-  box-shadow: 0 2px 8px rgba(215, 25, 33, 0.35);
+  box-shadow: 0 2px 8px rgba(225, 27, 34, 0.35);
 }
 
 .dot_todo {
@@ -151,7 +151,7 @@
   position: absolute;
   inset: -5px;
   border-radius: 50%;
-  border: 2px solid rgba(215, 25, 33, 0.25);
+  border: 2px solid rgba(225, 27, 34, 0.25);
   animation: timelinePulse 2s ease-in-out infinite;
 }
 
@@ -187,13 +187,13 @@
   letter-spacing: -0.01em;
 }
 .labelText_done {
-  color: #1B1464;
+  color: #1E3378;
 }
 .labelText_active {
-  color: #D71921;
+  color: #E11B22;
 }
 .labelText_alert {
-  color: #D71921;
+  color: #E11B22;
 }
 .labelText_todo {
   color: #9da3ae;

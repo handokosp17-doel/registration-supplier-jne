@@ -73,7 +73,7 @@ export default function AdminDashboardPage() {
 // ================= Daftar registrasi =================
 
 /** Pandangan yang sedang dibuka. Menggantikan pasangan kartu + filter status. */
-type View = "queue" | "mine_done" | "edit" | "fix" | "all" | "done";
+type View = "queue" | "mine_done" | "edit" | "edit_internal" | "fix" | "all" | "done";
 
 function VendorList({ onLogout }: { onLogout: () => void }) {
   const router = useRouter();
@@ -220,6 +220,8 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         return mineDone(v);
       case "edit":
         return statusOf(v) === "edit_pending";
+      case "edit_internal":
+        return Boolean(v.internal_edit_pending);
       case "fix":
         return statusOf(v) === "rejected";
       case "done":
@@ -270,6 +272,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
   const myTeamLabel = teams.find((x) => x.role === myTeam)?.role_label ?? "";
   const editPendingCount = countBy("edit_pending");
+  const internalEditCount = vendors.filter((v) => v.internal_edit_pending).length;
 
   const open = (v: Vendor) => router.push(staffUrl(`/registrations/${v.id}`));
 
@@ -371,7 +374,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           <div className="min-w-0 shrink-0">
             <div className="flex items-center gap-2">
               <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400">
-                {myTeamLabel ? tf("Menunggu bagian {team}", { team: myTeamLabel }) : t("Menunggu review")}
+                {myTeamLabel ? tf("Menunggu bagian {team}", { team: myTeamLabel }) : t("Menunggu verifikasi")}
               </p>
               <TeamMenu
                 teams={teams}
@@ -428,12 +431,13 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
           <ViewMenu
             value={view}
             onChange={setView}
-            queueLabel={myTeamLabel ? t("Antrean saya") : t("Menunggu review")}
+            queueLabel={myTeamLabel ? t("Antrean saya") : t("Menunggu verifikasi")}
             queueCount={queue.length}
             /* Hanya berarti bila pembacanya memegang satu tim — tanpa tim,
                "sudah saya periksa" tidak menunjuk siapa pun. */
             mineDoneCount={myTeam ? mineDoneCount : null}
             editCount={editPendingCount}
+            internalEditCount={internalEditCount}
             fixCount={countBy("rejected")}
             allCount={vendors.length}
             doneCount={countBy("approved")}
@@ -469,7 +473,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
         </div>
 
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">
+          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">
             {error}
           </div>
         )}
@@ -504,7 +508,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <tr>
                     <td colSpan={6} className="px-5 py-10 text-center text-zinc-400">
                       {view === "mine_done"
-                        ? t("Belum ada yang selesai Anda periksa hari ini.")
+                        ? t("Belum ada registrasi yang sudah diverifikasi tim Anda.")
                         : view === "queue"
                         ? t("Tidak ada yang menunggu Anda. Antrean bersih.")
                         : t("Tidak ada registrasi yang cocok dengan filter ini.")}
@@ -539,7 +543,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
             ) : filtered.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-zinc-400">
                 {view === "mine_done"
-                  ? t("Belum ada yang selesai Anda periksa hari ini.")
+                  ? t("Belum ada registrasi yang sudah diverifikasi tim Anda.")
                   : view === "queue"
                   ? t("Tidak ada yang menunggu Anda. Antrean bersih.")
                   : t("Tidak ada registrasi yang cocok dengan filter ini.")}
@@ -619,6 +623,7 @@ function ViewMenu({
   queueCount,
   mineDoneCount,
   editCount,
+  internalEditCount,
   fixCount,
   allCount,
   doneCount,
@@ -630,6 +635,7 @@ function ViewMenu({
   /** null = pembaca tidak memegang tim, jadi pilihannya ditiadakan. */
   mineDoneCount: number | null;
   editCount: number;
+  internalEditCount: number;
   fixCount: number;
   allCount: number;
   doneCount: number;
@@ -637,18 +643,81 @@ function ViewMenu({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
-  const items: { view: View; label: string; count: number }[] = [
-    { view: "queue", label: queueLabel, count: queueCount },
+  /** hint = penjelasan lengkap, muncul sebagai tooltip saat kursor di atasnya. */
+  type Item = { view: View; label: string; count: number; hint: string };
+
+  // Label sengaja pendek — konteksnya dibawa judul kelompok, bukan diulang di
+  // setiap baris. Label panjang terpotong "…" di menu selebar ini, dan label
+  // yang terpotong tidak bisa dibedakan satu sama lain.
+  const statusItems: Item[] = [
+    // Dua label "Menunggu …" menyebut siapa yang sedang ditunggu: tim JNE
+    // (verifikasi) atau supplier (perbaikan). "Perlu perbaikan" saja tidak
+    // menjawab perbaikan oleh siapa.
+    {
+      view: "queue",
+      label: queueLabel,
+      count: queueCount,
+      hint: t("Registrasi yang menunggu diverifikasi tim JNE."),
+    },
     ...(mineDoneCount === null
       ? []
-      : [{ view: "mine_done" as View, label: t("Sudah saya periksa"), count: mineDoneCount }]),
-    { view: "edit", label: t("Permintaan ubah"), count: editCount },
-    { view: "fix", label: t("Menunggu Perbaikan"), count: fixCount },
-    { view: "all", label: t("Semua registrasi"), count: allCount },
-    { view: "done", label: t("Selesai"), count: doneCount },
+      : [
+          {
+            view: "mine_done" as View,
+            label: t("Sudah diverifikasi"),
+            count: mineDoneCount,
+            hint: t("Bagian tim Anda sudah selesai, tim lain masih memeriksa."),
+          },
+        ]),
+    {
+      view: "fix",
+      label: t("Menunggu supplier"),
+      count: fixCount,
+      hint: t("Ada data yang ditolak — registrasi dikembalikan dan supplier sedang memperbaikinya."),
+    },
+    { view: "done", label: t("Disetujui"), count: doneCount, hint: t("Sudah disetujui ketiga tim.") },
+    { view: "all", label: t("Semua"), count: allCount, hint: t("Seluruh registrasi, apa pun statusnya.") },
   ];
 
+  // Dua jenis permintaan ubah dipisah: yang dari supplier diputuskan tim
+  // pemegang Approve Request to Edit, yang dari tim internal diputuskan Head
+  // Department tim pengusulnya — orangnya berbeda, jadi daftarnya pun.
+  //
+  // Hanya tampil bila ada isinya (atau sedang dipilih). Hampir sepanjang hari
+  // keduanya nol, dan dua baris "0" yang selalu ada hanya memperpanjang menu.
+  // Head Department tetap melihat usulan yang menunggunya di panel
+  // persetujuan di atas daftar.
+  const requestItems: Item[] = [
+    {
+      view: "edit" as View,
+      label: t("Dari supplier"),
+      count: editCount,
+      hint: t("Supplier minta mengubah data yang sudah disetujui; menunggu keputusan."),
+    },
+    {
+      view: "edit_internal" as View,
+      label: t("Edit internal"),
+      count: internalEditCount,
+      hint: t("Edit dari PIC yang menunggu persetujuan Head Department."),
+    },
+  ].filter((it) => it.count > 0 || it.view === value);
+
+  const items = [...statusItems, ...requestItems];
   const current = items.find((x) => x.view === value) ?? items[0];
+
+  const renderItem = (it: Item) => (
+    <button key={it.view} onClick={() => pick(it.view)} title={it.hint} className={itemCls(value === it.view)}>
+      <CheckMark shown={value === it.view} />
+      <span className="min-w-0 flex-1 truncate">{it.label}</span>
+      <span
+        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+          it.count > 0 ? "bg-jne-navy/10 text-jne-navy" : "bg-jne-bg text-zinc-400"
+        }`}
+      >
+        {it.count}
+      </span>
+    </button>
+  );
 
   const pick = (v: View) => {
     onChange(v);
@@ -668,7 +737,11 @@ function ViewMenu({
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded-lg bg-jne-navy px-3.5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-jne-navy/90"
       >
-        <span className="max-w-[11rem] truncate">{current.label}</span>
+        <span className="max-w-[13rem] truncate">
+          {current.view === "edit" || current.view === "edit_internal"
+            ? `${t("Permintaan ubah")} · ${current.label}`
+            : current.label}
+        </span>
         <span className="tabular-nums text-white/70">{current.count}</span>
         <ChevronIcon open={open} />
       </button>
@@ -682,19 +755,16 @@ function ViewMenu({
               {t("Tampilan")}
             </p>
 
-            {items.map((it) => (
-              <button key={it.view} onClick={() => pick(it.view)} className={itemCls(value === it.view)}>
-                <CheckMark shown={value === it.view} />
-                <span className="min-w-0 flex-1 truncate">{it.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    it.count > 0 ? "bg-jne-navy/10 text-jne-navy" : "bg-jne-bg text-zinc-400"
-                  }`}
-                >
-                  {it.count}
-                </span>
-              </button>
-            ))}
+            {statusItems.map(renderItem)}
+
+            {requestItems.length > 0 && (
+              <>
+                <p className="mt-1 border-t border-jne-border px-2.5 pb-1 pt-2.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+                  {t("Permintaan ubah")}
+                </p>
+                {requestItems.map(renderItem)}
+              </>
+            )}
           </div>
         </>
       )}
@@ -770,7 +840,7 @@ function TeamMenu({
                 <span className="min-w-0 flex-1 truncate">{team.role_label}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    countOf(team.role) > 0 ? "bg-amber-100 text-amber-800" : "bg-jne-bg text-zinc-400"
+                    countOf(team.role) > 0 ? "bg-warning-100 text-warning-800" : "bg-jne-bg text-zinc-400"
                   }`}
                 >
                   {countOf(team.role)}
@@ -923,9 +993,9 @@ function TaxGroupBadges({ vendor, compact }: { vendor: Vendor; compact?: boolean
   if (groups.length === 0) return <span className="text-xs text-zinc-400">-</span>;
 
   const tone: Record<string, string> = {
-    Barang: "bg-sky-100 text-sky-900",
-    Jasa: "bg-emerald-100 text-emerald-900",
-    "Penghasilan Lain": "bg-amber-100 text-amber-900",
+    Barang: "bg-info-100 text-info-900",
+    Jasa: "bg-success-100 text-success-900",
+    "Penghasilan Lain": "bg-warning-100 text-warning-900",
   };
 
   return (
@@ -962,8 +1032,8 @@ function TeamTrack({ teams, myTeam }: { teams: TeamStatus[]; myTeam: string }) {
         const mine = team.role === myTeam;
         const cls = team.done
           ? team.has_rejection
-            ? "bg-red-50 text-jne-red"
-            : "bg-emerald-50 text-emerald-700"
+            ? "bg-danger-50 text-jne-red"
+            : "bg-success-50 text-success-700"
           : mine
             ? "bg-jne-red text-white"
             : "bg-jne-bg text-zinc-400";
@@ -1036,8 +1106,8 @@ function AgingCell({
     case "soon":
       return (
         <AgingBody
-          dot="bg-amber-500"
-          tone="text-amber-700"
+          dot="bg-warning-500"
+          tone="text-warning-700"
           title={tf("Berlaku sampai {tanggal}", { tanggal })}
           note={tanggal}
           onSet={onSet}
@@ -1049,7 +1119,7 @@ function AgingCell({
     case "valid":
       return (
         <AgingBody
-          dot="bg-emerald-500"
+          dot="bg-success-500"
           tone="text-zinc-500"
           title={tf("Berlaku sampai {tanggal}", { tanggal })}
           note={tanggal}
@@ -1064,8 +1134,8 @@ function AgingCell({
       // Procurement yang belum selesai, dan itu pantas terbaca sebagai sesuatu.
       return (
         <AgingBody
-          dot="bg-sky-400"
-          tone="text-sky-700"
+          dot="bg-info-400"
+          tone="text-info-700"
           onSet={onSet}
           title={t("Klik untuk menetapkan masa berlaku supplier ini")}
         >
@@ -1119,8 +1189,8 @@ function RelationshipCell({
         <RelationshipBadge value={value} />
       ) : (
         <span className="flex items-center gap-1.5 whitespace-nowrap">
-          <span className="size-[7px] shrink-0 rounded-full bg-sky-400" aria-hidden />
-          <span className="text-xs font-bold text-sky-700">{t("Belum diatur")}</span>
+          <span className="size-[7px] shrink-0 rounded-full bg-info-400" aria-hidden />
+          <span className="text-xs font-bold text-info-700">{t("Belum diatur")}</span>
         </span>
       )}
     </button>
@@ -1140,7 +1210,7 @@ function ImportedTag({ v }: { v: Vendor }) {
   if (!v.imported_by) return null;
   return (
     <>
-      <span className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">
+      <span className="mt-1 inline-flex rounded-full bg-info-100 px-2 py-0.5 text-[10px] font-bold uppercase text-info-700">
         {t("Impor")}
       </span>
       {/* Siapa & kapan ditulis apa adanya, bukan disembunyikan di balik

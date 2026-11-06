@@ -112,25 +112,25 @@ export default function EmailQueuePanel({
   return (
     <section
       className={`mb-5 overflow-hidden rounded-2xl border bg-white shadow-sm ${
-        tone === "red" ? "border-red-200" : "border-amber-200"
+        tone === "red" ? "border-danger-200" : "border-warning-200"
       }`}
     >
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className={`flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left transition-colors sm:px-5 ${
-          tone === "red" ? "bg-red-50/60 hover:bg-red-50" : "bg-amber-50/60 hover:bg-amber-50"
+          tone === "red" ? "bg-danger-50/60 hover:bg-danger-50" : "bg-warning-50/60 hover:bg-warning-50"
         }`}
       >
         <h2 className="text-sm font-bold text-jne-navy">{t("Antrean Email")}</h2>
 
         {summary.failed > 0 && (
-          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-jne-red">
+          <span className="rounded-full bg-danger-100 px-2 py-0.5 text-[11px] font-bold text-jne-red">
             {tf("{n} gagal", { n: summary.failed })}
           </span>
         )}
         {summary.pending > 0 && (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+          <span className="rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-bold text-warning-800">
             {tf("{n} menunggu", { n: summary.pending })}
           </span>
         )}
@@ -153,12 +153,12 @@ export default function EmailQueuePanel({
       </p>
 
       {notice && (
-        <p className="border-t border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 sm:px-5">
+        <p className="border-t border-success-200 bg-success-50 px-4 py-2.5 text-xs font-medium text-success-800 sm:px-5">
           {notice}
         </p>
       )}
       {error && (
-        <p className="border-t border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-jne-red sm:px-5">
+        <p className="border-t border-danger-200 bg-danger-50 px-4 py-2.5 text-xs font-medium text-jne-red sm:px-5">
           {error}
         </p>
       )}
@@ -240,7 +240,7 @@ function Quiet({ text, ok }: { text: string; ok: boolean }) {
   return (
     <div className="mb-5 flex items-center gap-2 rounded-2xl border border-jne-border bg-white px-4 py-3 shadow-sm sm:px-5">
       <span
-        className={`size-[7px] shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-zinc-300"}`}
+        className={`size-[7px] shrink-0 rounded-full ${ok ? "bg-success-500" : "bg-zinc-300"}`}
         aria-hidden
       />
       <p className="text-xs text-zinc-500">{text}</p>

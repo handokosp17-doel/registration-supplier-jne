@@ -113,7 +113,7 @@ func CorrectDocument(c *gin.Context) {
 		proposeDocumentCorrection(c, v, docID, oldFile, file.Filename, storedName, meta, staf, auth.Role(c))
 		return
 	}
-	rolesToRedo, err := applyDocumentCorrection(v, docID, file.Filename, storedName, meta, staf, "", nil)
+	rolesToRedo, err := applyDocumentCorrection(v, docID, file.Filename, storedName, meta, staf, staf, "", nil)
 	if err != nil {
 		respondCorrectionError(c, "vendor.CorrectDocument", err)
 		return
@@ -126,14 +126,15 @@ func CorrectDocument(c *gin.Context) {
 }
 
 // applyDocumentCorrection memasang berkas pengganti pada dokumen registrasi,
-// dengan akibat yang sama dengan applyCorrection. Berkas penggantinya sudah
+// dengan akibat yang sama dengan applyCorrection: dokumennya tercatat
+// disetujui atas nama approver. Berkas penggantinya sudah
 // tersimpan di storage; bila pemasangannya gagal sebelum commit, berkas itu
 // dibuang di sini.
 //
 // expectOld (boleh "") = nama berkas lama saat penggantiannya diajukan.
 // meta nil = nomor dan masa berlaku lama dipertahankan.
 func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName string, meta *docMeta,
-	editor, expectOld string, inTx func(*sql.Tx) error) ([]string, error) {
+	editor, approver, expectOld string, inTx func(*sql.Tx) error) ([]string, error) {
 	id := v.ID
 	key := "document." + strconv.Itoa(docID)
 	label := FieldLabel(v, key)
@@ -169,16 +170,8 @@ func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName st
 			return nil, err
 		}
 	}
-	// Sama dengan edit data (applyCorrection): registrasi yang sudah disetujui
-	// menahan berkas lamanya sampai verifikasi ulang memutuskan berkas baru.
-	simpan := v.Status == workflow.StatusApproved
-	if simpan {
-		if err := rememberStaffEdit(tx, id, key, editor); err != nil {
-			return nil, err
-		}
-	}
 	LogFieldChange(tx, id, v.Revision, key, label, oldFile, fileName, editor+" ("+ActorStaff+")")
-	if err := replaceDocumentFile(tx, id, key, fileName, storedName, !simpan); err != nil {
+	if err := replaceDocumentFile(tx, id, key, fileName, storedName, true); err != nil {
 		return nil, &correctionError{http.StatusBadRequest, err.Error()}
 	}
 	if err := applyDocMeta(tx, id, v.Revision, docID, label, editor+" ("+ActorStaff+")", meta); err != nil {
@@ -187,21 +180,12 @@ func applyDocumentCorrection(v *model.Vendor, docID int, fileName, storedName st
 	berubah := []model.EditRequestField{{
 		FieldKey: key, Label: label, OldValue: oldFile, NewValue: withMeta(fileName, meta), Requested: true,
 	}}
-	if simpan {
-		if err := recordStaffEditChanges(tx, id, berubah); err != nil {
-			return nil, err
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	committed = true
 
-	fresh, err := LoadByID(id)
-	if err != nil || fresh == nil {
-		return nil, fmt.Errorf("baca ulang vendor %d: %v", id, err)
-	}
-	rolesToRedo, err := reopenForCorrection(fresh)
+	rolesToRedo, fresh, err := settleApprovedEdit(id, []string{key}, approver)
 	if err != nil {
 		return nil, err
 	}

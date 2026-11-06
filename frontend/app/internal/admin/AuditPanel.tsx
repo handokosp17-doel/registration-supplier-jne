@@ -269,7 +269,7 @@ function Row({ r, open, onToggle }: { r: AuditRow; open: boolean; onToggle: () =
         <td className="px-4 py-2.5">
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              r.outcome === "ok" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-jne-red"
+              r.outcome === "ok" ? "bg-success-50 text-success-700" : "bg-danger-50 text-jne-red"
             }`}
           >
             {r.outcome === "ok" ? "Berhasil" : `Gagal${r.status ? ` · ${r.status}` : ""}`}

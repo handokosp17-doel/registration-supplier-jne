@@ -262,6 +262,12 @@ type Vendor struct {
 	// tersamar di antara ratusan registrasi yang sudah selesai.
 	EditRequestStatus string `json:"edit_request_status,omitempty"`
 
+	// InternalEditPending = true bila registrasi ini punya usulan edit dari tim
+	// internal yang masih menunggu Head Department. Dipisah dari
+	// EditRequestStatus (yang dari supplier) supaya dashboard bisa menyaring
+	// keduanya sendiri-sendiri. Hanya diisi di endpoint staf.
+	InternalEditPending bool `json:"internal_edit_pending,omitempty"`
+
 	CreatedAt    string           `json:"created_at"`
 	Contacts     []Contact        `json:"contacts"`
 	Mappings     []TaxMapping     `json:"mappings"`

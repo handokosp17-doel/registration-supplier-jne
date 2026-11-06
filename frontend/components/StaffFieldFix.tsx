@@ -238,10 +238,10 @@ export default function StaffFieldFix({
 
   return (
     <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
-      <p className="mb-2 text-[11px] font-semibold text-amber-800">
+      <p className="mb-2 text-[11px] font-semibold text-warning-800">
         {needsApproval
-          ? "Edit oleh tim internal — diajukan ke Head Department atas nama Anda dan baru berlaku setelah disetujui. Setelah berlaku, data yang diubah dicek ulang oleh ketiga tim."
-          : "Edit oleh Head Department (superadmin) — langsung berlaku dan tercatat di riwayat atas nama Anda. Data yang diubah harus dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi."}
+          ? "Edit oleh tim internal — diajukan ke Head Department atas nama Anda dan baru berlaku setelah disetujui. Begitu disetujui, editnya langsung final tanpa verifikasi ulang."
+          : "Edit oleh superadmin — langsung berlaku dan final, tercatat di riwayat atas nama Anda. Registrasi yang sudah disetujui tetap disetujui."}
       </p>
 
       {isAddress ? (
@@ -389,29 +389,29 @@ function RequiredDocs({
   onPick: (key: string, file: File | null) => void;
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
-      <p className="text-[11px] font-bold text-amber-900">Wajib sertakan berkas pendukungnya</p>
-      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900">
+    <div className="mt-3 rounded-lg border border-warning-300 bg-warning-50 p-3">
+      <p className="text-[11px] font-bold text-warning-900">Wajib sertakan berkas pendukungnya</p>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-warning-900">
         Perubahan ini harus dibuktikan dengan berkas di bawah ini. Dokumen yang sudah ada diunggah ulang — juga bila
         berkasnya sama, supaya tim yang mengecek ulang melihat berkas yang memuat data baru. Tanpa berkasnya, edit tidak
         bisa disimpan.
       </p>
       <ul className="mt-2 space-y-2">
         {needs.map((n) => (
-          <li key={n.key} className="rounded-md border border-amber-200 bg-white p-2.5">
+          <li key={n.key} className="rounded-md border border-warning-200 bg-white p-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-bold text-jne-navy">{n.label}</span>
               {n.new && (
-                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                <span className="rounded-full bg-info-100 px-2 py-0.5 text-[10px] font-bold text-info-800">
                   Dokumen baru
                 </span>
               )}
               {files[n.key] ? (
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold text-success-800">
                   Siap diunggah
                 </span>
               ) : (
-                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-jne-red">Wajib</span>
+                <span className="rounded-full bg-danger-100 px-2 py-0.5 text-[10px] font-bold text-jne-red">Wajib</span>
               )}
             </div>
             <p className="mt-0.5 text-[10px] text-zinc-500">
@@ -516,10 +516,10 @@ function StaffDocumentFix({
 
   return (
     <div className="mt-2.5 w-full rounded-lg border border-jne-border bg-jne-bg/40 p-3">
-      <p className="mb-2 text-[11px] font-semibold text-amber-800">
+      <p className="mb-2 text-[11px] font-semibold text-warning-800">
         {needsApproval
-          ? "Edit oleh tim internal — berkas pengganti diajukan ke Head Department atas nama Anda dan baru dipasang setelah disetujui. Setelah itu dokumennya dicek ulang oleh ketiga tim."
-          : "Edit oleh Head Department (superadmin) — berkas dokumen ini langsung diganti dan tercatat di riwayat atas nama Anda. Dokumennya harus dicek ulang oleh ketiga tim, dan registrasi yang sudah disetujui kembali menunggu verifikasi."}
+          ? "Edit oleh tim internal — berkas pengganti diajukan ke Head Department atas nama Anda dan baru dipasang setelah disetujui. Begitu disetujui, editnya langsung final tanpa verifikasi ulang."
+          : "Edit oleh superadmin — berkas dokumen ini langsung diganti dan final, tercatat di riwayat atas nama Anda. Registrasi yang sudah disetujui tetap disetujui."}
       </p>
       <FilePicker
         inputRef={fileRef}

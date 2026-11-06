@@ -103,7 +103,7 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
         )}
 
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-jne-red">{error}</div>
+          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">{error}</div>
         )}
 
         <div className="mb-2 flex items-center justify-between">
@@ -162,27 +162,27 @@ function RegistrationCard({ v }: { v: Vendor }) {
 
   const statusIcons: Record<string, React.ReactNode> = {
     draft: (
-      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-amber-600">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-warning-600">
         <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
       </svg>
     ),
     submitted: (
-      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-sky-600">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-info-600">
         <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-13a.75.75 0 00-1.5 0v5c0 .414.336.75.75.75h4a.75.75 0 000-1.5h-3.25V5z" clipRule="evenodd" />
       </svg>
     ),
     rejected: (
-      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-red-600">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-danger-600">
         <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.168 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
       </svg>
     ),
     approved_pending: (
-      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-amber-600">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-warning-600">
         <path fillRule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h1.451a.75.75 0 000-1.5H4.5a.75.75 0 00-.75.75v2.75a.75.75 0 001.5 0v-1.018l.21.21a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm-1.768-7.259a.75.75 0 00-.451.263A7 7 0 001.342 7.773a.75.75 0 001.45.388 5.5 5.5 0 019.2-2.467l.313.311H10.85a.75.75 0 000 1.5h2.75a.75.75 0 00.75-.75V4.005a.75.75 0 00-.806-.84z" clipRule="evenodd" />
       </svg>
     ),
     approved: (
-      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-emerald-600">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-success-600">
         <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
       </svg>
     ),
@@ -192,28 +192,28 @@ function RegistrationCard({ v }: { v: Vendor }) {
     draft: {
       icon: statusIcons.draft,
       message: t("Registrasi ini belum dikirim. Lanjutkan pengisiannya lalu kirim untuk diverifikasi."),
-      bg: "bg-amber-50/80 border-amber-200/60",
-      text: "text-amber-800",
+      bg: "bg-warning-50/80 border-warning-200/60",
+      text: "text-warning-800",
     },
     submitted: {
       icon: statusIcons.submitted,
       message: t("Tiga tim JNE memeriksa bagiannya masing-masing secara bersamaan. Anda akan menerima email begitu semuanya selesai."),
-      bg: "bg-sky-50/80 border-sky-200/60",
-      text: "text-sky-800",
+      bg: "bg-info-50/80 border-info-200/60",
+      text: "text-info-800",
     },
     rejected: {
       icon: statusIcons.rejected,
       message: t("Ada data yang perlu Anda perbaiki. Buka detail — kolom isiannya sudah tersedia langsung pada data yang bersangkutan."),
-      bg: "bg-red-50/80 border-red-200/60",
-      text: "text-red-800",
+      bg: "bg-danger-50/80 border-danger-200/60",
+      text: "text-danger-800",
     },
     approved: {
       icon: pendingRequest ? statusIcons.approved_pending : statusIcons.approved,
       message: pendingRequest
         ? t("Permintaan perubahan Anda sedang menunggu keputusan tim JNE. Data yang sekarang tetap berlaku selama menunggu.")
         : t("Data Anda sudah terverifikasi. Bila ada yang perlu diperbarui, ajukan permintaan perubahan data."),
-      bg: pendingRequest ? "bg-amber-50/80 border-amber-200/60" : "bg-emerald-50/80 border-emerald-200/60",
-      text: pendingRequest ? "text-amber-800" : "text-emerald-800",
+      bg: pendingRequest ? "bg-warning-50/80 border-warning-200/60" : "bg-success-50/80 border-success-200/60",
+      text: pendingRequest ? "text-warning-800" : "text-success-800",
     },
   }[status];
 

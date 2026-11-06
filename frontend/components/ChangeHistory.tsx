@@ -131,11 +131,11 @@ export default function ChangeHistory({
 
                 {e.kind === "field" && (
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="rounded bg-red-50 px-1.5 py-0.5 text-jne-red line-through decoration-jne-red/40">
+                    <span className="rounded bg-danger-50 px-1.5 py-0.5 text-jne-red line-through decoration-jne-red/40">
                       {e.old_value ? t(displayCountry(e.label, e.old_value)) : t("(kosong)")}
                     </span>
                     <span className="text-zinc-300">→</span>
-                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                    <span className="rounded bg-success-50 px-1.5 py-0.5 font-medium text-success-800">
                       {e.new_value ? t(displayCountry(e.label, e.new_value)) : t("(kosong)")}
                     </span>
                   </p>

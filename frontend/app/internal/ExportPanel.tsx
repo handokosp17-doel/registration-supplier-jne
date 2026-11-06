@@ -217,7 +217,7 @@ export default function ExportPanel({ onSessionExpired }: { onSessionExpired: ()
                 <p className="text-zinc-400">{t("Menghitung…")}</p>
               ) : preview ? (
                 nothingToExport ? (
-                  <p className="font-medium text-amber-700">
+                  <p className="font-medium text-warning-700">
                     {tf("Tidak ada registrasi disetujui pada rentang ini ({range}).", {
                       range: preview.range,
                     })}

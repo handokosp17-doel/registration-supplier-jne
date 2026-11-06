@@ -104,10 +104,10 @@ export default function EditRequestsPanel({
   if (requests.length === 0 && !error) return null;
 
   return (
-    <section className="mb-5 overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center gap-2 border-b border-jne-border bg-sky-50/60 px-5 py-3">
+    <section className="mb-5 overflow-hidden rounded-2xl border border-info-200 bg-white shadow-sm">
+      <header className="flex flex-wrap items-center gap-2 border-b border-jne-border bg-info-50/60 px-5 py-3">
         <h2 className="text-sm font-bold text-jne-navy">Permintaan Ubah Data</h2>
-        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800">
+        <span className="rounded-full bg-info-100 px-2 py-0.5 text-[11px] font-bold text-info-800">
           {requests.length} menunggu
         </span>
         {data && !data.can_decide && (
@@ -118,12 +118,12 @@ export default function EditRequestsPanel({
       </header>
 
       {notice && (
-        <p className="border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
+        <p className="border-b border-success-200 bg-success-50 px-5 py-2.5 text-xs font-medium text-success-800">
           {notice}
         </p>
       )}
       {error && (
-        <p className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-jne-red">{error}</p>
+        <p className="border-b border-danger-200 bg-danger-50 px-5 py-2.5 text-xs font-medium text-jne-red">{error}</p>
       )}
 
       <ul className="divide-y divide-jne-border/60">
@@ -158,12 +158,12 @@ export default function EditRequestsPanel({
                       {g.fields.map((f) => (
                         <li
                           key={f.field_key}
-                          className={`px-3 py-2 ${f.requested ? "bg-sky-50/50" : "bg-amber-50/50"}`}
+                          className={`px-3 py-2 ${f.requested ? "bg-info-50/50" : "bg-warning-50/50"}`}
                         >
                           <div className="flex flex-wrap items-baseline gap-2">
                             <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
                             {!f.requested && (
-                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              <span className="rounded-full bg-warning-100 px-1.5 py-0.5 text-[10px] font-bold text-warning-900">
                                 ikut terkait
                               </span>
                             )}
@@ -173,13 +173,13 @@ export default function EditRequestsPanel({
                               {displayCountry(f.label, f.old_value) || "(kosong)"}
                             </span>
                             <span className="text-zinc-300">→</span>
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                            <span className="rounded bg-success-50 px-1.5 py-0.5 font-medium text-success-800">
                               {f.new_file_name
                                 ? `berkas baru: ${f.new_file_name}`
                                 : displayCountry(f.label, f.new_value) || "(kosong)"}
                             </span>
                             {f.new_doc_meta && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-800">{f.new_doc_meta}</span>
+                              <span className="rounded bg-success-50 px-1.5 py-0.5 text-success-800">{f.new_doc_meta}</span>
                             )}
                           </div>
                         </li>
@@ -189,7 +189,7 @@ export default function EditRequestsPanel({
                 ))}
               </div>
               {req.required_docs && req.required_docs.length > 0 && (
-                <p className="mt-2 text-[11px] leading-relaxed text-amber-900">
+                <p className="mt-2 text-[11px] leading-relaxed text-warning-900">
                   Perubahan ini menyentuh data sensitif. Berkas pendukungnya tidak wajib
                   dilampirkan — bila memang tidak berubah, tidak apa-apa. Bila menurut Anda
                   perlu, mintalah sebelum menyetujui:{" "}
@@ -215,7 +215,7 @@ export default function EditRequestsPanel({
                   <button
                     onClick={() => setConfirm({ req, action: "reject" })}
                     disabled={busyId === req.id}
-                    className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-red-50 disabled:opacity-50"
+                    className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-danger-50 disabled:opacity-50"
                   >
                     Tolak
                   </button>
