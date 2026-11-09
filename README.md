@@ -17,6 +17,7 @@ paralel, lalu data yang disetujui diekspor ke Excel format Oracle Fusion.
 [Konfigurasi env](#konfigurasi-environment-variable) ·
 [Koneksi database](#koneksi-database-postgresql) ·
 [Masalah umum](#masalah-yang-sering-muncul) ·
+[Menambah field](#menambah-field-baru-panduan-vibe-coding) ·
 [Fitur & alur data](#fitur--alur-data) ·
 [Struktur folder](#struktur-folder)
 
@@ -40,7 +41,7 @@ atas ke bawah, jangan lompat. Setiap langkah ditutup dengan bagian
 
 | Istilah | Artinya |
 | --- | --- |
-| **Terminal** | Jendela hitam/putih tempat mengetik perintah. Di Windows, panduan ini memakai **Git Bash**. |
+| **Terminal** | Jendela tempat mengetik perintah. Di Mac namanya **Terminal**, di Windows **PowerShell**. Keduanya sudah ada di laptop — tidak perlu dipasang. |
 | **Perintah** | Satu baris teks di dalam kotak abu-abu seperti `git --version`. Salin, tempel ke terminal, lalu tekan **Enter**. |
 | **Folder proyek** | Folder `registration-supplier-jne` hasil langkah 2. Hampir semua perintah dijalankan dari sini. |
 | **Docker** | Aplikasi yang menjalankan database, penyimpanan dokumen, email palsu, dan backend tanpa perlu memasangnya satu per satu. |
@@ -51,13 +52,19 @@ atas ke bawah, jangan lompat. Setiap langkah ditutup dengan bagian
 
 1. Salin perintahnya (hanya teksnya, tanpa tulisan setelah tanda `#` — itu
    catatan, boleh ikut tersalin, tidak berpengaruh).
-2. Tempel ke terminal: Mac `Cmd + V`; Git Bash klik kanan → **Paste** atau
-   `Shift + Insert`.
+2. Tempel ke terminal: Mac `Cmd + V`; Windows PowerShell `Ctrl + V` atau
+   klik kanan.
 3. Tekan **Enter**, lalu **tunggu** sampai baris ketik muncul lagi (di Mac
-   biasanya diakhiri `%`, di Git Bash diakhiri `$`). Selama belum muncul,
-   perintahnya masih berjalan — jangan diketik apa-apa dulu.
-4. Teks yang diawali `→` di panduan ini adalah contoh hasil yang muncul, **bukan**
+   biasanya diakhiri `%`, di PowerShell diawali `PS C:\...>`). Selama belum
+   muncul, perintahnya masih berjalan — jangan diketik apa-apa dulu.
+4. Jalankan **satu baris per Enter**. Boleh juga menempel beberapa baris
+   sekaligus, tetapi kalau ada yang gagal, perintah sesudahnya tetap berjalan
+   dan pesan galatnya mudah terlewat.
+5. Teks yang diawali `→` di panduan ini adalah contoh hasil yang muncul, **bukan**
    untuk diketik.
+
+Semua perintah di panduan ini **sama persis untuk Mac dan Windows**. Yang
+berbeda hanya cara memasang aplikasi (langkah 1) — di sana ditulis per sistem.
 
 ### Gambaran: apa saja yang akan jalan
 
@@ -76,9 +83,12 @@ dipakai aplikasi lain.
 
 **Mac:** tekan `Cmd + Spasi`, ketik `Terminal`, tekan Enter.
 
-**Windows:** pasang Git dulu (langkah 1a di bawah), lalu klik tombol Start,
-ketik `Git Bash`, buka. **Pakai Git Bash, bukan Command Prompt atau
-PowerShell** — semua perintah di panduan ini ditulis untuk Git Bash.
+**Windows:** klik tombol Start, ketik `PowerShell`, klik **Windows
+PowerShell**. Di Windows 11 boleh juga aplikasi **Terminal** — isinya
+PowerShell juga. Tidak perlu "Run as administrator".
+
+> Jangan pakai **Command Prompt** (`cmd`): sebagian perintah di panduan ini
+> (`cp`, `ls`, `~`) tidak dikenalnya.
 
 ### Langkah 1 — Pasang aplikasi yang dibutuhkan
 
@@ -89,7 +99,10 @@ lagi**, supaya terminal mengenali aplikasi yang baru dipasang.
 - Mac: di terminal ketik `git --version`. Kalau muncul jendela "install
   command line developer tools", klik **Install** dan tunggu selesai.
 - Windows: unduh dari https://git-scm.com/download/win, jalankan, klik
-  **Next** terus sampai **Finish** (pilihan bawaannya sudah benar).
+  **Next** terus sampai **Finish**. Pilihan bawaannya sudah benar — termasuk
+  "Git from the command line and also from 3rd-party software", yang membuat
+  perintah `git` bisa dipakai dari PowerShell. Aplikasi "Git Bash" yang ikut
+  terpasang tidak perlu dibuka.
 
 **1b. Docker Desktop** — https://www.docker.com/products/docker-desktop/
 - Mac: pilih **Apple Silicon** (Mac M1/M2/M3/M4) atau **Intel** — cek di menu
@@ -104,7 +117,19 @@ lagi**, supaya terminal mengenali aplikasi yang baru dipasang.
 
 **1c. Node.js** — https://nodejs.org/ → unduh versi **LTS** (tombol yang
 kiri/hijau). Jalankan installer, klik **Next/Continue** terus sampai selesai.
-Versi minimal 20.9.
+Versi minimal 20.9. Di Windows, bila installer menawarkan "Tools for Native
+Modules", **tidak usah dicentang**.
+
+**Khusus Windows — izinkan PowerShell menjalankan `npm`.** Bawaannya Windows
+memblokir skrip, dan `npm` akan ditolak dengan pesan *running scripts is
+disabled on this system*. Cukup sekali seumur laptop: buka PowerShell, jalankan
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+lalu ketik `Y` dan Enter bila ditanya. Ini hanya berlaku untuk akun Windows
+Anda dan hanya mengizinkan skrip yang ada di laptop sendiri.
 
 **1d. Visual Studio Code** (editor teks untuk mengubah file konfigurasi) —
 https://code.visualstudio.com/ → unduh, pasang.
@@ -231,8 +256,9 @@ akun staf bawaan. **Tidak ada langkah database manual.**
 
 ### Langkah 5 — Jalankan frontend
 
-Buka **jendela terminal baru** (Mac `Cmd + N` di Terminal; Windows buka Git
-Bash lagi). Terminal ini akan terus terpakai selama frontend menyala.
+Buka **jendela terminal baru** (Mac `Cmd + N` di Terminal; Windows buka
+PowerShell sekali lagi dari tombol Start). Terminal ini akan terus terpakai
+selama frontend menyala.
 
 ```bash
 cd ~/Documents/registration-supplier-jne/frontend
@@ -297,6 +323,22 @@ sama dengan `ADMIN_PASSWORD`.
 **✅ Instalasi selesai** kalau Anda bisa mendaftar sebagai supplier, menerima
 kodenya di Mailpit, dan melihat registrasinya dari akun staf.
 
+**Data contoh untuk mencoba semua filter dashboard** (opsional, hanya lokal).
+Setelah ada minimal satu registrasi, jalankan dari folder proyek:
+
+```bash
+docker compose cp backend/scripts/dummy-data.sql db:/tmp/dummy-data.sql
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/dummy-data.sql'
+```
+
+Hasilnya 12 supplier bernama `[DUMMY] ...`: menunggu verifikasi, sudah
+diverifikasi satu tim, ditolak (menunggu supplier), disetujui dengan masa
+berlaku berbeda-beda (belum diatur / masih lama / hampir habis / kedaluwarsa),
+permintaan ubah dari supplier, dan edit internal yang menunggu Head. Aman
+dijalankan ulang. Untuk menghapus semuanya, buka `psql` (lihat
+[Koneksi database](#koneksi-database-postgresql)) lalu jalankan
+`DELETE FROM vendors WHERE vendor_name LIKE '[DUMMY]%';`
+
 ### Langkah 7 — Mematikan & menyalakan lagi
 
 **Selesai kerja:**
@@ -323,7 +365,8 @@ kodenya di Mailpit, dan melihat registrasinya dari akun staf.
 cd ~/Documents/registration-supplier-jne
 git pull
 docker compose up --build -d     # rakit ulang backend dengan kode baru
-cd frontend && npm install       # pustaka frontend baru, bila ada
+cd frontend
+npm install                      # pustaka frontend baru, bila ada
 npm run dev
 ```
 
@@ -558,12 +601,19 @@ host `127.0.0.1`, port `5432`, lalu isi user, password, dan database sesuai
 
 **Backup & restore lokal:**
 
-```bash
-# backup ke file
-docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backup.sql
+Berlaku sama di Mac dan PowerShell. Berkasnya dibuat di dalam container lalu
+disalin keluar, supaya tidak bergantung pada `>` / `<` — PowerShell tidak
+mengenal `<`, dan `>`-nya mengubah encoding berkas sehingga tidak bisa
+di-restore.
 
-# restore ke database (sebaiknya database kosong, mis. setelah down -v lalu up)
-docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backup.sql
+```bash
+# backup → berkas backup.sql di folder proyek
+docker compose exec db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/backup.sql'
+docker compose cp db:/tmp/backup.sql backup.sql
+
+# restore dari backup.sql (sebaiknya database kosong, mis. setelah down -v lalu up)
+docker compose cp backup.sql db:/tmp/backup.sql
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/backup.sql'
 ```
 
 **Mengganti password database lokal.** `POSTGRES_PASSWORD` hanya dipakai saat
@@ -614,7 +664,9 @@ alamat ini dari environment `DATABASE_URL`.
 | Gejala | Penyebab & solusi |
 | --- | --- |
 | `command not found` / `is not recognized as an internal or external command` | Aplikasinya belum terpasang, atau terminal belum dibuka ulang sesudah memasangnya. Tutup terminal, buka lagi, ulangi. Masih sama → pasang ulang (langkah 1). |
-| Windows: perintah `cp` / `ls` tidak dikenal | Anda memakai Command Prompt atau PowerShell. Pakai **Git Bash** (langkah 0). |
+| Windows: perintah `cp` / `ls` tidak dikenal | Anda memakai Command Prompt. Pakai **PowerShell** (langkah 0). |
+| Windows: `npm` ditolak, *running scripts is disabled on this system* | Jalankan sekali `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, jawab `Y` (langkah 1c). |
+| Windows: `The token '&&' is not a valid statement separator` | PowerShell versi lama tidak mengenal `&&`. Jalankan perintahnya satu per satu (pisahkan di tanda `&&`). |
 | `fatal: repository not found` / diminta login saat `git clone` | Repo-nya privat. Login GitHub di jendela yang muncul, dan pastikan akun Anda sudah diberi akses oleh pemilik repo. |
 | `No such file or directory` saat `cd` | Anda tidak sedang di folder yang benar. Jalankan `cd ~/Documents/registration-supplier-jne` dulu. |
 | `docker compose up` berhenti dengan pesan `isi POSTGRES_USER di .env` | File `.env` di folder proyek belum dibuat. Ulangi langkah 3. |
@@ -643,12 +695,120 @@ alamat ini dari environment `DATABASE_URL`.
 
 ## Pemeriksaan sebelum commit
 
+Dari folder proyek, satu baris per Enter (berlaku di Mac maupun PowerShell):
+
 ```bash
-cd backend && go build ./... && go vet ./... && go test ./...
-cd frontend && npx tsc --noEmit && npm run lint
-cd frontend && npm run check:rules     # aturan bisnis & regresi yang pernah terjadi
-cd frontend && npm run check:i18n      # kalimat yang belum diterjemahkan ke Inggris
+cd backend
+go build ./...
+go vet ./...
+go test ./...
+cd ../frontend
+npx tsc --noEmit
+npm run lint
+npm run check:rules     # aturan bisnis & regresi yang pernah terjadi
+npm run check:i18n      # kalimat yang belum diterjemahkan ke Inggris
+cd ..
 ```
+
+---
+
+## Menambah field baru (panduan vibe coding)
+
+Bagian ini untuk yang menulis kode lewat AI (Claude Code, Cursor, Copilot,
+dll.). Anda tidak perlu menulis kodenya sendiri, tetapi perlu tahu **di mana**
+satu field tinggal, supaya bisa memberi perintah yang lengkap ke AI dan
+memeriksa hasilnya.
+
+### Alur kerja yang aman
+
+1. **Buat branch** — jangan langsung di `main`, karena `main` bisa ikut
+   ter-deploy ke production:
+   ```bash
+   git switch main
+   git pull
+   git switch -c feat/nama-fitur
+   ```
+2. **Minta AI mengerjakannya** pakai templat perintah di bawah.
+3. **Jalankan di laptop** (langkah 4–5 instalasi). Bila backend sudah jalan di
+   Docker, rakit ulang dengan `docker compose up --build -d`. Frontend
+   (`npm run dev`) menyesuaikan sendiri.
+4. **Coba sebagai supplier dan staf** (lihat "Cara memeriksa" di bawah).
+5. **Tunjukkan ke orang** — share screen dari laptop sendiri. Data yang
+   dipakai hanya data uji di laptop Anda; production tidak tersentuh.
+6. **Simpan**: `git add -A`, `git commit -m "feat: ..."`, `git push -u origin feat/nama-fitur`.
+7. **Rilis** setelah disetujui: gabungkan ke `main` (Pull Request di GitHub),
+   lalu rilis backend dengan `backend/scripts/release.sh <tag>` dan tekan
+   **Redeploy** di Railway. Kolom database baru dibuat otomatis saat backend
+   menyala — tidak ada langkah database manual.
+
+### Di mana satu field tinggal
+
+Contoh nyata: field **NITKU** (`vendor.npwp_nitku`) melewati semua lapisan ini.
+Cari `npwp_nitku` di file-file berikut untuk melihat polanya.
+
+| # | Lapisan | File | Isinya |
+| --- | --- | --- | --- |
+| 1 | Kolom database | `backend/internal/database/migrate.go` | `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS ... TEXT NOT NULL DEFAULT ''` |
+| 2 | Bentuk data | `backend/internal/model/vendor.go` (dan `model/review.go`) | Satu baris struct, mis. `NpwpNitku string \`json:"npwp_nitku"\`` |
+| 3 | Membaca dari database | `backend/internal/vendor/store.go` | Ikut di `SELECT` dan di `Scan` — urutannya harus sama |
+| 4 | Menyimpan registrasi baru | `backend/internal/vendor/handler.go` (supplier & input staf), `importer/handler.go` (impor) | Ikut di `INSERT` |
+| 5 | Aturan isian | `backend/internal/vendor/rules.go` | Wajib/tidak, panjang, hanya angka, pesan galat |
+| 6 | Boleh diubah setelah dikirim | `backend/internal/vendor/fix.go` | Daftar kolom yang boleh diperbaiki / diubah lewat permintaan ubah dan edit internal |
+| 7 | Daftar verifikasi & tim pemeriksa | `backend/internal/review/fields.go`, `workflow/blocks.go` | Masuk bagian mana (`ScopeIdentity` = Procurement, `ScopeTax` = Tax, rekening = Treasury) |
+| 8 | Ekspor Excel Oracle | `backend/internal/export/excel.go` | Nama kolom di file ekspor |
+| 9 | Impor massal | `backend/internal/importer/template.go`, `importer/validate.go` | Kolom di templat impor dan pemeriksaannya |
+| 10 | Formulir supplier | `frontend/app/supplier/registrations/new/page.tsx` | Nilai awal, kotak isian, validasi, ringkasan sebelum kirim |
+| 11 | Tipe data frontend | `frontend/lib/types.ts` | Satu baris di `Vendor` |
+| 12 | Terjemahan Inggris | `frontend/lib/locales/en.ts` | Label dan pesan baru |
+
+Tidak semua field perlu semua lapisan. Field yang tidak diekspor ke Oracle
+melewati #8; field yang tidak ada di templat impor melewati #9. Tetapi #1–#7,
+#10–#12 hampir selalu perlu.
+
+### Templat perintah untuk AI
+
+Salin, isi bagian `<...>`, lalu tempel ke AI:
+
+```
+Tambahkan field baru di registrasi supplier.
+
+- Nama di layar: <mis. "Nomor SIUP">
+- Nama kolom: <mis. siup_number>
+- Jenis isian: <teks bebas / hanya angka N digit / pilihan: A, B, C / tanggal>
+- Wajib? <ya / tidak / hanya bila ...>
+- Untuk supplier: <semua / hanya Corporate / hanya Indonesia>
+- Tampil di langkah formulir: <mis. Identitas Perusahaan, sesudah NIB>
+- Diverifikasi tim: <Procurement / Tax / Treasury>
+- Ikut ekspor Oracle? <ya, nama kolom "..." / tidak>
+- Ikut templat impor? <ya / tidak>
+
+Ikuti pola field npwp_nitku di semua lapisan yang tertulis di README bagian
+"Di mana satu field tinggal". Kolom database ditambah dengan ADD COLUMN IF NOT
+EXISTS dan DEFAULT, jangan mengubah atau menghapus kolom lama. Tambahkan
+terjemahan Inggrisnya. Setelah selesai jalankan pemeriksaan di README bagian
+"Pemeriksaan sebelum commit" dan laporkan hasilnya.
+```
+
+### Cara memeriksa hasilnya
+
+| Cek | Caranya |
+| --- | --- |
+| Muncul di formulir | Daftar supplier baru (http://localhost:3000), isi sampai langkah tempat field itu. |
+| Aturan wajibnya jalan | Kosongkan field, coba lanjut — harus ditolak dengan pesan yang jelas. |
+| Tersimpan | Kirim registrasi, buka lagi halaman registrasinya — nilainya masih ada. |
+| Muncul di verifikasi | Masuk sebagai staf tim yang dituju, buka registrasinya — field ada di bagian yang benar dan bisa disetujui/ditolak. |
+| Bisa diperbaiki | Tolak field itu sebagai staf, masuk lagi sebagai supplier — field bisa diubah lalu dikirim ulang. |
+| Ekspor / impor (bila ikut) | Unduh ekspor Excel; unduh templat impor dan pastikan kolomnya ada. |
+| Pemeriksaan otomatis | Jalankan perintah di [Pemeriksaan sebelum commit](#pemeriksaan-sebelum-commit). |
+
+### Hal yang jangan dilakukan
+
+- **Jangan mengganti nama atau menghapus kolom database yang sudah ada.** Data
+  supplier di production ada di sana. Kalau perlu nama baru, tambah kolom baru.
+- **Jangan menulis password, API key, atau isi `.env` ke dalam kode** atau ke
+  perintah AI.
+- **Jangan push langsung ke `main`** sebelum fiturnya ditunjukkan dan
+  disetujui.
 
 ---
 
