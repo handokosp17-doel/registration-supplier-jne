@@ -147,7 +147,12 @@ CREATE TABLE IF NOT EXISTS pph_reference (
 -- Baris yang dinonaktifkan superadmin hilang dari pilihan supplier baru, tetapi
 -- TIDAK dihapus: vendor_tax_mappings menunjuk id-nya, dan registrasi lama harus
 -- tetap bisa dibaca dengan tarif yang berlaku saat itu.
-ALTER TABLE pph_reference ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;`
+ALTER TABLE pph_reference ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- CONTOH Kode Bukti Potong Pajak / Kode Pajak BOQ per objek pajak (Masterfile
+-- PPh - Input BOQ Code). Hanya ditampilkan sebagai contoh; kode sebenarnya
+-- diketik supplier di vendor_tax_mappings.kode_boq.
+ALTER TABLE pph_reference ADD COLUMN IF NOT EXISTS kode_boq TEXT NOT NULL DEFAULT '';`
 
 // ---------- Registrasi vendor ----------
 
@@ -223,6 +228,10 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_relationship TEXT NOT NULL
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS sales_tax_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS payment_terms TEXT NOT NULL DEFAULT '';
+-- Payment Terms tidak diisi vendor: semua mulai dari D014 (14 hari), lalu
+-- Procurement/Treasury boleh menimpanya (vendor.SetPaymentTerms).
+ALTER TABLE vendors ALTER COLUMN payment_terms SET DEFAULT 'D014';
+UPDATE vendors SET payment_terms = 'D014' WHERE payment_terms = '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS pay_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_description TEXT NOT NULL DEFAULT '';
@@ -263,6 +272,10 @@ ALTER TABLE special_provisions ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL 
 -- melewatinya. Baris yang belum pernah disentuh tetap ikut perbaikan dari
 -- berkas seed.
 ALTER TABLE special_provisions ADD COLUMN IF NOT EXISTS edited BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Kode bukti potong saat sertifikat ini dipakai. '' = ikut kode objek pajaknya
+-- (SKB), '-' = tidak ada bukti potong.
+ALTER TABLE special_provisions ADD COLUMN IF NOT EXISTS kode_boq TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS vendor_tax_mappings (
 	id SERIAL PRIMARY KEY,
@@ -329,6 +342,8 @@ CREATE TABLE IF NOT EXISTS vendor_bank_accounts (
 	sort_order INT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_bank_accounts_vendor ON vendor_bank_accounts (vendor_id, sort_order, id);
+-- Kode SWIFT/BIC bank (Data Model: Vendor Bank › Swift Code).
+ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_swift_code TEXT NOT NULL DEFAULT '';
 
 -- Rekening tunggal yang sudah tersimpan dipindahkan menjadi baris pertama.
 -- Hanya menyentuh vendor yang belum punya baris sama sekali, jadi aman

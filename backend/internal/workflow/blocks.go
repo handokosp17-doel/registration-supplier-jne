@@ -74,8 +74,8 @@ var Blocks = []FieldBlock{
 		Fields:      []string{},
 		KeyPrefix:   "bank.",
 		RequiredDoc: "Buku Rekening / Rekening Koran",
-		DocHint: "Buku rekening — beserta surat pernyataan rekening dari bank yang " +
-			"bermaterai — adalah bukti bahwa rekening tujuan pembayaran benar milik supplier.",
+		DocHint: "Buku rekening adalah bukti bahwa rekening tujuan pembayaran benar milik supplier. " +
+			"Surat pernyataan rekening dari bank yang bermaterai boleh dilampirkan bila ada.",
 	},
 }
 

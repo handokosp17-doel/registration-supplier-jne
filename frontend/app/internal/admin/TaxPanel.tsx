@@ -362,6 +362,9 @@ function PphCard({
         {r.rate === null ? "—" : `${r.rate}%`}
       </span>
       <span className="shrink-0 text-xs text-zinc-500">{r.pph_category || "—"}</span>
+      <span className="shrink-0 font-mono text-xs text-zinc-500" title="Contoh Kode Bukti Potong Pajak / Kode Pajak BOQ">
+        {r.kode_boq || "—"}
+      </span>
       {!r.active && (
         <span className="shrink-0 rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-600">
           Nonaktif
@@ -391,6 +394,7 @@ const emptyPph: PphReference = {
   required_doc: "",
   requires_validity: false,
   active: true,
+  kode_boq: "",
 };
 
 function PphEditor({
@@ -438,6 +442,16 @@ function PphEditor({
         </Field>
         <Field label="Catatan Tarif" wide>
           <input className={inputCls} value={draft.rate_note} onChange={(e) => set({ rate_note: e.target.value })} />
+        </Field>
+        <Field label="Contoh Kode Bukti Potong Pajak / Kode Pajak BOQ" wide>
+          {/* Hanya contoh yang ditampilkan di samping isian supplier — kode
+              sebenarnya tetap diketik supplier. */}
+          <input
+            className={`${inputCls} font-mono`}
+            value={draft.kode_boq}
+            onChange={(e) => set({ kode_boq: e.target.value })}
+            placeholder="mis. 24-104-14 · boleh kosong"
+          />
         </Field>
         <div className="sm:col-span-2">
           <DocPicker value={draft.required_doc} onChange={(required_doc) => set({ required_doc })} />
@@ -491,6 +505,7 @@ const emptyProvision: SpecialProvision = {
   applies_to: "",
   sort_order: 0,
   active: true,
+  kode_boq: "",
 };
 
 function ProvisionCard({
@@ -629,6 +644,14 @@ function ProvisionEditor({
         </Field>
         <Field label="Kategori PPh">
           <input className={inputCls} value={draft.pph_category} onChange={(e) => set({ pph_category: e.target.value })} />
+        </Field>
+        <Field label="Contoh Kode Bukti Potong Pajak / Kode Pajak BOQ">
+          <input
+            className={`${inputCls} font-mono`}
+            value={draft.kode_boq}
+            onChange={(e) => set({ kode_boq: e.target.value })}
+            placeholder="mis. 28-423-01 · boleh kosong"
+          />
         </Field>
         <Field label="Berlaku untuk">
           {/* Hanya dua nilai yang dikenal alur registrasi. Kotak teks bebas di

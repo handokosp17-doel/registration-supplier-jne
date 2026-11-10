@@ -18,6 +18,7 @@ import ReviewPanel from "./ReviewPanel";
 import StaffDocumentsCard from "./StaffDocumentsCard";
 import ValidityCard from "./ValidityCard";
 import RelationshipCard from "./RelationshipCard";
+import PaymentTermsCard from "./PaymentTermsCard";
 import EditRequestsPanel from "../../EditRequestsPanel";
 import CorrectionRequestsPanel from "../../CorrectionRequestsPanel";
 import ChangeHistory from "@/components/ChangeHistory";
@@ -194,6 +195,16 @@ export default function VendorDetailPage() {
             onSessionExpired={onSessionExpired}
           />
         )}
+
+        {/* Payment Terms tampil di status apa pun: vendor tidak mengisinya,
+            dan tim yang memeriksa registrasi boleh langsung menyesuaikannya. */}
+        <PaymentTermsCard
+          vendorId={v.id}
+          value={v.payment_terms}
+          permissions={data.my_permissions ?? []}
+          onSaved={load}
+          onSessionExpired={onSessionExpired}
+        />
 
         {status === "approved" && (
           <ValidityCard

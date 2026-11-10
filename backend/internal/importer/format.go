@@ -64,9 +64,15 @@ var aliasKolom = map[string]map[string]string{
 		"Subjek Pajak Supplier": "Vendor Tax Category",
 		"Jenis Transaksi Pajak": "Tax Object Category",
 		"Objek Pajak Supplier":  "PPh Object Type",
-		"Kualifikasi/Kondisi":   KolomKualifikasi,
-		"Sertifikat Khusus":     KolomSertifikat,
-		"Kode Pajak dalam BOQ":  "Kode Pajak BOQ",
+		// Judul lama dan judul templat 2026-11 sama-sama dikenali.
+		"Kualifikasi/Kondisi": KolomKualifikasi,
+		KolomKualifikasiTpl:   KolomKualifikasi,
+		"Sertifikat Khusus":   KolomSertifikat,
+		KolomSertifikatTpl:    KolomSertifikat,
+		// Judul lama tetap dikenali: berkas yang diunduh sebelum labelnya
+		// diganti masih harus bisa diunggah.
+		"Kode Pajak dalam BOQ":                     "Kode Pajak BOQ",
+		"Kode Bukti Potong Pajak / Kode Pajak BOQ": "Kode Pajak BOQ",
 	},
 	SheetBank: {
 		KolomKunciEkspor:        KolomKunciLama,

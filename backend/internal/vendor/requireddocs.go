@@ -12,8 +12,8 @@ package vendor
 // Sekarang daftarnya dihitung dari datanya sendiri, dengan aturan yang sama
 // dengan formulir registrasi: negara, Record Type, Subjek Pajak, dan PKP Status
 // (MandatoryDocTypes), dokumen objek pajak dan Sertifikat Khususnya
-// (DocTypesFromRequiredDoc), serta buku rekening dan surat pernyataan bank
-// untuk SETIAP rekening. Nomor dan masa berlakunya diisi saat berkasnya
+// (DocTypesFromRequiredDoc), serta buku rekening untuk SETIAP rekening (surat
+// pernyataan bank ikut ditawarkan sebagai slot opsional). Nomor dan masa berlakunya diisi saat berkasnya
 // diunggah — di situ dokumennya memang sedang dipegang orang.
 //
 // Karena dihitung, bukan disimpan, vendor yang PKP Status atau rekeningnya
@@ -31,7 +31,7 @@ import (
 type DocSlot struct {
 	DocType string `json:"doc_type"`
 	// BankAccountID terisi untuk dokumen milik satu rekening (buku rekening,
-	// surat pernyataan bank).
+	// surat pernyataan bank yang opsional).
 	BankAccountID *int   `json:"bank_account_id"`
 	BankLabel     string `json:"bank_label"`
 	// ValidToRequired: dokumen objek pajak yang bermasa berlaku (mis. SKET)
@@ -40,6 +40,10 @@ type DocSlot struct {
 	// ValidFromRequired: dokumen yang juga wajib menyebut tanggal mulai
 	// berlakunya (lihat ValidFromRequired).
 	ValidFromRequired bool `json:"valid_from_required"`
+	// Optional: slotnya ditawarkan (kartu Dokumen staf menampilkannya supaya
+	// bisa diunggah), tetapi kekosongannya tidak dihitung sebagai kekurangan
+	// dan tidak dituntut oleh perubahan data (DocNeedsForChange).
+	Optional bool `json:"optional,omitempty"`
 }
 
 // RequiredDocSlots menyusun dokumen wajib vendor, urut tampil: identitas,
@@ -79,8 +83,35 @@ func RequiredDocSlots(v *model.Vendor) []DocSlot {
 		for _, jenis := range BankDocTypes {
 			tambah(DocSlot{DocType: jenis, BankAccountID: &b.ID, BankLabel: label})
 		}
+		for _, jenis := range BankOptionalDocTypes {
+			tambah(DocSlot{DocType: jenis, BankAccountID: &b.ID, BankLabel: label, Optional: true})
+		}
 	}
 	return out
+}
+
+// IssuedDateOnly menjawab apakah dokumen berjenis ini hanya punya tanggal
+// terbit (disimpan di valid_from), bukan masa berlaku. Cerminan
+// DOCS_ISSUED_DATE_ONLY di formulir registrasi, ditambah Surat PKS / Surat
+// Penawaran Harga yang punya kartunya sendiri di formulir (per objek pajak).
+func IssuedDateOnly(docType string) bool {
+	switch strings.TrimSpace(docType) {
+	case DocNIB, "Akta Pendirian", DocNonPKP, DocSPPKP, "Surat PKS", "Surat Penawaran Harga":
+		return true
+	}
+	return false
+}
+
+// IssuedDateRequired menjawab apakah Tanggal Terbit (valid_from) dokumen
+// berjenis ini wajib diisi setiap kali berkasnya diunggah: NIB, Surat PKS,
+// dan Surat Penawaran Harga. Cerminan issuedDateRequired di
+// frontend/lib/documentTypes.ts.
+func IssuedDateRequired(docType string) bool {
+	switch strings.TrimSpace(docType) {
+	case DocNIB, "Surat PKS", "Surat Penawaran Harga":
+		return true
+	}
+	return false
 }
 
 // DocSKB = Surat Keterangan Bebas pemotongan PPh 23.
@@ -101,10 +132,13 @@ func ValidFromRequired(docType string) bool {
 // mewajibkannya. Tanggalnya teks YYYY-MM-DD apa adanya dari form (formatnya
 // diperiksa parseDate). Kosong = sah.
 func CheckValidity(docType, validFrom, validTo string) string {
+	validFrom, validTo = strings.TrimSpace(validFrom), strings.TrimSpace(validTo)
+	if IssuedDateRequired(docType) && validFrom == "" {
+		return fmt.Sprintf("Tanggal Terbit wajib diisi untuk %s", docType)
+	}
 	if !ValidFromRequired(docType) {
 		return ""
 	}
-	validFrom, validTo = strings.TrimSpace(validFrom), strings.TrimSpace(validTo)
 	if validFrom == "" || validTo == "" {
 		return fmt.Sprintf("Berlaku Dari dan Berlaku Sampai wajib diisi untuk %s", docType)
 	}

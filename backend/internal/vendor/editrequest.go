@@ -30,6 +30,7 @@ import (
 	"log"
 	"mime/multipart"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1175,6 +1176,10 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		list = append(list, a)
 	}
 	rows.Close()
+	// Kode BOQ objek pajak paling akhir — lihat OrderedFixKeys.
+	sort.SliceStable(list, func(i, j int) bool {
+		return !strings.HasSuffix(list[i].key, ".kode_boq") && strings.HasSuffix(list[j].key, ".kode_boq")
+	})
 
 	// Data baru disisipkan lebih dulu, sebagai satu baris utuh.
 	//

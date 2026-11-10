@@ -160,6 +160,10 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// keduanya keputusan pengadaan atas data yang sudah dinyatakan benar.
 	g.PUT("/vendors/:id/relationship", vendor.SetRelationship)
 
+	// Payment Terms — default D014, ditimpa Procurement/Treasury. Boleh pada
+	// status apa pun; penjaganya di dalam handler.
+	g.PUT("/vendors/:id/payment-terms", vendor.SetPaymentTerms)
+
 	// Koreksi data oleh tim internal, berlaku untuk semua registrasi. Dari tim
 	// verifikator ia menjadi usulan yang menunggu superadmin; alasannya di
 	// kepala vendor/correction.go dan vendor/correction_request.go.

@@ -57,7 +57,7 @@ ORDER BY m.vendor_id, m.id`
 func SpecialProvisions(onlyActive bool) ([]model.SpecialProvision, error) {
 	rows, err := database.DB.Query(`
 		SELECT id, code, label, rate, pph_category, required_doc, requires_validity,
-		       applies_to, sort_order, active
+		       applies_to, sort_order, active, kode_boq
 		FROM special_provisions
 		WHERE ($1 = FALSE OR active)
 		ORDER BY sort_order, id`, onlyActive)
@@ -70,7 +70,7 @@ func SpecialProvisions(onlyActive bool) ([]model.SpecialProvision, error) {
 	for rows.Next() {
 		var p model.SpecialProvision
 		if err := rows.Scan(&p.ID, &p.Code, &p.Label, &p.Rate, &p.PphCategory,
-			&p.RequiredDoc, &p.RequiresValidity, &p.AppliesTo, &p.SortOrder, &p.Active); err != nil {
+			&p.RequiredDoc, &p.RequiresValidity, &p.AppliesTo, &p.SortOrder, &p.Active, &p.KodeBoq); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -83,7 +83,8 @@ func SpecialProvisions(onlyActive bool) ([]model.SpecialProvision, error) {
 func PphReferences(onlyActive bool) ([]model.PphReference, error) {
 	rows, err := database.DB.Query(`
 		SELECT id, tax_category, object_category, object_type, qualification,
-		       rate, rate_note, pph_category, required_doc, requires_validity, active
+		       rate, rate_note, pph_category, required_doc, requires_validity, active,
+		       kode_boq
 		FROM pph_reference
 		WHERE ($1 = FALSE OR active)
 		ORDER BY id`, onlyActive)
@@ -96,7 +97,8 @@ func PphReferences(onlyActive bool) ([]model.PphReference, error) {
 	for rows.Next() {
 		var r model.PphReference
 		if err := rows.Scan(&r.ID, &r.TaxCategory, &r.ObjectCategory, &r.ObjectType, &r.Qualification,
-			&r.Rate, &r.RateNote, &r.PphCategory, &r.RequiredDoc, &r.RequiresValidity, &r.Active); err != nil {
+			&r.Rate, &r.RateNote, &r.PphCategory, &r.RequiredDoc, &r.RequiresValidity, &r.Active,
+			&r.KodeBoq); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -121,7 +123,7 @@ ORDER BY vendor_id, sort_order, id`
 
 const selectBankAccounts = `
 SELECT vendor_id, id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
-       bank_currency, bank_country
+       bank_currency, bank_country, bank_swift_code
 FROM vendor_bank_accounts
 ORDER BY vendor_id, sort_order, id`
 
@@ -492,7 +494,7 @@ func attachBankAccounts(index map[int]*model.Vendor) error {
 		var vendorID int
 		var b model.BankAccount
 		if err := rows.Scan(&vendorID, &b.ID, &b.BankGroup, &b.Code3, &b.BankName, &b.AccountName,
-			&b.AccountNo, &b.Currency, &b.Country); err != nil {
+			&b.AccountNo, &b.Currency, &b.Country, &b.SwiftCode); err != nil {
 			return err
 		}
 		if v, ok := index[vendorID]; ok {

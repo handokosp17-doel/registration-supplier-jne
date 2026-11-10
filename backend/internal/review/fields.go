@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"backend/internal/model"
+	"backend/internal/vendor"
 	"backend/internal/workflow"
 )
 
@@ -193,6 +194,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	details.add("Nomor Rekening Bank", acc.AccountNo)
 	details.add("Mata Uang", acc.Currency)
 	details.add("Negara Bank", acc.Country)
+	details.add("Swift Code", acc.SwiftCode)
 	details.add("Nama Bank", acc.BankName)
 
 	return model.FieldRef{
@@ -217,7 +219,7 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 	details.add("Tarif PPh", tarifTampil(m))
 	details.add("Kategori PPh", kategoriTampil(m))
 	details.add("Keterangan Objek Pajak", m.Note)
-	details.add("Kode Pajak dalam BOQ", m.KodeBoq)
+	details.add("Kode Bukti Potong Pajak / Kode Pajak BOQ", m.KodeBoq)
 	details.add("Sertifikat Khusus", m.ProvisionLabel)
 	details.add("Dokumen Wajib", requiredDocOf(m))
 
@@ -276,10 +278,16 @@ func documentField(d model.VendorDocument) model.FieldRef {
 	details := detailList{}
 	details.add("Nama Berkas", d.FileName)
 	details.add("Nomor Surat", d.DocNumber)
-	details.add("Kode Pajak dalam BOQ", d.KodeBoq)
+	details.add("Kode Bukti Potong Pajak / Kode Pajak BOQ", d.KodeBoq)
 	details.add("Rekening", d.BankLabel)
-	details.add("Berlaku Dari", derefDate(d.ValidFrom))
-	details.add("Berlaku Sampai", derefDate(d.ValidTo))
+	// Dokumen tanpa masa berlaku (NIB, Akta, SPPKP, Non PKP) menyimpan tanggal
+	// terbitnya di valid_from — "Berlaku Dari" di sana menyesatkan.
+	if vendor.IssuedDateOnly(d.DocType) && d.ValidTo == nil {
+		details.add("Tanggal Terbit", derefDate(d.ValidFrom))
+	} else {
+		details.add("Berlaku Dari", derefDate(d.ValidFrom))
+		details.add("Berlaku Sampai", derefDate(d.ValidTo))
+	}
 	details.add("Diunggah", d.UploadedAt)
 
 	level, text := documentWarning(d)

@@ -40,7 +40,7 @@ cek("kontak lain tetap terkunci",
 const { columnsOf, fixKeysOf, isColumnKey } = await import("../lib/fieldColumns.ts");
 
 console.log("\nPermintaan ubah data — kolom yang bisa diisi:");
-cek("rekening punya 5 kolom", fixKeysOf("bank.4").length, 5);
+cek("rekening punya 6 kolom (termasuk Swift Code)", fixKeysOf("bank.4").length, 6);
 cek("kontak punya 5 kolom", fixKeysOf("contact.7").length, 5);
 // Objek pajak punya tiga kolom, dan hanya tiga: tabelnya memang hanya
 // menyimpan tiga hal. Enam kolom yang tampil di layar — Jenis Transaksi, Objek
@@ -104,10 +104,13 @@ cek("Sertifikat Khusus membawa dokumennya",
 const provUntuk = (rec) =>
   prov.filter(p => !p.applies_to || p.applies_to === rec).map(p => p.code).sort();
 cek("Sertifikat Khusus untuk Badan", provUntuk("Corporate"),
-    ["royalti_license", "skb_pph23", "umkm_05"]);
+    ["royalti_license", "skb_pph23", "umkm_05", "umkm_setor_sendiri"]);
 cek("Sertifikat Khusus untuk Orang Pribadi", provUntuk("Individual"),
     ["royalti_license", "umkm_op"]);
-cek("UMKM setor sendiri sudah dicabut", prov.some(p => p.code === "umkm_setor_sendiri"), false);
+// Sempat dicabut (c341612), lalu muncul lagi di Masterfile PPh - Input BOQ
+// Code (2026-11) dengan kode bukti potongnya sendiri.
+cek("UMKM setor sendiri kembali sesuai Masterfile PPh",
+    prov.find(p => p.code === "umkm_setor_sendiri")?.kode_boq, "28-423-02");
 cek("Software License dinamai seperti sebutan tim Tax",
     prov.find(p => p.code === "royalti_license")?.label, "Supplier Software License");
 
@@ -366,7 +369,7 @@ cek("hanya untuk supplier Indonesia", formSrc.includes("if (!isForeign) {\n     
 
 // ── Urutan kolom objek pajak ──────────────────────────────────────────
 const posKK = formSrc.indexOf('Field label={t("Sertifikat Khusus")}');
-const posBOQ = formSrc.indexOf('Field label={t("Kode Pajak dalam BOQ")}');
+const posBOQ = formSrc.indexOf('Field label={t("Kode Bukti Potong Pajak / Kode Pajak BOQ")}');
 console.log("\nUrutan kolom objek pajak:");
 cek("keduanya ada", posKK > 0 && posBOQ > 0, true);
 cek("Sertifikat Khusus sebelum Kode BOQ", posKK < posBOQ, true);
@@ -1669,7 +1672,7 @@ cek("penyaringnya satu parameter, bukan dua query",
 cek("seeder melewati baris yang sudah disunting",
     /WHERE special_provisions\.edited = FALSE/.test(seedSA), true);
 cek("menyunting menandai barisnya", /edited = TRUE\n\t\tWHERE id = \$10/.test(adminTax), true);
-cek("baris buatan admin lahir sudah bertanda", /VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,TRUE\)/.test(adminTax), true);
+cek("baris buatan admin lahir sudah bertanda", /VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,TRUE\)/.test(adminTax), true);
 
 // Tarif boleh kosong — "tidak bertarif" berbeda dari "nol persen".
 const admTax = fs.readFileSync("app/internal/admin/TaxPanel.tsx", "utf8");
@@ -1797,6 +1800,41 @@ cek("baris kosong menutupi seluruh kolom", (dsh2.match(/colSpan=\{6\}/g) ?? []).
 cek("kolomnya memang sudah ikut ke export ERP",
     /"Business Relationship":\s+v\.BusinessRelationship/.test(
       fs.readFileSync("../backend/internal/export/excel.go", "utf8")), true);
+
+// ─── Payment Terms ────────────────────────────────────────────────────────
+// Vendor tidak mengisinya. Default D014 (14 hari), formatnya D + 3 digit hari,
+// statis (bukan hitung mundur). Procurement & Treasury boleh menimpanya.
+console.log("\nPayment Terms:");
+{
+  const pt = fs.readFileSync("../backend/internal/vendor/paymentterms.go", "utf8");
+  const mig = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const rolesGo = fs.readFileSync("../backend/internal/workflow/roles.go", "utf8");
+  const seedRoles = fs.readFileSync("../backend/internal/roles/roles.go", "utf8");
+  const impH = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
+  const ptCard = fs.readFileSync("app/internal/registrations/[id]/PaymentTermsCard.tsx", "utf8");
+  const det = fs.readFileSync("app/internal/registrations/[id]/page.tsx", "utf8");
+  const formBaru = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  cek("default D014", /const DefaultPaymentTerms = "D014"/.test(pt), true);
+  cek("format D + 3 digit", /regexp\.MustCompile\(`\^D\\d\{3\}\$`\)/.test(pt), true);
+  cek("kolom vendors default D014 & yang kosong diisi",
+      /ALTER COLUMN payment_terms SET DEFAULT 'D014'/.test(mig) &&
+      /UPDATE vendors SET payment_terms = 'D014' WHERE payment_terms = ''/.test(mig), true);
+  cek("hanya pemegang Setup Payment Terms",
+      /requirePermission\(c, workflow\.PermSetupPaymentTerms,/.test(pt), true);
+  cek("tidak dibatasi status approved", /StatusApproved/.test(pt), false);
+  cek("perubahannya masuk riwayat", /"vendor\.payment_terms",\s*"Payment Terms"/.test(pt), true);
+  cek("Procurement & Treasury memegangnya",
+      /procurement := \[\]string\{[^}]*PermSetupPaymentTerms\}/.test(rolesGo) &&
+      /treasury := \[\]string\{PermSetupPaymentTerms\}/.test(rolesGo), true);
+  cek("role yang sudah ada ikut diberi sekali",
+      /grantOnce\("staff_roles \+ setup_payment_terms[^"]*", workflow\.PermSetupPaymentTerms,\s*"procurement", "head_procurement", "treasury", "head_treasury"\)/.test(seedRoles), true);
+  cek("impor kosong → D014", /paymentTerms, ok := vendor\.PaymentTermsOrDefault\(d\["Payment Terms"\]\)/.test(impH), true);
+  cek("vendor tidak mengisinya di formulir", /payment_terms/.test(formBaru), false);
+  cek("kartu dipasang di detail untuk semua status",
+      /\n        <PaymentTermsCard\n/.test(det), true);
+  cek("kartu hanya untuk yang berhak", /permissions\.includes\("setup_payment_terms"\)/.test(ptCard), true);
+  cek("staf mengetik hari, D dan nol dirakit", /"D" \+ s\.padStart\(3, "0"\)/.test(ptCard), true);
+}
 
 // ─── Impor massal master data vendor ───────────────────────────────────────
 console.log("\nImpor master data:");
@@ -2286,7 +2324,7 @@ for (const [istilah, dari] of Object.entries({
   "Nomor Handphone 1": /details\.add\("Nomor Handphone 1"/,
   "Nomor Rekening Bank": /details\.add\("Nomor Rekening Bank"/,
   "Subjek Pajak Supplier": /details\.add\("Subjek Pajak Supplier"/,
-  "Kode Pajak dalam BOQ": /details\.add\("Kode Pajak dalam BOQ"/,
+  "Kode Bukti Potong Pajak / Kode Pajak BOQ": /details\.add\("Kode Bukti Potong Pajak \/ Kode Pajak BOQ"/,
 })) {
   cek(`label memakai istilah formulir: ${istilah}`, dari.test(flds), true);
 }
@@ -2368,9 +2406,11 @@ cek(`tidak ada label yang tidak dikenal formulir${nyasarWording.length ? ": " + 
 // Beberapa yang dulu memang berbeda, dipaku supaya tidak kembali sendiri.
 cek("dokumen: Nomor Surat, bukan Nomor Dokumen",
     /details\.add\("Nomor Surat", d\.DocNumber\)/.test(flds) && !/"Nomor Dokumen"/.test(flds), true);
-cek("dokumen: Kode Pajak dalam BOQ", /details\.add\("Kode Pajak dalam BOQ", d\.KodeBoq\)/.test(flds), true);
+cek("dokumen: Kode Bukti Potong Pajak / Kode Pajak BOQ", /details\.add\("Kode Bukti Potong Pajak \/ Kode Pajak BOQ", d\.KodeBoq\)/.test(flds), true);
 cek("aturan isian: Nomor Rekening Bank", /Label: "Nomor Rekening Bank"/.test(rulesWording), true);
-cek("aturan isian: Kode Pajak dalam BOQ", /Label: "Kode Pajak dalam BOQ"/.test(rulesWording), true);
+cek("aturan isian: Kode Bukti Potong Pajak / Kode Pajak BOQ", /Label: "Kode Bukti Potong Pajak \/ Kode Pajak BOQ"/.test(rulesWording), true);
+cek("istilah lama Kode Pajak dalam BOQ tidak tertinggal di layar",
+    /"Kode Pajak dalam BOQ"/.test(flds + rulesWording + kolomWording), false);
 cek("aturan isian: Email, bukan Email Supplier", /"Email Supplier"/.test(rulesWording), false);
 cek("pemilih kolom: Nomor Handphone", /label: "No\. HP/.test(kolomWording), false);
 
@@ -3582,6 +3622,37 @@ cek("panjangnya dari aturan",
 cek("Row Key dijelaskan bukan nomor registrasi",
     /BUKAN nomor registrasi: nomornya dibuat sistem/.test(tplGo), true);
 
+// Templat Procurement 2026-11: dua sheet rujukan yang dirakit dari database,
+// judul kolom pajak baru (judul lama tetap terbaca), dan Petunjuk berurutan
+// seperti formulir.
+{
+  const tplM = fs.readFileSync("../backend/internal/importer/template_master.go", "utf8");
+  const tplB = fs.readFileSync("../backend/internal/importer/template.go", "utf8");
+  const fmtB = fs.readFileSync("../backend/internal/importer/format.go", "utf8");
+  console.log("\nTemplat impor (Procurement 2026-11):");
+  cek("sheet Master Dropdown Value & Master & Mapping Tax ada",
+      /SheetDropdown\s+= "Master Dropdown Value"/.test(tplM) && /SheetMappingTax = "Master & Mapping Tax"/.test(tplM), true);
+  cek("keduanya ditulis tepat setelah Petunjuk",
+      /tulisPetunjuk\(wb, lembar, g\)[\s\S]{0,80}tulisDropdown\(wb, g\)[\s\S]{0,80}tulisMappingTax\(wb, g\)/.test(tplB), true);
+  cek("isinya dari database, bukan salinan",
+      /vendor\.PphReferences\(true\)/.test(tplM) && /vendor\.SpecialProvisions\(true\)/.test(tplM) &&
+        /namaPilihan\("bank"\)/.test(tplM), true);
+  cek("tabel objek pajak menyebut kodenya sebagai CONTOH",
+      /const judulContohBoq = "Contoh Kode Bukti Potong Pajak \/ Kode Pajak BOQ"/.test(tplM) &&
+        /kodeBoqTampil\(r\.KodeBoq\)/.test(tplM), true);
+  cek("judul baru: Kualifikasi/Kondisi Kontruksi & Sertifikat Khusus Pajak",
+      /KolomKualifikasiTpl = "Kualifikasi\/Kondisi Kontruksi"/.test(tplM) && /KolomSertifikatTpl\s+= "Sertifikat Khusus Pajak"/.test(tplM), true);
+  cek("judul lama tetap terbaca",
+      /"Kualifikasi\/Kondisi":\s+KolomKualifikasi,/.test(fmtB) && /"Sertifikat Khusus":\s+KolomSertifikat,/.test(fmtB) &&
+        /"Kode Pajak dalam BOQ":\s+"Kode Pajak BOQ",/.test(fmtB), true);
+  cek("Petunjuk mengikuti urutan formulir (kontak sebelum Fax)",
+      /tambah\(SheetContact, "Tipe Kontak"[\s\S]*?\)\n\ttambah\(SheetVendor, "Fax"/.test(tplM), true);
+  cek("nama sertifikat versi masterfile diterima",
+      /!samaLabelMasterfile\(sp\.Code, isi\)/.test(fs.readFileSync("../backend/internal/importer/validate.go", "utf8")), true);
+  cek("catatan sheet Bank menyebut rekening, bukan kontak",
+      /urutan rekening jika supplier memiliki lebih dari 1 rekening/.test(tplB), true);
+}
+
 // Templat yang baris contohnya sendiri ditolak validator adalah petunjuk yang
 // mengajari cara yang salah.
 cek("baris contohnya ikut diuji pemeriksa", /def baca_templat\(\)/.test(periksaTpl), true);
@@ -3781,8 +3852,10 @@ cek("formulir mewajibkan dokumen yang sama",
 
 // Templat: label "kondisional", bukan "kadang wajib".
 cek("tidak ada lagi 'kadang wajib'", /kadang wajib/.test(tplDok), false);
-cek("label kondisional dipakai", /WajibKondisional\s*= "Kondisional"/.test(tplDok) &&
-    (tplDok.match(/WajibKondisional,/g) ?? []).length >= 1, true);
+// Templat Procurement 2026-11: kolom bersyarat ditandai Opsional dengan
+// keterangan "Wajib jika ...", bukan label tersendiri.
+cek("kolom bersyarat dijelaskan dengan \"Wajib jika\"",
+    (tplDok.match(/wajib: Opsional,\n\t+ket: "Wajib jika /g) ?? []).length, 3);
 cek("petunjuk menjelaskan dokumen diunggah setelah impor",
     /"Dokumen", "\(tidak lewat berkas ini\)"/.test(tplDok), true);
 cek("pengawas contoh tidak lagi membaca sheet dokumen", /Vendor Documents/.test(periksaDok), false);
@@ -3854,8 +3927,8 @@ cek("koreksi tim internal memakai kolom khusus", /const columns = staffColumnsOf
       (x) => /if actor == ActorSupplier && IsStaffOnlyField\(key\) \{/.test(x)],
     ["tabel tak disebut", pphFields.replace('" (khusus · tabel "', '" (khusus "'),
       (x) => /" \(khusus · tabel " \+ FormatRate/.test(x)],
-    ["supplier ikut dapat kolom", pphCols.replace('{ col: "kode_boq", label: "Kode Pajak dalam BOQ" },',
-      '{ col: "kode_boq", label: "Kode Pajak dalam BOQ" },\n  { col: "rate_override", label: "x" },'),
+    ["supplier ikut dapat kolom", pphCols.replace('{ col: "kode_boq", label: "Kode Bukti Potong Pajak / Kode Pajak BOQ" },',
+      '{ col: "kode_boq", label: "Kode Bukti Potong Pajak / Kode Pajak BOQ" },\n  { col: "rate_override", label: "x" },'),
       (x) => !/export const MAPPING_COLUMNS[\s\S]*?\];/.exec(x)?.[0].includes("rate_override")],
   ];
   for (const [nama, mutan, lolos] of gigit) cek(`mutasi tertangkap: ${nama}`, lolos(mutan), false);
@@ -4008,6 +4081,103 @@ console.log("\nDocker Compose:");
   cek("mutasi: port terbuka tertangkap", portTerbuka('\n      - "8080:8080"').length, 1);
 }
 
+// ─── Kode Bukti Potong Pajak / Kode Pajak BOQ ─────────────────────────────────
+// Kodenya DIKETIK supplier. Kode di Masterfile PPh (pph_reference.kode_boq)
+// hanya contoh yang ditampilkan, tidak pernah diisikan. Pembelian barang tidak
+// dipotong PPh, jadi tidak punya kode. Aturannya hidup di dua tempat
+// (lib/taxObjects.ts & vendor/rules.go) dan setiap jalur yang menyimpan objek
+// pajak memakainya.
+console.log("\nKode Bukti Potong Pajak / Kode Pajak BOQ:");
+{
+  const tob = fs.readFileSync("lib/taxObjects.ts", "utf8");
+  const rlb = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const frmBoq = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const hdl = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+  const impV = fs.readFileSync("../backend/internal/importer/validate.go", "utf8");
+  const impH = fs.readFileSync("../backend/internal/importer/handler.go", "utf8");
+  const fixB = fs.readFileSync("../backend/internal/vendor/fix.go", "utf8");
+  const supB = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  const stfB = fs.readFileSync("components/StaffFieldFix.tsx", "utf8");
+  const { kodeBoqApplies } = await import("../lib/taxObjects.ts");
+
+  cek("jasa punya Kode BOQ", kodeBoqApplies("Jasa"), true);
+  cek("pembelian barang tanpa Kode BOQ", kodeBoqApplies("Pembelian Barang / Material"), false);
+  cek("server: aturan yang sama",
+      /HasPrefix\(strings\.ToLower\(strings\.TrimSpace\(objectCategory\)\), "pembelian barang"\)/.test(rlb), true);
+  // Tidak ada jalan bagi sistem untuk mengisikan kode masterfile.
+  cek("tidak ada pengisian otomatis dari masterfile",
+      /KodeBoqOf|syncMappingKodeBoq|kode_boq_manual/.test(rlb + fixB + hdl + impV + impH + tob + frmBoq), false);
+  cek("contoh masterfile hanya jadi petunjuk di formulir",
+      /placeholder=\{tf\("mis\. \{kode\}", \{ kode: ref\?\.kode_boq \|\| "24-100-01" \}\)\}/.test(frmBoq), true);
+
+  cek("formulir hanya menuntut BOQ bila berlaku",
+      /if \(kodeBoqApplies\(rows\[i\]\.objectCategory\) && !rows\[i\]\.kodeBoq\.trim\(\)\)/.test(frmBoq), true);
+  cek("formulir mengirim ketikan supplier, kosong untuk pembelian barang",
+      /kode_boq: kodeBoqApplies\(rows\[i\]\.objectCategory\) \? rows\[i\]\.kodeBoq : ""/.test(frmBoq), true);
+  cek("registrasi baru memakai KodeBoqFor", /KodeBoqFor\(tx, m\.PphReferenceID, m\.KodeBoq\)/.test(hdl), true);
+  cek("impor memakai aturan yang sama",
+      /if vendor\.KodeBoqApplies\(row\.ObjectCategory\)/.test(impV) &&
+        /vendor\.KodeBoqFor\(tx, refID, t\["Kode Pajak BOQ"\]\)/.test(impH), true);
+  cek("pindah ke pembelian barang mengosongkan BOQ", /kode_boq = CASE WHEN \$4 THEN kode_boq ELSE '' END/.test(fixB), true);
+  cek("layar edit menyembunyikan kolom BOQ untuk pembelian barang",
+      [supB, stfB].every((x) => /col !== "kode_boq" \|\| kodeBoqApplies\(kategoriObjek\)/.test(x)), true);
+  // Objek pajak harus tersimpan sebelum kodenya diperiksa, apa pun urutan map.
+  const urut = ["correction.go", "correction_request.go", "registration.go"]
+    .map((f) => fs.readFileSync("../backend/internal/vendor/" + f, "utf8"));
+  cek("semua jalur menulis memakai OrderedFixKeys", urut.every((x) => /range OrderedFixKeys\(/.test(x)), true);
+  cek("permintaan ubah data menulis Kode BOQ paling akhir",
+      /sort\.SliceStable\(list, func\(i, j int\) bool \{\n\t\treturn !strings\.HasSuffix\(list\[i\]\.key, "\.kode_boq"\)/.test(
+        fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8")), true);
+  cek("NIB punya Tanggal Terbit", /const DOCS_ISSUED_DATE_ONLY = new Set\(\[\n\s*"NIB",/.test(frmBoq), true);
+  // Surat PKS / Penawaran Harga: tanggal terbit (WAJIB) di kedua surat,
+  // dikirim sebagai valid_from, dan panel verifikasi menyebutnya Tanggal Terbit.
+  cek("PKS/Penawaran punya Tanggal Terbit",
+      /value=\{row\.docDate\}/.test(frmBoq) && /value=\{row\.doc2Date\}/.test(frmBoq) &&
+        /fd\.append\("valid_from", rd\.date\)/.test(frmBoq), true);
+  cek("server menyebutnya Tanggal Terbit",
+      /case DocNIB, "Akta Pendirian", DocNonPKP, DocSPPKP, "Surat PKS", "Surat Penawaran Harga":/.test(
+        fs.readFileSync("../backend/internal/vendor/requireddocs.go", "utf8")), true);
+  // Tanggal Terbit WAJIB untuk NIB, Surat PKS, Surat Penawaran Harga — di
+  // formulir, di semua jalur unggah lain (DocMetaFields, kartu Dokumen staf),
+  // dan di server (CheckValidity dipakai setiap jalur unggah).
+  const rdGo = fs.readFileSync("../backend/internal/vendor/requireddocs.go", "utf8");
+  const docTs = fs.readFileSync("lib/documentTypes.ts", "utf8");
+  cek("server: daftar Tanggal Terbit wajib",
+      /func IssuedDateRequired\(docType string\) bool \{\n\tswitch strings\.TrimSpace\(docType\) \{\n\tcase DocNIB, "Surat PKS", "Surat Penawaran Harga":/.test(rdGo), true);
+  cek("server: CheckValidity menolak tanpa Tanggal Terbit",
+      /if IssuedDateRequired\(docType\) && validFrom == "" \{/.test(rdGo), true);
+  cek("frontend: daftar yang sama",
+      /export const ISSUED_DATE_REQUIRED = \["NIB", "Surat PKS", "Surat Penawaran Harga"\];/.test(docTs), true);
+  cek("formulir: PKS & surat kedua wajib bertanggal",
+      /if \(row\.docFile && !row\.docDate\) \{/.test(frmBoq) && /if \(row\.hasDoc2 && row\.doc2File && !row\.doc2Date\) \{/.test(frmBoq), true);
+  cek("formulir: NIB wajib bertanggal",
+      /if \(d\.file && issuedDateRequired\(docType\) && !d\.validFrom\) \{/.test(frmBoq), true);
+  cek("jalur unggah lain ikut (DocMetaFields)",
+      /if \(wajib\.terbit && !m\.valid_from\)/.test(fs.readFileSync("components/DocMetaFields.tsx", "utf8")), true);
+  cek("kartu Dokumen staf ikut",
+      /const terbitWajib = issuedDateRequired\(row\.docType\);/.test(
+        fs.readFileSync("app/internal/registrations/[id]/StaffDocumentsCard.tsx", "utf8")), true);
+}
+
+// ─── Swift Code rekening ─────────────────────────────────────────────────────
+console.log("\nSwift Code rekening:");
+{
+  const rlS = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const frmS = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const swiftGo = /reSwift\s*=\s*regexp\.MustCompile\(`\(\?i\)\^\[A-Z\]\{4\}\[A-Z\]\{2\}\[A-Z0-9\]\{2\}\(\[A-Z0-9\]\{3\}\)\?\$`\)/.test(rlS);
+  cek("server memeriksa format SWIFT/BIC", swiftGo, true);
+  cek("formulir memakai pola yang sama",
+      frmS.includes("const SWIFT_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;"), true);
+  const SW = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+  cek("CENAIDJA sah", SW.test("CENAIDJA"), true);
+  cek("BMRIIDJA001 sah", SW.test("BMRIIDJA001"), true);
+  cek("9 karakter ditolak", SW.test("CENAIDJA1"), false);
+  cek("rekening baru menuntut Swift Code",
+      /bank: \["bank_group", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code"\]/.test(
+        fs.readFileSync("app/supplier/registrations/[id]/fieldKeys.ts", "utf8")), true);
+  cek("dikirim saat registrasi", /bank_swift_code: b\.swiftCode\.trim\(\)/.test(frmS), true);
+}
+
 // ─── Dokumen bank: surat pernyataan bermaterai; tanpa tunai ───────────────
 console.log("\nDokumen bank & metode bayar:");
 {
@@ -4021,8 +4191,16 @@ console.log("\nDokumen bank & metode bayar:");
   const keduanya = (x) => x.includes(`["${BUKU}", b.passbook]`) && x.includes(`["${SURAT}", b.statement]`);
   cek("formulir mengunggah buku rekening DAN surat pernyataan bank", keduanya(frmB), true);
   cek("mutasi: surat bank dibuang tertangkap", keduanya(frmB.replace(`["${SURAT}", b.statement],`, "")), false);
-  cek("keduanya wajib sebelum kirim",
-      /if \(!banks\[i\]\.passbook\) \{/.test(frmB) && /if \(!banks\[i\]\.statement\) \{/.test(frmB), true);
+  // Buku rekening wajib; surat pernyataan bank opsional (permintaan user,
+  // 2026-11-10) — bank tidak selalu menerbitkannya.
+  cek("buku rekening wajib sebelum kirim", /if \(!banks\[i\]\.passbook\) \{/.test(frmB), true);
+  cek("surat pernyataan bank tidak menahan kirim", /if \(!banks\[i\]\.statement\) \{/.test(frmB), false);
+  const rd = fs.readFileSync("../backend/internal/vendor/requireddocs.go", "utf8");
+  cek("server menawarkan surat bank sebagai slot opsional",
+      /var BankDocTypes = \[\]string\{DocPassbook\}/.test(rl) &&
+      /range BankOptionalDocTypes \{\n\t\t\ttambah\(DocSlot\{[^}]*Optional: true\}\)/.test(rd), true);
+  const dn = fs.readFileSync("../backend/internal/vendor/docneeds.go", "utf8");
+  cek("perubahan data tidak menuntut slot opsional", /case s\.Optional:\n[\s\S]{0,200}?continue/.test(dn), true);
   cek("ubah data rekening tetap meminta buku rekening", blk.includes(`RequiredDoc: "${BUKU}"`), true);
   cek("panel verifikasi mengenal keduanya", fl.includes(`"${BUKU}": true`) && fl.includes(`"${SURAT}": true`), true);
   const adaTunai = (x, y) => /"Cash"/.test(x) || /value: "Cash"/.test(y) || /isCash/.test(y);

@@ -10,8 +10,8 @@ package vendor
 //	Negara luar negeri → Indonesia     NPWP, KTP
 //	objek pajak diganti                dokumen objek pajak yang baru (mis. SKET)
 //	Sertifikat Khusus dipasang         dokumen sertifikatnya (mis. SKB PPh 23)
-//	rekening ditambah                  buku rekening & surat pernyataan bank
-//	nomor rekening / bank diganti      buku rekening & surat pernyataan BARU
+//	rekening ditambah                  buku rekening
+//	nomor rekening / bank diganti      buku rekening BARU
 //	nama/alamat/nomor NPWP diganti     kartu NPWP yang BARU (diunggah ulang)
 //
 // Tanpa pemeriksaan ini perubahannya disetujui tanpa buktinya, dan kekurangan
@@ -184,7 +184,7 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 
 	sebelum := map[string]bool{}
 	for _, s := range RequiredDocSlots(v) {
-		if s.BankAccountID == nil {
+		if s.BankAccountID == nil && !s.Optional {
 			sebelum[strings.ToLower(s.DocType)] = true
 		}
 	}
@@ -192,6 +192,11 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 	out := []DocNeed{}
 	for _, s := range RequiredDocSlots(&after) {
 		switch {
+		case s.Optional:
+			// Slot opsional (surat pernyataan bank) tidak pernah menahan
+			// perubahan; berkasnya boleh ikut, tetapi tidak dituntut.
+			continue
+
 		case s.BankAccountID == nil:
 			if sebelum[strings.ToLower(s.DocType)] {
 				continue

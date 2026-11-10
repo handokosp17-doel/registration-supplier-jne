@@ -36,8 +36,8 @@ func SeedSpecialProvisions() {
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare(`INSERT INTO special_provisions
-		(code, label, rate, pph_category, required_doc, requires_validity, applies_to, sort_order)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		(code, label, rate, pph_category, required_doc, requires_validity, applies_to, sort_order, kode_boq)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		ON CONFLICT (code) DO UPDATE SET
 			label = EXCLUDED.label,
 			rate = EXCLUDED.rate,
@@ -45,7 +45,8 @@ func SeedSpecialProvisions() {
 			required_doc = EXCLUDED.required_doc,
 			requires_validity = EXCLUDED.requires_validity,
 			applies_to = EXCLUDED.applies_to,
-			sort_order = EXCLUDED.sort_order
+			sort_order = EXCLUDED.sort_order,
+			kode_boq = EXCLUDED.kode_boq
 		WHERE special_provisions.edited = FALSE`)
 	if err != nil {
 		log.Fatalf("seed: gagal menyiapkan statement Sertifikat Khusus: %v", err)
@@ -54,7 +55,7 @@ func SeedSpecialProvisions() {
 
 	for _, p := range list {
 		if _, err := stmt.Exec(p.Code, p.Label, p.Rate, p.PphCategory,
-			p.RequiredDoc, p.RequiresValidity, p.AppliesTo, p.SortOrder); err != nil {
+			p.RequiredDoc, p.RequiresValidity, p.AppliesTo, p.SortOrder, p.KodeBoq); err != nil {
 			log.Fatalf("seed: gagal menyisipkan Sertifikat Khusus: %v", err)
 		}
 	}
@@ -74,6 +75,7 @@ func SeedPphReference() {
 	// Sebelum seeder biasa: penggantian nama di dalamnya hanya berjalan bila
 	// baris bernama baru belum ada.
 	syncPphReferenceToSheet(refs)
+	syncPphReferenceToBoqMasterfile(refs)
 
 	tx, err := DB.Begin()
 	if err != nil {
@@ -83,8 +85,8 @@ func SeedPphReference() {
 
 	stmt, err := tx.Prepare(`INSERT INTO pph_reference
 		(tax_category, object_category, object_type, qualification, rate, rate_note,
-		 pph_category, required_doc, requires_validity)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		 pph_category, required_doc, requires_validity, kode_boq)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (tax_category, object_category, object_type, qualification) DO NOTHING`)
 	if err != nil {
 		log.Fatalf("seed: gagal menyiapkan statement: %v", err)
@@ -94,7 +96,7 @@ func SeedPphReference() {
 	inserted := int64(0)
 	for _, r := range refs {
 		res, err := stmt.Exec(r.TaxCategory, r.ObjectCategory, r.ObjectType, r.Qualification,
-			r.Rate, r.RateNote, r.PphCategory, r.RequiredDoc, r.RequiresValidity)
+			r.Rate, r.RateNote, r.PphCategory, r.RequiredDoc, r.RequiresValidity, r.KodeBoq)
 		if err != nil {
 			log.Fatalf("seed: gagal menyisipkan referensi PPh: %v", err)
 		}

@@ -139,6 +139,20 @@ export function taxObjectGroup(objectCategory: string): TaxGroup {
   return INFO[objectCategory]?.group ?? "Penghasilan Lain";
 }
 
+/**
+ * Apakah objek pajak berkategori ini punya Kode Bukti Potong Pajak / Kode
+ * Pajak BOQ.
+ *
+ * Kodenya diketik supplier — kode bukti potong yang ia pakai. Pembelian
+ * barang/material murni tidak dipotong PPh, jadi tidak ada bukti potong dan
+ * kolomnya dibiarkan kosong. Contoh kode dari Masterfile PPh (kode_boq objek
+ * pajak) hanya ditampilkan sebagai contoh, tidak diisikan. Cerminan
+ * vendor.KodeBoqApplies di server — keduanya harus sama.
+ */
+export function kodeBoqApplies(objectCategory: string): boolean {
+  return !objectCategory.trim().toLowerCase().startsWith("pembelian barang");
+}
+
 /** Seluruh kategori yang sudah punya keterangan — dipakai pemeriksa. */
 export function knownTaxObjects(): string[] {
   return Object.keys(INFO);

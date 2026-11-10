@@ -229,7 +229,8 @@ func applyCorrection(v *model.Vendor, fields map[string]string, docs []docSwap, 
 	berubah := make([]model.EditRequestField, 0, len(fields))
 	// Field yang disentuh, untuk dicatat disetujui sesudah commit.
 	disentuh := make([]string, 0, len(fields)+len(docs))
-	for key, value := range fields {
+	for _, key := range OrderedFixKeys(fields) {
+		value := fields[key]
 		label := labelOfFix(v, key)
 		disentuh = append(disentuh, reviewKeyOf(key))
 		before, err := writeField(tx, id, v.Revision, key, value, label, editor+" ("+ActorStaff+")")

@@ -117,7 +117,8 @@ func proposeCorrection(c *gin.Context, v *model.Vendor, fields map[string]string
 	changes := []model.EditRequestField{}
 	before := map[string]string{}
 	keys := []string{}
-	for key, value := range fields {
+	for _, key := range OrderedFixKeys(fields) {
+		value := fields[key]
 		label := labelOfFix(v, key)
 		lama, err := writeField(tx, v.ID, v.Revision, key, value, label, staf+" ("+ActorStaff+")")
 		if err != nil {

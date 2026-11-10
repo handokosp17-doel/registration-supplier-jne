@@ -517,7 +517,8 @@ func UpdateMine(c *gin.Context) {
 	defer tx.Rollback()
 
 	updated := 0
-	for key, value := range in.Fields {
+	for _, key := range OrderedFixKeys(in.Fields) {
+		value := in.Fields[key]
 		if !CanEditField(unlocked, allOpen, key) {
 			httpx.Forbidden(c, "Data ini tidak sedang terbuka untuk diubah: "+labelOfFix(v, key))
 			return

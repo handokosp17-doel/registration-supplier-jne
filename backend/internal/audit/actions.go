@@ -40,6 +40,7 @@ var actions = map[string]action{
 	"POST /api/vendors/:id/review":              {"review.decide", "Keputusan verifikasi"},
 	"PUT /api/vendors/:id/validity":             {"vendor.validity", "Atur masa berlaku"},
 	"PUT /api/vendors/:id/relationship":         {"vendor.relationship", "Atur relasi bisnis"},
+	"PUT /api/vendors/:id/payment-terms":        {"vendor.payment_terms", "Ubah Payment Terms"},
 	"PUT /api/vendors/:id/correction":           {"vendor.correct", "Edit data oleh staf"},
 	"POST /api/vendors/:id/correction/document": {"vendor.correct_document", "Edit dokumen oleh staf"},
 	"POST /api/admin/corrections/:id/decision":  {"correction.decide", "Putuskan edit tim internal"},

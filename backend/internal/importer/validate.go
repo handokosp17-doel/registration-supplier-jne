@@ -193,6 +193,7 @@ var kolomBank = []struct {
 	{"Bank Account Number", "bank.bank_account_number"},
 	{"Bank Currency", "bank.bank_currency"},
 	{"Bank Country", "bank.bank_country"},
+	{"Swift Code", "bank.bank_swift_code"},
 }
 
 // kolomKontak memetakan judul kolom sheet Contact Person.
@@ -500,15 +501,19 @@ func periksaPajak(r *Row, ref Reference, nama func(sheet, kolom string) string) 
 		if err := vendor.ValidateRuleValue("mapping.note", t["Keterangan"]); err != nil {
 			r.Errors = append(r.Errors, fmt.Sprintf("%s: Keterangan: %s", nomor, err.Error()))
 		}
-		if err := vendor.ValidateRuleValue("mapping.kode_boq", t["Kode Pajak BOQ"]); err != nil {
-			r.Errors = append(r.Errors, fmt.Sprintf("%s: %s: %s", nomor, nama(SheetTax, "Kode Pajak BOQ"), err.Error()))
-		}
-
 		id, salah := pilihSertifikat(ref.Sertifikat, t[KolomSertifikat], recordType)
 		if salah != "" {
 			r.Errors = append(r.Errors, fmt.Sprintf("%s: %s: %s", nomor, nama(SheetTax, KolomSertifikat), salah))
 		}
 		r.TaxProvs[i] = id
+
+		// Pembelian barang tidak punya Kode BOQ (vendor.KodeBoqApplies): isinya
+		// diabaikan dan disimpan kosong, jadi kolom kosong pun sah.
+		if vendor.KodeBoqApplies(row.ObjectCategory) {
+			if err := vendor.ValidateRuleValue("mapping.kode_boq", t["Kode Pajak BOQ"]); err != nil {
+				r.Errors = append(r.Errors, fmt.Sprintf("%s: %s: %s", nomor, nama(SheetTax, "Kode Pajak BOQ"), err.Error()))
+			}
+		}
 	}
 }
 
@@ -525,7 +530,7 @@ func pilihSertifikat(list []model.SpecialProvision, isi, recordType string) (int
 		return 0, ""
 	}
 	for _, sp := range list {
-		if !sama(sp.Label, isi) && !sama(sp.Code, isi) {
+		if !sama(sp.Label, isi) && !sama(sp.Code, isi) && !samaLabelMasterfile(sp.Code, isi) {
 			continue
 		}
 		if sp.AppliesTo != "" && !sama(sp.AppliesTo, recordType) {
@@ -538,6 +543,27 @@ func pilihSertifikat(list []model.SpecialProvision, isi, recordType string) (int
 		nama = append(nama, sp.Label)
 	}
 	return 0, fmt.Sprintf("%q tidak dikenal — pilihannya: %s", isi, strings.Join(nama, " | "))
+}
+
+// labelMasterfile = nama Sertifikat Khusus seperti ditulis Masterfile PPh
+// dan templat Procurement, yang berbeda dari nama di portal. Pengisi templat
+// menyalinnya dari sana, jadi keduanya diterima.
+var labelMasterfile = map[string][]string{
+	"umkm_05":            {"Khusus UMKM dengan Omzet ≤ Rp.4, 800,000,000 / Tahun"},
+	"umkm_setor_sendiri": {"Khusus UMKM dengan Omzet ≤ Rp.4, 800,000,000 / Tahun (Setor Sendiri)"},
+	"umkm_op":            {"Khusus UMKM Orang Pribadi dengan Omzet ≤ Rp. 500,000,000 / Tahun"},
+	"skb_pph23":          {"Supplier objek PPh 23 dengan Surat Keterangan Bebas (SKB) Pemotongan PPh Pasal 23"},
+}
+
+// samaLabelMasterfile membandingkan tanpa peduli spasi berlebih — nama di
+// masterfile kerap memuat spasi ganda ("Rp.4, 800,000,000").
+func samaLabelMasterfile(code, isi string) bool {
+	for _, l := range labelMasterfile[code] {
+		if strings.EqualFold(rapikanJudul(l), rapikanJudul(isi)) {
+			return true
+		}
+	}
+	return false
 }
 
 // KolomKualifikasi adalah judul kolom kualifikasi di sheet Vendor Tax, sama

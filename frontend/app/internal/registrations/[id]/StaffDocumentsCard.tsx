@@ -19,8 +19,9 @@
 //
 // Daftar dokumennya dihitung server dari isian vendornya (`required`, lihat
 // vendor.RequiredDocSlots): NPWP & KTP, NIB / Non PKP / SPPKP sesuai jenisnya,
-// dokumen yang disyaratkan objek pajak, serta buku rekening dan surat
-// pernyataan bank untuk SETIAP rekening. Berkas impor tidak lagi membawa sheet
+// dokumen yang disyaratkan objek pajak, serta buku rekening untuk SETIAP
+// rekening. Surat pernyataan bank ikut ditawarkan per rekening sebagai slot
+// opsional (`optional`): boleh diunggah, tetapi tidak dihitung kurang. Berkas impor tidak lagi membawa sheet
 // dokumen — nomor dan masa berlakunya diisi di sini, bersamaan dengan
 // berkasnya, karena di sinilah dokumennya sedang dipegang orang.
 //
@@ -37,7 +38,7 @@
 import { useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
 import { Permission, RequiredDocSlot, VendorDocument } from "@/lib/types";
-import { DOC_TYPES, validFromRequired } from "@/lib/documentTypes";
+import { DOC_TYPES, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 import { useOptions } from "@/lib/options";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
 
@@ -78,7 +79,7 @@ export default function StaffDocumentsCard({
   if (!importedBy) return null;
 
   const rows = pairSlots(required, documents);
-  const kurang = rows.filter((r) => r.slot && !r.doc?.stored_name).length;
+  const kurang = rows.filter((r) => r.slot && !r.slot.optional && !r.doc?.stored_name).length;
   // Dokumen rekening tidak ditawarkan: keduanya selalu sudah ada per rekening.
   const bankDocs = required.filter((r) => r.bank_account_id !== null).map((r) => r.doc_type);
   const opsional = [...DOC_TYPES, ...docOptions.map((o) => o.code)].filter(
@@ -214,7 +215,13 @@ function DocRow({
             {slot?.bank_label && <span className="ml-1.5 text-xs font-normal text-zinc-500">· {slot.bank_label}</span>}
           </p>
           <p className="truncate text-xs text-zinc-500">
-            {adaBerkas ? doc?.file_name : <span className="font-semibold text-warning-700">Berkas belum diunggah</span>}
+            {adaBerkas ? (
+              doc?.file_name
+            ) : slot?.optional ? (
+              <span className="text-zinc-400">Opsional, belum diunggah</span>
+            ) : (
+              <span className="font-semibold text-warning-700">Berkas belum diunggah</span>
+            )}
             {doc?.doc_number && <span className="ml-2 font-mono text-[11px] text-zinc-400">{doc.doc_number}</span>}
             {(doc?.valid_from || doc?.valid_to) && (
               <span className="ml-2 text-[11px] text-zinc-400">
@@ -343,11 +350,16 @@ function UploadForm({
   const [sampai, setSampai] = useState(doc?.valid_to ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const dariWajib = !!slot?.valid_from_required || validFromRequired(row.docType);
-  const sampaiWajib = dariWajib || !!slot?.valid_to_required;
+  const skb = !!slot?.valid_from_required || validFromRequired(row.docType);
+  // NIB, Surat PKS, Surat Penawaran Harga: Tanggal Terbit wajib, tanpa
+  // menuntut tanggal berakhir.
+  const terbitWajib = issuedDateRequired(row.docType);
+  const dariWajib = skb || terbitWajib;
+  const sampaiWajib = skb || !!slot?.valid_to_required;
 
   const simpan = async () => {
     if (!file) return setError("Pilih berkasnya dulu.");
+    if (terbitWajib && !dari) return setError("Tanggal Terbit wajib diisi untuk dokumen ini.");
     if (dariWajib && !dari) return setError("Berlaku Dari wajib diisi untuk dokumen ini.");
     if (sampaiWajib && !sampai) return setError("Berlaku Sampai wajib diisi untuk dokumen ini.");
     if (dari && sampai && sampai < dari) return setError("Berlaku Sampai tidak boleh sebelum Berlaku Dari.");

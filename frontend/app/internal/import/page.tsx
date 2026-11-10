@@ -673,7 +673,7 @@ function Warning() {
         <li>
           <span className="font-semibold">Dokumen diunggah setelah vendornya masuk.</span> Kartu Dokumen Vendor di
           halaman registrasinya menampilkan dokumen wajibnya menurut isian berkas ini — NPWP, KTP, NIB, SPPKP / Non
-          PKP, dokumen objek pajak, serta buku rekening dan surat pernyataan bank untuk tiap rekening. Nomor dan masa
+          PKP, dokumen objek pajak, serta buku rekening untuk tiap rekening (surat pernyataan bank opsional). Nomor dan masa
           berlakunya diisi di sana, bersamaan dengan berkasnya.
         </li>
         <li>

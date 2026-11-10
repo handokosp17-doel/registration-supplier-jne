@@ -4,8 +4,8 @@ package vendor
 //
 // Aturannya sama dengan permintaan ubah data dari supplier (DocNeedsForChange):
 // nama, alamat, atau nomor NPWP yang diedit menuntut kartu NPWP terbaru, nomor
-// rekening yang diedit menuntut buku rekening & surat pernyataan rekening yang
-// baru, dan Status PKP yang menjadi PKP menuntut SPPKP. Tanpa ini tim internal
+// rekening yang diedit menuntut buku rekening yang baru (surat pernyataan
+// bank opsional, jadi tidak dituntut), dan Status PKP yang menjadi PKP menuntut SPPKP. Tanpa ini tim internal
 // bisa mengganti nama NPWP sementara kartu yang tersimpan masih memuat nama
 // lama — dan tim yang mencentang ulang menyetujui isi yang tidak pernah punya
 // bukti.

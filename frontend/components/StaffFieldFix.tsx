@@ -33,7 +33,7 @@
 // yang sama.
 //
 // Beberapa edit WAJIB disertai berkas terbarunya — nama/nomor NPWP dengan
-// kartu NPWP, nomor rekening dengan buku rekening & surat pernyataan bank.
+// kartu NPWP, nomor rekening dengan buku rekening.
 // Daftarnya ditanyakan ke server begitu isinya berubah (aturan yang sama
 // dengan permintaan ubah data supplier), dan kotak unggahnya muncul di sini,
 // tepat di bawah isian yang memicunya. Kolom dan berkas dikirim bersama,
@@ -46,6 +46,7 @@ import { useI18n } from "@/lib/i18n";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
+import { kodeBoqApplies } from "@/lib/taxObjects";
 import { currentValue, ADDRESS_KEYS } from "../app/supplier/registrations/[id]/fieldKeys";
 import { FieldRef, Vendor } from "@/lib/types";
 import { adminFetch, adminJson, isSessionExpired } from "@/lib/adminAuth";
@@ -126,6 +127,14 @@ export default function StaffFieldFix({
   const mappingRow = field.key.startsWith("mapping.")
     ? vendor.mappings?.find((m) => String(m.id) === field.key.split(".")[1])
     : undefined;
+
+  // Objek pajak yang sedang dipilih (bisa baru diganti di kotak ini). Pembelian
+  // barang tidak punya Kode BOQ, jadi kolomnya tidak ditampilkan.
+  const kategoriObjek =
+    taxRefs.find((r) => String(r.id) === valueOf(`${field.key}.pph_reference_id`))?.object_category ??
+    mappingRow?.object_category ??
+    "";
+  const shownColumns = columns.filter(({ col }) => col !== "kode_boq" || kodeBoqApplies(kategoriObjek));
 
   // Field alamat diedit lewat satu pemilih bertingkat, sama seperti di
   // formulir — mengetik nama kecamatan bebas menghasilkan wilayah yang tidak
@@ -252,7 +261,7 @@ export default function StaffFieldFix({
         />
       ) : columns.length > 0 ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {columns.map(({ col, label }) => {
+          {shownColumns.map(({ col, label }) => {
             const fk = `${field.key}.${col}`;
             const rule = ruleFor(fk);
             const err = fk in draft ? validateValue(rule, valueOf(fk)) : null;

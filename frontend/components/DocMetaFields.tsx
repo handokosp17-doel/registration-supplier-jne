@@ -10,7 +10,7 @@
 // hanya supaya kekurangan yang jelas tidak perlu menunggu jawaban server.
 
 import { useI18n } from "@/lib/i18n";
-import { validFromRequired } from "@/lib/documentTypes";
+import { issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 
 /** Isian satu berkas. Tanggal YYYY-MM-DD; kosong = tidak punya masa berlaku. */
 export interface DocMeta {
@@ -34,10 +34,14 @@ export function docMetaOf(doc?: {
   };
 }
 
-/** Tanggal yang wajib untuk dokumen ini. SKB selalu wajib keduanya. */
+/**
+ * Tanggal yang wajib untuk dokumen ini. SKB selalu wajib keduanya; NIB, Surat
+ * PKS, dan Surat Penawaran Harga wajib Tanggal Terbit saja.
+ */
 export function metaRules(docType: string, fromRequired?: boolean, toRequired?: boolean) {
-  const dari = Boolean(fromRequired) || validFromRequired(docType);
-  return { dari, sampai: dari || Boolean(toRequired) };
+  const skb = Boolean(fromRequired) || validFromRequired(docType);
+  const terbit = issuedDateRequired(docType);
+  return { dari: skb || terbit, terbit, sampai: skb || Boolean(toRequired) };
 }
 
 /** Pesan kekurangan isian, atau "" bila lengkap. */
@@ -49,6 +53,7 @@ export function docMetaError(
   toRequired?: boolean,
 ): string {
   const wajib = metaRules(docType, fromRequired, toRequired);
+  if (wajib.terbit && !m.valid_from) return `${docType}: ${t("Tanggal Terbit wajib diisi untuk dokumen ini.")}`;
   if (wajib.dari && !m.valid_from) return `${docType}: ${t("Berlaku Dari wajib diisi untuk dokumen ini.")}`;
   if (wajib.sampai && !m.valid_to) return `${docType}: ${t("Berlaku Sampai wajib diisi untuk dokumen ini.")}`;
   if (m.valid_from && m.valid_to && m.valid_to < m.valid_from)

@@ -163,10 +163,12 @@ func Create(c *gin.Context) {
 	// dokumen per objek pajak (Surat PKS / Penawaran Harga per Kode BOQ).
 	mappingIDs := make([]int, 0, len(in.Mappings))
 	for i, m := range in.Mappings {
-		if err := ValidateRuleValue("mapping.kode_boq", m.KodeBoq); err != nil {
+		kode, err := KodeBoqFor(tx, m.PphReferenceID, m.KodeBoq)
+		if err != nil {
 			httpx.BadRequest(c, fmt.Sprintf("Objek pajak #%d: %s", i+1, err.Error()))
 			return
 		}
+		m.KodeBoq = kode
 		// "Lain-lain" adalah jawaban yang jujur di tabel master dan tidak
 		// berarti apa-apa di sebuah registrasi. Keterangannya dituntut di sini,
 		// bukan hanya di formulir: registrasi juga masuk lewat input tim
@@ -221,13 +223,17 @@ func Create(c *gin.Context) {
 	accounts := normalizeBankAccounts(in)
 	bankAccountIDs := make([]int, 0, len(accounts))
 	for i, b := range accounts {
+		if err := ValidateRuleValue("bank.bank_swift_code", NormalizeSwift(b.SwiftCode)); err != nil {
+			httpx.BadRequest(c, fmt.Sprintf("Rekening #%d: %s", i+1, err.Error()))
+			return
+		}
 		var accountID int
 		if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
 			(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
-			 bank_account_number, bank_currency, bank_country, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+			 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
 			vendorID, b.BankGroup, b.Code3, BankDisplayName(b.Code3, b.AccountNo),
-			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i,
+			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i, NormalizeSwift(b.SwiftCode),
 		).Scan(&accountID); err != nil {
 			httpx.Internal(c, "vendor.Create/bank", err)
 			return
@@ -269,7 +275,6 @@ func Create(c *gin.Context) {
 	if internalBy != "" {
 		LinkAccount(vendorID, in.Email, in.VendorName)
 	}
-
 
 	httpx.Created(c, gin.H{
 		"id":              vendorID,
@@ -321,6 +326,12 @@ func normalizeBankAccounts(in model.VendorInput) []model.BankAccountInput {
 		out = append(out, b)
 	}
 	return out
+}
+
+// NormalizeSwift merapikan kode SWIFT sebelum diperiksa dan disimpan: huruf
+// besar, tanpa spasi. "cena id ja" dan "CENAIDJA" adalah kode yang sama.
+func NormalizeSwift(s string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(s), ""))
 }
 
 // ensureSingleDefault memastikan tepat satu objek pajak ditandai default.

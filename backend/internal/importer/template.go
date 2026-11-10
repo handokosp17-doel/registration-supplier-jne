@@ -26,11 +26,14 @@ import (
 
 // Isi kolom "Mandatory?" pada Petunjuk.
 const (
-	Wajib            = "Mandatory"
-	Opsional         = "Opsional"
-	Abaikan          = "Abaikan"
-	WajibKondisional = "Kondisional"
+	Wajib    = "Mandatory"
+	Opsional = "Opsional"
+	Abaikan  = "Abaikan"
 )
+
+// Kolom yang wajib bila keadaan tertentu (Kualifikasi, Keterangan, Sertifikat
+// Khusus) ditandai Opsional dan keterangannya dimulai "Wajib jika ...",
+// seperti templat Procurement 2026-11.
 
 // SheetPetunjuk berisi keterangan tiap kolom. Namanya tidak dikenali pembaca
 // berkas, jadi ia diabaikan saat berkasnya diunggah kembali — templat yang
@@ -65,8 +68,9 @@ const catatanContoh = "- Value pada Row Key 1 hanya sampel, isi mulai dengan Row
 // kolomKunci, kolomNamaBantu, dan kolomNo dipakai keempat sheet.
 func kolomKunci() kolomTpl {
 	return kolomTpl{judul: KolomKunci, wajib: Wajib, contoh: KunciContoh,
-		ket: "Kolom penghubung supplier untuk semua sheet. Isi 2, 3, 4, dan seterusnya — dan pakai angka " +
-			"yang sama di sheet lain untuk supplier yang sama. BUKAN nomor registrasi: nomornya dibuat sistem."}
+		ket: "Kolom penghubung Supplier untuk semua sheet. Isi 2, 3, 4, dan seterusnya — dan pakai angka " +
+			"yang sama di sheet lain untuk vendor yang sama. Row Key 1 adalah baris contoh dan tidak diimpor. " +
+			"BUKAN nomor registrasi: nomornya dibuat sistem."}
 }
 
 func kolomNamaBantu() kolomTpl {
@@ -93,25 +97,28 @@ func susunLembar() []lembarTpl {
 					ket: "Kode vendor di ERP. Kalau diisi, tidak boleh sama dengan vendor lain."},
 				{judul: "Supplier Group", wajib: Opsional,
 					ket: "Kelompok vendor di ERP. Boleh dikosongkan."},
-				{judul: "Nama Supplier", rule: "vendor.vendor_name", contoh: "PT Contoh Sejahtera"},
+				{judul: "Nama Supplier", rule: "vendor.vendor_name", contoh: "PT Contoh Sejahtera",
+					ket: "Ditulis lengkap dengan jenis usahanya tanpa titik, mis. PT Maju Jaya. Jenis usaha bisa " +
+						"dicek di sheet " + SheetDropdown + "."},
 				{judul: "Tipe Supplier", rule: "vendor.record_type", contoh: "Corporate"},
 				{judul: "Jenis Alamat", rule: "vendor.address_type", contoh: "Kantor Pusat",
 					ket: pilihanPortal("address_type")},
-				{judul: "Negara", rule: "vendor.country", contoh: "Indonesia",
-					ket: "Tulis seperti yang tampil di portal, mis. Indonesia."},
-				{judul: "Provinsi", rule: "vendor.province", contoh: "DKI Jakarta"},
-				{judul: "Kota/Kabupaten", rule: "vendor.city", contoh: "Kota Jakarta Timur"},
-				{judul: "Kecamatan", rule: "vendor.district", contoh: "Cakung"},
-				{judul: "Kelurahan/Desa", rule: "vendor.village", contoh: "Pulo Gadung"},
-				{judul: "Kode Pos", rule: "vendor.postal_code", contoh: "13920"},
-				{judul: "Alamat Lengkap", rule: "vendor.address", contoh: "Jl. Contoh No. 1"},
-				{judul: "Fax", rule: "vendor.fax"},
+				{judul: "Negara", rule: "vendor.country", contoh: "Indonesia", ket: ketFormulir},
+				{judul: "Provinsi", rule: "vendor.province", contoh: "DKI Jakarta", ket: ketFormulir},
+				{judul: "Kota/Kabupaten", rule: "vendor.city", contoh: "Kota Jakarta Timur", ket: ketFormulir},
+				{judul: "Kecamatan", rule: "vendor.district", contoh: "Cakung", ket: ketFormulir},
+				{judul: "Kelurahan/Desa", rule: "vendor.village", contoh: "Pulo Gadung", ket: ketFormulir},
+				{judul: "Kode Pos", rule: "vendor.postal_code", contoh: "13920", ket: " "},
+				{judul: "Alamat Lengkap", rule: "vendor.address", contoh: "Jl. Contoh No. 1", ket: "Alamat Lengkap"},
+				{judul: "Fax", rule: "vendor.fax", ket: " "},
 				{judul: "Email", rule: "vendor.email", contoh: "finance@contoh.co.id", ket: "Sesuai format email."},
-				{judul: "Nama Sesuai NPWP", rule: "vendor.npwp_name", contoh: "PT Contoh Sejahtera"},
-				{judul: "NPWP 16 Digit/TIN", rule: "vendor.npwp_16", contoh: "0912345678901234"},
-				{judul: "NITKU", rule: "vendor.npwp_nitku", contoh: "0912345678901234000000",
-					ket: "22 digit tanpa titik. Wajib untuk supplier Indonesia; kosongkan untuk vendor luar negeri."},
-				{judul: "Alamat NPWP", rule: "vendor.npwp_address", contoh: "Jl. Contoh No. 1, Jakarta Timur"},
+				{judul: "Nama Sesuai NPWP", rule: "vendor.npwp_name", contoh: "PT Contoh Sejahtera", ket: " "},
+				{judul: "NPWP 16 Digit/TIN", rule: "vendor.npwp_16", contoh: "0912345678901234",
+					format: "16 digit untuk NPWP",
+					ket:    "16 digit tanpa titik. Vendor luar negeri mengisi TIN negaranya."},
+				{judul: "NITKU", rule: "vendor.npwp_nitku", contoh: "0912345678901234000000", format: "22 digit",
+					ket: "22 digit tanpa titik. Kosongkan untuk vendor luar negeri."},
+				{judul: "Alamat NPWP", rule: "vendor.npwp_address", contoh: "Jl. Contoh No. 1, Jakarta Timur", ket: " "},
 				{judul: "Status PKP", rule: "vendor.pkp_status", contoh: "PKP"},
 			},
 		},
@@ -121,58 +128,58 @@ func susunLembar() []lembarTpl {
 			kolom: []kolomTpl{
 				kolomKunci(), kolomNamaBantu(), kolomNo("kontak"),
 				{judul: "Tipe Kontak", rule: "contact.contact_type", contoh: "Finance"},
-				{judul: "Nama Depan", rule: "contact.first_name", contoh: "Joko"},
-				{judul: "Nama Belakang", rule: "contact.last_name", contoh: "Nurdin"},
-				{judul: "Nomor Handphone 1", rule: "contact.phone", contoh: "082129384738"},
-				{judul: "Nomor Handphone 2", rule: "contact.phone2"},
+				{judul: "Nama Depan", rule: "contact.first_name", contoh: "Joko", ket: " "},
+				{judul: "Nama Belakang", rule: "contact.last_name", contoh: "Nurdin", ket: " "},
+				{judul: "Nomor Handphone 1", rule: "contact.phone", contoh: "082129384738", ket: " "},
+				{judul: "Nomor Handphone 2", rule: "contact.phone2", ket: " "},
 			},
 			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales", "Dedi", "Setyawan", "08352374848", ""}},
 		},
 		{
 			sheet: SheetTax,
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan jenis transaksi jika supplier memiliki lebih dari " +
-				"1 jenis transaksi, lalu sesuaikan dengan pilihan yang ada di dalam portal",
+				"1 jenis transaksi, lalu sesuaikan mappingan jenis transaksi sesuai dengan yang ada di dalam portal",
 			kolom: []kolomTpl{
 				kolomKunci(), kolomNamaBantu(), kolomNo("objek pajak"),
-				{judul: "Subjek Pajak Supplier", wajib: Wajib, contoh: "Badan",
-					ket: "Pilihan: Badan · Orang Pribadi · " + vendor.SpecialTaxCategory +
-						". Harus cocok dengan Tipe Supplier: Corporate → Badan, Individual → Orang Pribadi; " +
-						vendor.SpecialTaxCategory + " boleh untuk keduanya. Satu supplier hanya boleh satu Subjek Pajak."},
-				{judul: "Jenis Transaksi Pajak", wajib: Wajib, contoh: "Jasa",
-					ket: "Tulis persis seperti di dropdown portal (halaman Data Pajak), mis. Jasa."},
-				{judul: "Objek Pajak Supplier", wajib: WajibKondisional, contoh: "Jasa Konsultan",
-					ket: "Wajib bila Jenis Transaksinya punya objek pajak. Tulis persis seperti di dropdown portal, " +
-						"mis. Jasa Konsultan, Jasa Teknik."},
-				{judul: "Kualifikasi/Kondisi", wajib: WajibKondisional,
-					ket: "Wajib bila satu objek punya beberapa kualifikasi dengan tarif berbeda " +
-						"(mis. Pekerjaan Kontruksi: 1,75% / 2,65% / 4%)."},
-				{judul: "Keterangan", rule: "mapping.note", wajib: WajibKondisional,
-					ket: "Wajib bila objek pajaknya bersifat \"Lain-lain\" (mis. Jasa Lainnya) — tuliskan biaya apa " +
-						"yang dimaksud. Objek yang tidak ada di dropdown portal: pilih objek Lain-lain-nya lalu " +
-						"jelaskan di sini."},
-				{judul: "Sertifikat Khusus", wajib: Opsional, ket: sertifikatPortal()},
-				{judul: "Kode Pajak dalam BOQ", rule: "mapping.kode_boq", contoh: "24-100-01"},
+				{judul: "Subjek Pajak Supplier", wajib: Wajib, contoh: "Badan", ket: ketMappingTax},
+				{judul: "Jenis Transaksi Pajak", wajib: Wajib, contoh: "Jasa", ket: ketMappingTax},
+				{judul: "Objek Pajak Supplier", wajib: "Mandatory jika Jenis transaksi memiliki mappingan objek pajak",
+					contoh: "Jasa Konsultan", ket: ketMappingTax},
+				{judul: KolomKualifikasiTpl, wajib: Opsional,
+					ket: "Wajib jika objek pajak adalah Kontruksi atas Jasa dan Material (Badan Usaha & Perorangan) " +
+						"dan " + strings.ToLower(ketMappingTax[:1]) + ketMappingTax[1:]},
+				{judul: "Keterangan", rule: "mapping.note", wajib: Opsional,
+					ket: "Wajib jika objek pajaknya bersifat \"Lain-lain\" atau tidak ada dalam value dropdown " +
+						"yang ada di sheet " + SheetMappingTax + "."},
+				{judul: KolomSertifikatTpl, wajib: Opsional,
+					ket: "Wajib jika supplier memiliki sertifikat keringanan pajak/special treatment. Tulis persis " +
+						"seperti di tabel Special Treatment pada sheet " + SheetMappingTax + "."},
+				{judul: "Kode Bukti Potong Pajak / Kode Pajak BOQ", rule: "mapping.kode_boq", contoh: "24-104-03",
+					ket: "Sesuai dengan kode bukti potong yang dimiliki supplier. Contoh kode per objek pajak ada " +
+						"di sheet " + SheetMappingTax + " — hanya contoh, tidak diisikan sistem. Kosongkan untuk " +
+						"Pembelian Barang / Material (tidak dipotong PPh)."},
 				{judul: "Tarif PPh & Kategori PPh", wajib: Abaikan,
 					ket: "Dihitung sistem dari objek pajak dan Sertifikat Khususnya. Diisi atau tidak, hasilnya sama."},
 			},
 			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Badan", "Jasa", "Jasa Teknik",
-				"", "", "", "24-100-02", ""}},
+				"", "", "", "24-104-01", ""}},
 		},
 		{
 			sheet:   SheetBank,
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan rekening jika supplier memiliki lebih dari 1 rekening",
 			kolom: []kolomTpl{
 				kolomKunci(), kolomNamaBantu(), kolomNo("rekening"),
-				{judul: "Negara Bank", rule: "bank.bank_country", contoh: "Indonesia",
-					ket: "Tulis seperti yang tampil di portal, mis. Indonesia."},
+				{judul: "Negara Bank", rule: "bank.bank_country", contoh: "Indonesia", ket: ketDropdownPortal},
 				{judul: "Metode Pembayaran", wajib: "Default Bank Transfer", contoh: "Bank Transfer",
-					ket: "Pilihan: Bank Transfer. Boleh dikosongkan."},
-				{judul: "Bank Group", rule: "bank.bank_group", contoh: "BCA",
-					ket: "Singkatan atau nama bank seperti di dropdown portal, mis. BCA atau Bank Central Asia (BCA)."},
-				{judul: "Mata Uang", rule: "bank.bank_currency", contoh: "IDR - Rupiah",
-					ket: "Kode atau nama seperti di portal, mis. IDR atau IDR - Rupiah."},
-				{judul: "Nama Pemilik Rekening", rule: "bank.bank_account_name", contoh: "PT Contoh Sejahtera"},
-				{judul: "Nomor Rekening Bank", rule: "bank.bank_account_number", contoh: "7236726338"},
+					ket: "Pilihan: Bank Transfer"},
+				{judul: "Bank Group", rule: "bank.bank_group", contoh: "Bank Central Asia (BCA)",
+					ket: ketDropdownPortal + " (lihat sheet " + SheetDropdown + ")."},
+				{judul: "Mata Uang", rule: "bank.bank_currency", contoh: "IDR - Rupiah", ket: ketDropdownPortal},
+				{judul: "Nama Pemilik Rekening", rule: "bank.bank_account_name", contoh: "PT Contoh Sejahtera",
+					ket: "Ditulis persis seperti di buku tabungan."},
+				{judul: "Nomor Rekening Bank", rule: "bank.bank_account_number", contoh: "7236726338", ket: " "},
+				{judul: "Swift Code", rule: "bank.bank_swift_code", contoh: "CENAIDJAXXX",
+					ket: "Sesuaikan dengan kode swift code yang dimiliki oleh bank supplier (8 atau 11 huruf/angka)."},
 				{judul: "Nama Bank", wajib: Abaikan,
 					ket: "Dibuat sistem dari singkatan bank dan 5 digit terakhir nomor rekening, mis. BCA_26338."},
 			},
@@ -195,25 +202,6 @@ func pilihanPortal(list string) string {
 	return "Pilihan: " + strings.Join(nama, " · ")
 }
 
-// sertifikatPortal menyebut Sertifikat Khusus yang aktif.
-func sertifikatPortal() string {
-	ket := "Isi bila supplier memiliki sertifikat keringanan pajak / special treatment, tulis persis seperti " +
-		"di portal. Dokumen sertifikatnya diunggah setelah impor."
-	list, err := vendor.SpecialProvisions(true)
-	if err != nil || len(list) == 0 {
-		return ket
-	}
-	nama := make([]string, 0, len(list))
-	for _, sp := range list {
-		n := sp.Label
-		if sp.AppliesTo != "" {
-			n += " (hanya " + sp.AppliesTo + ")"
-		}
-		nama = append(nama, n)
-	}
-	return ket + " Pilihan: " + strings.Join(nama, " · ")
-}
-
 // BuildTemplate menyusun berkas templatnya.
 func BuildTemplate() ([]byte, error) {
 	wb := excelize.NewFile()
@@ -225,6 +213,12 @@ func BuildTemplate() ([]byte, error) {
 	}
 	lembar := susunLembar()
 	if err := tulisPetunjuk(wb, lembar, g); err != nil {
+		return nil, err
+	}
+	if err := tulisDropdown(wb, g); err != nil {
+		return nil, err
+	}
+	if err := tulisMappingTax(wb, g); err != nil {
 		return nil, err
 	}
 	for _, l := range lembar {
@@ -381,8 +375,8 @@ var tata = map[string]tataLembar{
 		lebar: map[string]float64{
 			KolomKunci: 11.453125, "Nama Supplier": 17.81640625, "No": 3.1796875,
 			"Subjek Pajak Supplier": 19, "Jenis Transaksi Pajak": 18.453125,
-			"Objek Pajak Supplier": 18.36328125, "Kualifikasi/Kondisi": 16.26953125,
-			"Keterangan": 10.453125, "Sertifikat Khusus": 15, "Kode Pajak dalam BOQ": 20.26953125,
+			"Objek Pajak Supplier": 18.36328125, KolomKualifikasiTpl: 16.26953125,
+			"Keterangan": 10.453125, KolomSertifikatTpl: 15, "Kode Bukti Potong Pajak / Kode Pajak BOQ": 20.26953125,
 			"Tarif PPh & Kategori PPh": 22.1796875,
 		},
 		tinggi: [2]float64{18.5, 18.5},
@@ -457,10 +451,12 @@ func tulisLembar(wb *excelize.File, nama string, catatan, header []string, rows 
 // tulisPetunjuk menyusun tabel keterangan kolom dari aturan yang berlaku.
 func tulisPetunjuk(wb *excelize.File, lembar []lembarTpl, g gayaTpl) error {
 	rows := [][]string{}
-	for _, l := range lembar {
-		for _, k := range l.kolom {
-			rows = append(rows, barisPetunjuk(l.sheet, k))
+	for _, u := range urutanPetunjuk {
+		k, ok := kolomDi(lembar, u.sheet, u.judul)
+		if !ok {
+			return fmt.Errorf("petunjuk: kolom %s / %s tidak ada di templat", u.sheet, u.judul)
 		}
+		rows = append(rows, barisPetunjuk(u.sheet, k))
 	}
 	rows = append(rows, []string{"Dokumen", "(tidak lewat berkas ini)", "", "",
 		"Dokumen tidak diisi di berkas impor. Setelah suppliernya masuk, kartu Dokumen Vendor di halaman " +
@@ -468,12 +464,12 @@ func tulisPetunjuk(wb *excelize.File, lembar []lembarTpl, g gayaTpl) error {
 			vendor.DocNPWP + " dan " + vendor.DocKTP + " untuk supplier Indonesia, " +
 			vendor.DocNIB + " untuk badan usaha, " + vendor.DocNonPKP + " atau " + vendor.DocSPPKP +
 			" menurut Status PKP, dokumen yang disyaratkan objek pajak dan Sertifikat Khususnya, serta " +
-			vendor.DocPassbook + " dan " + vendor.DocBankStatement + " untuk SETIAP rekening. " +
+			vendor.DocPassbook + " untuk SETIAP rekening (" + vendor.DocBankStatement + " opsional). " +
 			"Nomor dokumen dan masa berlakunya diisi di sana, bersamaan dengan berkasnya; " +
 			vendor.DocSKB + " wajib menyebut Berlaku Dari dan Berlaku Sampai."})
 
 	if err := tulisLembar(wb, SheetPetunjuk,
-		[]string{"Isi hanya kolom di bawah ini pada sheet Vendor Master, Contact Person, Vendor Tax, dan Bank Account", ""},
+		[]string{"Isi hanya kolom/field di bawah ini pada sheet Vendor Master, Contact Person, Vendor Tax, dan Bank Account", ""},
 		[]string{"Sheet", "Kolom", "Mandatory?", "Format", "Keterangan"}, rows, g); err != nil {
 		return err
 	}
@@ -520,6 +516,11 @@ func barisPetunjuk(sheet string, k kolomTpl) []string {
 	}
 
 	keterangan := k.ket
+	if strings.TrimSpace(keterangan) == "" && keterangan != "" {
+		// " " = sengaja dikosongkan (templat Procurement tidak memberi
+		// keterangan untuk kolom ini); formatnya sudah menjelaskan.
+		return []string{sheet, k.judul, wajib, strings.Join(format, ", "), ""}
+	}
 	if keterangan == "" {
 		keterangan = r.Hint
 		if choices := r.Choices(); len(choices) > 0 {

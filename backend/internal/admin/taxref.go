@@ -55,9 +55,13 @@ type pphInput struct {
 	RequiredDoc      string   `json:"required_doc"`
 	RequiresValidity bool     `json:"requires_validity"`
 	Active           bool     `json:"active"`
+	// Contoh Kode Bukti Potong Pajak / Kode Pajak BOQ (Masterfile PPh) yang
+	// ditampilkan di samping isian supplier. Bukan nilai yang diisikan sistem.
+	KodeBoq string `json:"kode_boq"`
 }
 
 func (in *pphInput) trim() {
+	in.KodeBoq = strings.TrimSpace(in.KodeBoq)
 	in.TaxCategory = strings.TrimSpace(in.TaxCategory)
 	in.ObjectCategory = strings.TrimSpace(in.ObjectCategory)
 	in.ObjectType = strings.TrimSpace(in.ObjectType)
@@ -104,10 +108,11 @@ func CreatePph(c *gin.Context) {
 	err := database.DB.QueryRow(`
 		INSERT INTO pph_reference
 			(tax_category, object_category, object_type, qualification, rate, rate_note,
-			 pph_category, required_doc, requires_validity, active)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			 pph_category, required_doc, requires_validity, active, kode_boq)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
 		in.TaxCategory, in.ObjectCategory, in.ObjectType, in.Qualification, in.Rate,
-		in.RateNote, in.PphCategory, in.RequiredDoc, in.RequiresValidity, in.Active).Scan(&id)
+		in.RateNote, in.PphCategory, in.RequiredDoc, in.RequiresValidity, in.Active,
+		in.KodeBoq).Scan(&id)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Kombinasi Subjek Pajak, Kategori, Jenis, dan Kualifikasi itu sudah ada.")
 		return
@@ -141,10 +146,11 @@ func UpdatePph(c *gin.Context) {
 		UPDATE pph_reference SET
 			tax_category = $1, object_category = $2, object_type = $3, qualification = $4,
 			rate = $5, rate_note = $6, pph_category = $7, required_doc = $8,
-			requires_validity = $9, active = $10
+			requires_validity = $9, active = $10, kode_boq = $12
 		WHERE id = $11`,
 		in.TaxCategory, in.ObjectCategory, in.ObjectType, in.Qualification, in.Rate,
-		in.RateNote, in.PphCategory, in.RequiredDoc, in.RequiresValidity, in.Active, id)
+		in.RateNote, in.PphCategory, in.RequiredDoc, in.RequiresValidity, in.Active, id,
+		in.KodeBoq)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Kombinasi Subjek Pajak, Kategori, Jenis, dan Kualifikasi itu sudah ada.")
 		return
@@ -182,9 +188,13 @@ type provisionInput struct {
 	AppliesTo        string   `json:"applies_to"`
 	SortOrder        int      `json:"sort_order"`
 	Active           bool     `json:"active"`
+	// Contoh Kode Bukti Potong Pajak untuk sertifikat ini (Masterfile PPh);
+	// hanya ditampilkan sebagai rujukan.
+	KodeBoq string `json:"kode_boq"`
 }
 
 func (in *provisionInput) trim() {
+	in.KodeBoq = strings.TrimSpace(in.KodeBoq)
 	in.Code = strings.TrimSpace(in.Code)
 	in.Label = strings.TrimSpace(in.Label)
 	in.PphCategory = strings.TrimSpace(in.PphCategory)
@@ -230,10 +240,10 @@ func CreateProvision(c *gin.Context) {
 	err := database.DB.QueryRow(`
 		INSERT INTO special_provisions
 			(code, label, rate, pph_category, required_doc, requires_validity,
-			 applies_to, sort_order, active, edited)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING id`,
+			 applies_to, sort_order, active, kode_boq, edited)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE) RETURNING id`,
 		in.Code, in.Label, in.Rate, in.PphCategory, in.RequiredDoc,
-		in.RequiresValidity, in.AppliesTo, in.SortOrder, in.Active).Scan(&id)
+		in.RequiresValidity, in.AppliesTo, in.SortOrder, in.Active, in.KodeBoq).Scan(&id)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Kode \""+in.Code+"\" sudah dipakai Sertifikat Khusus lain.")
 		return
@@ -271,10 +281,10 @@ func UpdateProvision(c *gin.Context) {
 		UPDATE special_provisions SET
 			code = $1, label = $2, rate = $3, pph_category = $4, required_doc = $5,
 			requires_validity = $6, applies_to = $7, sort_order = $8, active = $9,
-			edited = TRUE
+			kode_boq = $11, edited = TRUE
 		WHERE id = $10`,
 		in.Code, in.Label, in.Rate, in.PphCategory, in.RequiredDoc,
-		in.RequiresValidity, in.AppliesTo, in.SortOrder, in.Active, id)
+		in.RequiresValidity, in.AppliesTo, in.SortOrder, in.Active, id, in.KodeBoq)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Kode \""+in.Code+"\" sudah dipakai Sertifikat Khusus lain.")
 		return

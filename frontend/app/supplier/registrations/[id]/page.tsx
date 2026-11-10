@@ -49,6 +49,7 @@ import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/Do
 import RegistrationTimeline from "../../RegistrationTimeline";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
+import { kodeBoqApplies } from "@/lib/taxObjects";
 import {
   ADDRESS_KEYS,
   columnsOf,
@@ -1478,6 +1479,13 @@ function FieldRow({
   const mappingRow = field.key.startsWith("mapping.")
     ? vendor.mappings?.find((m) => String(m.id) === field.key.split(".")[1])
     : undefined;
+  // Objek pajak yang sedang dipilih (bisa baru diganti di baris ini). Pembelian
+  // barang tidak punya Kode BOQ, jadi kolomnya tidak ditampilkan.
+  const kategoriObjek =
+    taxRefs.find((r) => String(r.id) === valueOf(`${field.key}.pph_reference_id`))?.object_category ??
+    mappingRow?.object_category ??
+    "";
+  const shownColumns = columns.filter(({ col }) => col !== "kode_boq" || kodeBoqApplies(kategoriObjek));
 
   /**
    * Nilai yang layak dibaca untuk kolom yang menyimpan id.
@@ -1744,7 +1752,7 @@ function FieldRow({
                 />
               ) : columns.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {columns.map(({ col, label }) => {
+                  {shownColumns.map(({ col, label }) => {
                     const fk = `${field.key}.${col}`;
                     const rule = ruleFor(fk);
                     const err = fk in store ? validateValue(rule, valueOf(fk), { t, tf }) : null;

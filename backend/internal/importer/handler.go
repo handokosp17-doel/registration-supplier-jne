@@ -472,6 +472,14 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		return b["Bank Name"]
 	}
 
+	// Payment Terms bukan kolom templat — vendor tidak mengisinya. Setiap
+	// vendor mulai dari D014; berkas lama yang kebetulan membawa kolom ini
+	// tetap dipakai bila formatnya benar (D + 3 digit hari).
+	paymentTerms, ok := vendor.PaymentTermsOrDefault(d["Payment Terms"])
+	if !ok {
+		paymentTerms = vendor.DefaultPaymentTerms
+	}
+
 	var id int
 	err := tx.QueryRow(`
 		INSERT INTO vendors (
@@ -506,7 +514,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		utama["Bank Account Name"], utama["Bank Account Number"],
 		currencyOr(utama["Bank Currency"]), countryOr(utama["Bank Country"]),
 		d["Vendor ID"], d["Vendor Group"], d["Business Relationship"],
-		d["Business Unit / Operating Unit"], d["Sales Tax Group"], d["Payment Terms"], d["Pay Group"],
+		d["Business Unit / Operating Unit"], d["Sales Tax Group"], paymentTerms, d["Pay Group"],
 		// Masuk antrean verifikasi, bukan langsung disetujui — yang mengetik
 		// bukan yang memeriksa, apa pun jalur masuknya.
 		workflow.StatusSubmitted, staf,
@@ -564,10 +572,10 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_bank_accounts
 				(vendor_id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
-				 bank_currency, bank_country, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+				 bank_currency, bank_country, sort_order, bank_swift_code)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 			id, b["Bank Group"], b[kolomKode3], namaBank(b), b["Bank Account Name"], b["Bank Account Number"],
-			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i); err != nil {
+			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i, vendor.NormalizeSwift(b["Swift Code"])); err != nil {
 			return 0, err
 		}
 	}
@@ -605,11 +613,17 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if i < len(row.TaxProvs) && row.TaxProvs[i] > 0 {
 			sertifikat = row.TaxProvs[i]
 		}
+		// Sudah diperiksa saat pratinjau; di sini yang dipakai hanya hasilnya —
+		// kosong untuk pembelian barang.
+		kode, err := vendor.KodeBoqFor(tx, refID, t["Kode Pajak BOQ"])
+		if err != nil {
+			return 0, err
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_tax_mappings (vendor_id, pph_reference_id, kode_boq, is_default, note,
 				rate_override, pph_category_override, special_provision_id)
 			VALUES ($1,$2,$3,FALSE,$4,$5,$6,$7)`,
-			id, refID, strings.TrimSpace(t["Kode Pajak BOQ"]), strings.TrimSpace(t["Keterangan"]),
+			id, refID, kode, strings.TrimSpace(t["Keterangan"]),
 			tarif, kategori, sertifikat); err != nil {
 			return 0, err
 		}

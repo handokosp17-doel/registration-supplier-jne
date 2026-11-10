@@ -249,6 +249,7 @@ func susunInput(row importer.Row, bank map[string][2]string) model.VendorInput {
 		in.BankAccounts = append(in.BankAccounts, model.BankAccountInput{
 			BankGroup: b["Bank Group"], Code3: kode, AccountName: b["Bank Account Name"],
 			AccountNo: b["Bank Account Number"], Currency: currencyOr(b["Bank Currency"]), Country: b["Bank Country"],
+			SwiftCode: b["Swift Code"],
 		})
 	}
 
@@ -308,6 +309,9 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 		nomor = nomorDokumen(s.DocType, nomor, in)
 		if s.ValidToRequired && sampai == "" {
 			sampai = time.Now().AddDate(1, 0, 0).Format("2006-01-02")
+		}
+		if vendor.IssuedDateRequired(s.DocType) && dari == "" {
+			dari = time.Now().Format("2006-01-02")
 		}
 		if err := unggah(s.DocType, nomor, dari, sampai, 0, 0); err != nil {
 			return dibuat.RegistrationNo, n, err

@@ -15,6 +15,10 @@ type PphReference struct {
 	PphCategory      string   `json:"pph_category"`
 	RequiredDoc      string   `json:"required_doc"`
 	RequiresValidity bool     `json:"requires_validity"`
+	// KodeBoq = CONTOH Kode Bukti Potong Pajak / Kode Pajak BOQ untuk objek
+	// pajak ini, dari Masterfile PPh. Hanya ditampilkan sebagai contoh di
+	// samping isian; kode sebenarnya diketik supplier (TaxMapping.KodeBoq).
+	KodeBoq string `json:"kode_boq"`
 	// Active=false: tidak lagi ditawarkan ke supplier baru, tetapi registrasi
 	// lama yang menunjuk baris ini tetap terbaca lengkap.
 	Active bool `json:"active"`
@@ -52,6 +56,9 @@ type SpecialProvision struct {
 	AppliesTo string `json:"applies_to"`
 	SortOrder int    `json:"sort_order"`
 	Active    bool   `json:"active"`
+	// KodeBoq = kode bukti potong yang berlaku bila sertifikat ini dipakai.
+	// Kosong = ikut kode objek pajaknya (mis. SKB); "-" = tidak ada bukti potong.
+	KodeBoq string `json:"kode_boq"`
 }
 
 // TaxMapping = satu objek pajak milik vendor, sudah digabung dengan data referensinya.
@@ -140,6 +147,8 @@ type BankAccount struct {
 	AccountNo   string `json:"bank_account_number"`
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
+	// SwiftCode = kode SWIFT/BIC bank, 8 atau 11 karakter (mis. CENAIDJA).
+	SwiftCode string `json:"bank_swift_code"`
 }
 
 // VendorDocument = satu dokumen yang diupload.

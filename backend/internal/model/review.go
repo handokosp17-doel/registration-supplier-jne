@@ -20,6 +20,7 @@ type BankAccountInput struct {
 	AccountNo   string `json:"bank_account_number"`
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
+	SwiftCode   string `json:"bank_swift_code"`
 }
 
 type TaxMappingInput struct {

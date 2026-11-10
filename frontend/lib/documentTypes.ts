@@ -71,3 +71,15 @@ export const DOC_SKB = "SKB PPh 23 (Legalisir KPP)";
 export function validFromRequired(docType: string): boolean {
   return docType.trim().toLowerCase() === DOC_SKB.toLowerCase();
 }
+
+/**
+ * Dokumen yang Tanggal Terbit-nya (valid_from) wajib setiap kali berkasnya
+ * diunggah: NIB, Surat PKS, dan Surat Penawaran Harga. Hanya tanggal terbit —
+ * tanggal berakhirnya tetap tidak dituntut. Cerminan IssuedDateRequired di
+ * server (vendor/requireddocs.go).
+ */
+export const ISSUED_DATE_REQUIRED = ["NIB", "Surat PKS", "Surat Penawaran Harga"];
+
+export function issuedDateRequired(docType: string): boolean {
+  return ISSUED_DATE_REQUIRED.includes(docType.trim());
+}

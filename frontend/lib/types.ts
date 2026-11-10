@@ -17,6 +17,8 @@ export interface SpecialProvision {
   sort_order: number;
   /** Nonaktif = tidak lagi ditawarkan ke supplier baru; registrasi lama utuh. */
   active: boolean;
+  /** CONTOH Kode Bukti Potong Pajak untuk sertifikat ini (Masterfile PPh). */
+  kode_boq: string;
 }
 
 export interface PphReference {
@@ -31,6 +33,8 @@ export interface PphReference {
   required_doc: string;
   requires_validity: boolean;
   active: boolean;
+  /** CONTOH Kode Bukti Potong Pajak (Masterfile PPh) — hanya ditampilkan, tidak diisikan. */
+  kode_boq: string;
 }
 
 export interface TaxMapping {
@@ -103,6 +107,8 @@ export interface RequiredDocSlot {
   valid_to_required: boolean;
   /** Berlaku Dari juga wajib (SKB PPh 23). */
   valid_from_required?: boolean;
+  /** Ditawarkan tetapi tidak wajib (surat pernyataan bank). */
+  optional?: boolean;
 }
 
 /**
@@ -120,6 +126,8 @@ export interface BankAccount {
   bank_account_number: string;
   bank_currency: string;
   bank_country: string;
+  /** SWIFT/BIC 8 atau 11 karakter, huruf besar. */
+  bank_swift_code: string;
 }
 
 export interface Vendor {
@@ -316,7 +324,8 @@ export type Permission =
   | "approve_edit_request"
   | "internal_create"
   | "setup_aging"
-  | "setup_relationship";
+  | "setup_relationship"
+  | "setup_payment_terms";
 
 /** Apakah profil staf ini memegang sebuah tanggung jawab. */
 export function can(me: Pick<StaffIdentity, "permissions"> | null | undefined, perm: Permission): boolean {

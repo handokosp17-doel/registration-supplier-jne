@@ -402,6 +402,7 @@ export const en: Record<string, string> = {
   "Berlaku Sampai": "Valid Until",
   "Berlaku Dari / Terbit": "Valid From / Issued",
   "Berlaku Dari wajib diisi untuk dokumen ini.": "Valid From is required for this document.",
+  "Tanggal Terbit wajib diisi untuk dokumen ini.": "Issue Date is required for this document.",
   "Berlaku Sampai wajib diisi untuk dokumen ini.": "Valid Until is required for this document.",
   "Berlaku Sampai tidak boleh sebelum Berlaku Dari.": "Valid Until cannot be earlier than Valid From.",
   "Kosongkan tanggal bila dokumennya tidak punya masa berlaku.": "Leave the dates empty if the document has no validity period.",
@@ -557,8 +558,7 @@ export const en: Record<string, string> = {
   "Subjek Pajak Supplier": "Company Tax Category",
   "Pilih kategori": "Select a category",
   "Kategori": "Category",
-  "Kode Pajak dalam BOQ": "Tax Code in the BOQ",
-  "mis. 24-100-01": "e.g. 24-100-01",
+  "Kode Bukti Potong Pajak / Kode Pajak BOQ": "Withholding Slip Tax Code / BOQ Tax Code",
   "Tarif PPh": "Withholding Tax Rate",
   "Tarif & kategori PPh akan muncul otomatis setelah pilihan di atas lengkap.":
     "The rate and tax category appear automatically once the selections above are complete.",
@@ -640,13 +640,17 @@ export const en: Record<string, string> = {
   "Dokumen \"{doc}\" wajib mengisi Tanggal Berakhir/Berlaku Sampai.":
     "The \"{doc}\" document needs an expiry / valid-until date.",
   "Dokumen \"{doc}\" wajib mengisi Berlaku Dari.": "The \"{doc}\" document needs a valid-from date.",
+  "Dokumen \"{doc}\" wajib mengisi Tanggal Terbit.": "The \"{doc}\" document needs an issue date.",
   "Dokumen \"{doc}\": Berlaku Sampai tidak boleh sebelum Berlaku Dari.":
     "The \"{doc}\" document: valid-until cannot be before valid-from.",
   "{label} untuk dokumen \"{doc}\" wajib diisi.": "{label} for the \"{doc}\" document is required.",
-  "Surat kedua ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) belum diupload.":
-    "The second letter ({doc}) for Tax Object #{n} (BOQ {boq}) hasn't been uploaded.",
-  "Nomor Surat ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) wajib diisi.":
-    "The letter number ({doc}) for Tax Object #{n} (BOQ {boq}) is required.",
+  "Surat kedua ({doc}) untuk {objek} belum diupload.":
+    "The second letter ({doc}) for {objek} hasn't been uploaded.",
+  "Nomor Surat ({doc}) untuk {objek} wajib diisi.":
+    "The letter number ({doc}) for {objek} is required.",
+  "Tanggal Terbit ({doc}) untuk {objek} wajib diisi.":
+    "The issue date ({doc}) for {objek} is required.",
+  "Objek Pajak #{n} (BOQ {boq})": "Tax Object #{n} (BOQ {boq})",
 
   // ---------- Nilai pilihan ---------- @dinamis
   "Corporate": "Corporate",
@@ -878,8 +882,16 @@ export const en: Record<string, string> = {
   "dari Sertifikat Khusus (tarif umum {rate})":
     "from the special provision (standard rate {rate})",
   "Dokumen Sertifikat Khusus:": "Special provision document:",
-  "Kode objek pajak untuk penerbitan bukti potong.":
-    "Tax object code used when issuing the withholding slip.",
+  "mis. {kode}": "e.g. {kode}",
+  "Sesuai kode bukti potong yang dimiliki supplier.": "The withholding slip code the supplier uses.",
+  "Sesuai kode bukti potong yang dimiliki supplier. Contoh untuk objek pajak ini: {kode}.":
+    "The withholding slip code the supplier uses. Example for this tax object: {kode}.",
+  "Swift Code": "SWIFT Code",
+  "mis. CENAIDJA": "e.g. CENAIDJA",
+  "Kode SWIFT/BIC bank, 8 atau 11 karakter — tertera di buku rekening atau situs bank.":
+    "The bank's SWIFT/BIC code, 8 or 11 characters — shown in the passbook or on the bank's website.",
+  "{label} terdiri dari 8 atau 11 huruf/angka (mis. CENAIDJA).":
+    "{label} must be 8 or 11 letters/digits (e.g. CENAIDJA).",
   "{label} untuk Objek Pajak #{n} wajib diisi.": "{label} for Tax Object #{n} is required.",
   "Mengikuti Objek Pajak #1 — satu supplier hanya punya satu kategori pajak.":
     "Follows Tax Object #1 — a supplier has only one tax category.",
@@ -887,11 +899,12 @@ export const en: Record<string, string> = {
     "Applies to all {n} tax objects. Changing it clears the object selections below.",
   "Untuk transaksi jasa, pilih \"Honorarium, Komisi, atau Pembayaran Lain Sebagai Imbalan Sehubungan dengan Jasa Orang Pribadi Bukan Pegawai\".":
     "For service transactions, choose \"Honorarium, Commission, or Other Payment as Remuneration for Services of a Non-Employee Individual\".",
-  "Objek Pajak #{n} (BOQ {boq}) wajib melampirkan Surat PKS atau Surat Penawaran Harga.":
-    "Tax Object #{n} (BOQ {boq}) must include either a PKS Letter or a Price Quotation.",
+  "{objek} wajib melampirkan Surat PKS atau Surat Penawaran Harga.":
+    "{objek} must include either a PKS Letter or a Price Quotation.",
   "Berkas": "File",
   "Terpilih": "Selected",
   "Tanggal Terbit": "Issue Date",
+  "Tanggal Terbit ({doc})": "Issue Date ({doc})",
   "Terlampir": "Attached",
   "berlaku s.d. {tgl}": "valid until {tgl}",
   "Buka ukuran penuh": "Open full size",
@@ -1015,4 +1028,11 @@ export const en: Record<string, string> = {
   "Ukuran berkas {size} melebihi batas. Maksimal {max}.":
     "This file is {size}, over the limit. Maximum {max}.",
   "{total} digit, angka saja.": "{total} digits, numbers only.",
+
+  // ---------- Payment Terms ----------
+  "Tidak diisi vendor. Default D014 (14 hari); Procurement atau Treasury dapat mengubahnya.":
+    "Not filled in by the vendor. Default D014 (14 days); Procurement or Treasury can change it.",
+  "Ubah": "Change",
+  "Jumlah hari": "Number of days",
+  "Kembalikan ke D014": "Reset to D014",
 };

@@ -323,18 +323,18 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 		byMapping := documentsByMapping(v)
 		for i, m := range v.Mappings {
 			r := baris{
-				importer.KolomKunciEkspor: v.RegistrationNo,
-				"Nama Supplier":           v.VendorName,
-				"No":                      strconv.Itoa(i + 1),
-				"Subjek Pajak Supplier":   m.TaxCategory,
-				"Jenis Transaksi Pajak":   m.ObjectCategory,
-				"Objek Pajak Supplier":    m.ObjectType,
-				"Kualifikasi/Kondisi":     m.Qualification,
-				"Keterangan":              m.Note,
-				"Sertifikat Khusus":       m.ProvisionLabel,
-				"Kode Pajak dalam BOQ":    m.KodeBoq,
-				"Tarif PPh":               review.FormatRate(m.EffectiveRate(), m.RateNote),
-				"Kategori PPh":            m.EffectivePphCategory(),
+				importer.KolomKunciEkspor:                  v.RegistrationNo,
+				"Nama Supplier":                            v.VendorName,
+				"No":                                       strconv.Itoa(i + 1),
+				"Subjek Pajak Supplier":                    m.TaxCategory,
+				"Jenis Transaksi Pajak":                    m.ObjectCategory,
+				"Objek Pajak Supplier":                     m.ObjectType,
+				importer.KolomKualifikasiTpl:               m.Qualification,
+				"Keterangan":                               m.Note,
+				importer.KolomSertifikatTpl:                m.ProvisionLabel,
+				"Kode Bukti Potong Pajak / Kode Pajak BOQ": m.KodeBoq,
+				"Tarif PPh":                                review.FormatRate(m.EffectiveRate(), m.RateNote),
+				"Kategori PPh":                             m.EffectivePphCategory(),
 			}
 			if d, ok := byMapping[m.ID]; ok {
 				r["Dokumen PKS / Penawaran"] = d.DocType + " — " + d.FileName
@@ -394,6 +394,7 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 				"Mata Uang":               w.nama.mataUang(acc.Currency),
 				"Nama Pemilik Rekening":   acc.AccountName,
 				"Nomor Rekening Bank":     acc.AccountNo,
+				"Swift Code":              acc.SwiftCode,
 				"Nama Bank":               acc.BankName,
 			}
 			if i == 0 {
@@ -432,7 +433,7 @@ const SheetDokumen = "Dokumen"
 func (w *workbook) writeDocuments(vendors []model.Vendor) error {
 	header := []string{
 		importer.KolomKunciEkspor, "Nama Supplier", "Jenis Dokumen", "Nomor Dokumen", "Nama Berkas",
-		"Kode Pajak dalam BOQ", "Rekening", "Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas",
+		"Kode Bukti Potong Pajak / Kode Pajak BOQ", "Rekening", "Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas",
 	}
 	rows := []baris{}
 	for _, v := range vendors {
@@ -443,12 +444,12 @@ func (w *workbook) writeDocuments(vendors []model.Vendor) error {
 				"Jenis Dokumen":           d.DocType,
 				"Nomor Dokumen":           d.DocNumber,
 				"Nama Berkas":             d.FileName,
-				"Kode Pajak dalam BOQ":    d.KodeBoq,
-				"Rekening":                d.BankLabel,
-				"Berlaku Dari":            derefString(d.ValidFrom),
-				"Berlaku Sampai":          derefString(d.ValidTo),
-				"Tanggal Unggah":          d.UploadedAt,
-				"Tautan Berkas":           w.fileURL(d.StoredName),
+				"Kode Bukti Potong Pajak / Kode Pajak BOQ": d.KodeBoq,
+				"Rekening":       d.BankLabel,
+				"Berlaku Dari":   derefString(d.ValidFrom),
+				"Berlaku Sampai": derefString(d.ValidTo),
+				"Tanggal Unggah": d.UploadedAt,
+				"Tautan Berkas":  w.fileURL(d.StoredName),
 			})
 		}
 	}

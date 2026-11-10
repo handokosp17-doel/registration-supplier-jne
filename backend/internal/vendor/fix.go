@@ -43,7 +43,7 @@ var vendorEditableColumns = map[string]bool{
 var bankEditableColumns = map[string]bool{
 	"bank_group": true, "bank_code3": true,
 	"bank_account_name": true, "bank_account_number": true,
-	"bank_currency": true, "bank_country": true,
+	"bank_currency": true, "bank_country": true, "bank_swift_code": true,
 }
 
 // `name` sengaja TIDAK ada di sini: ia turunan dari first_name + last_name,
@@ -225,6 +225,9 @@ func fixBankColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error 
 	if column == "bank_country" {
 		value = countryOr(value)
 	}
+	if column == "bank_swift_code" {
+		value = NormalizeSwift(value)
+	}
 
 	// Nama kolom berasal dari whitelist di atas, jadi aman diinterpolasi.
 	query := fmt.Sprintf(`UPDATE vendor_bank_accounts SET %s = $1 WHERE id = $2 AND vendor_id = $3`, column)
@@ -346,6 +349,21 @@ func fixMappingColumn(tx *sql.Tx, vendorID int, rawID, column, value string) err
 		return nil
 	}
 
+	// Pembelian barang tidak punya Kode BOQ (KodeBoqApplies): yang mengisinya
+	// ditolak, bukan disimpan diam-diam lalu tidak pernah dipakai. Key
+	// perbaikan diurutkan OrderedFixKeys, jadi objek pajak yang diganti
+	// bersamaan sudah tersimpan saat baris ini berjalan.
+	var objectCategory string
+	if err := tx.QueryRow(`
+		SELECT r.object_category
+		FROM vendor_tax_mappings m
+		JOIN pph_reference r ON r.id = m.pph_reference_id
+		WHERE m.id = $1 AND m.vendor_id = $2`, mappingID, vendorID).Scan(&objectCategory); err == nil &&
+		!KodeBoqApplies(objectCategory) && strings.TrimSpace(value) != "" {
+		return errors.New("Kode Bukti Potong Pajak / Kode Pajak BOQ tidak diisi untuk Pembelian Barang / " +
+			"Material — pembelian barang tidak dipotong PPh, jadi tidak ada kode bukti potongnya")
+	}
+
 	res, err := tx.Exec(`UPDATE vendor_tax_mappings SET kode_boq = $1 WHERE id = $2 AND vendor_id = $3`,
 		value, mappingID, vendorID)
 	if err != nil {
@@ -389,10 +407,10 @@ func fixMappingReference(tx *sql.Tx, vendorID, mappingID int, value string) erro
 		return errors.New("Gagal membaca objek pajak yang sekarang")
 	}
 
-	var baru string
+	var baru, kategoriObjek string
 	var aktif bool
-	err = tx.QueryRow(`SELECT tax_category, active FROM pph_reference WHERE id = $1`, refID).
-		Scan(&baru, &aktif)
+	err = tx.QueryRow(`SELECT tax_category, object_category, active FROM pph_reference WHERE id = $1`, refID).
+		Scan(&baru, &kategoriObjek, &aktif)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("Objek pajak yang dipilih tidak ada di daftar")
 	}
@@ -415,11 +433,15 @@ func fixMappingReference(tx *sql.Tx, vendorID, mappingID int, value string) erro
 	// Tarif & kategori khusus ikut dilepas dengan alasan yang sama: keduanya
 	// ditetapkan untuk objek pajak yang lama. Tarif 1,5% yang disepakati untuk
 	// Jasa Teknik tidak otomatis berlaku untuk Sewa Kendaraan.
+	//
+	// Pindah ke pembelian barang ikut mengosongkan Kode BOQ: kode bukti potong
+	// objek yang lama tidak berarti apa-apa untuk objek yang tidak dipotong PPh.
 	res, err := tx.Exec(`
 		UPDATE vendor_tax_mappings
 		SET pph_reference_id = $1, special_provision_id = NULL,
-		    rate_override = NULL, pph_category_override = ''
-		WHERE id = $2 AND vendor_id = $3`, refID, mappingID, vendorID)
+		    rate_override = NULL, pph_category_override = '',
+		    kode_boq = CASE WHEN $4 THEN kode_boq ELSE '' END
+		WHERE id = $2 AND vendor_id = $3`, refID, mappingID, vendorID, KodeBoqApplies(kategoriObjek))
 	if err != nil {
 		return errors.New("Gagal menyimpan perubahan objek pajak")
 	}

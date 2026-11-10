@@ -9,7 +9,7 @@ import { fetchProvinces, fetchRegencies, fetchDistricts, fetchVillages, Wilayah 
 import { Option, useOptions } from "@/lib/options";
 import { COUNTRIES, INDONESIA, countryName, isIndonesia } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/currencies";
-import { taxObjectHint } from "@/lib/taxObjects";
+import { kodeBoqApplies, taxObjectHint } from "@/lib/taxObjects";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import FilePreview from "@/components/FilePreview";
 import FilePicker from "@/components/FilePicker";
@@ -23,7 +23,7 @@ import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDr
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
-import { BOQ_DOC_TYPES, DOC_TYPES, validFromRequired } from "@/lib/documentTypes";
+import { BOQ_DOC_TYPES, DOC_TYPES, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 import { apiFetch } from "@/lib/apiBase";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
@@ -55,10 +55,13 @@ interface MappingRow {
   // Nomor Surat wajib diisi (tanpa kecuali) untuk keabsahan & kerapian administrasi
   // pengadaan barang/jasa — baik Surat PKS maupun Surat Penawaran Harga.
   docNumber: string;
+  /** Tanggal terbit surat (YYYY-MM-DD), disimpan di valid_from. Opsional. */
+  docDate: string;
   hasDoc2: boolean;
   doc2Type: string;
   doc2File: File | null;
   doc2Number: string;
+  doc2Date: string;
 }
 
 const emptyRow = (taxCategory: string): MappingRow => ({
@@ -72,10 +75,12 @@ const emptyRow = (taxCategory: string): MappingRow => ({
   docType: "Surat PKS",
   docFile: null,
   docNumber: "",
+  docDate: "",
   hasDoc2: false,
   doc2Type: "Surat Penawaran Harga",
   doc2File: null,
   doc2Number: "",
+  doc2Date: "",
 });
 
 const uniq = (arr: string[]) => Array.from(new Set(arr));
@@ -152,10 +157,15 @@ interface BankAccount {
   accountNumber: string;
   currency: string;
   country: string;
+  /** SWIFT/BIC bank: 8 atau 11 huruf/angka, disimpan huruf besar. */
+  swiftCode: string;
   passbook: File | null;
-  /** Surat pernyataan rekening dari bank, bermaterai — wajib di samping buku rekening. */
+  /** Surat pernyataan rekening dari bank, bermaterai — opsional, di samping buku rekening yang wajib. */
   statement: File | null;
 }
+
+/** SWIFT/BIC: 4 huruf bank, 2 huruf negara, 2 huruf/angka lokasi, 3 opsional cabang. */
+const SWIFT_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
 
 const emptyBankAccount = (): BankAccount => ({
   bankGroup: "",
@@ -164,6 +174,7 @@ const emptyBankAccount = (): BankAccount => ({
   accountNumber: "",
   currency: "IDR",
   country: INDONESIA,
+  swiftCode: "",
   passbook: null,
   statement: null,
 });
@@ -188,8 +199,10 @@ const emptyBankAccount = (): BankAccount => ({
 
 // Klasifikasi kebutuhan tanggal per jenis dokumen:
 // 1) Statis, tidak kedaluwarsa — cukup satu "Tanggal Terbit" (disimpan di field validFrom).
-//    NIB sengaja TIDAK di sini (tanpa tanggal terbit).
+//    NIB ikut di sini: Data Model menampilkan "Issue Date NIB" untuk supplier
+//    Corporate, sama seperti dokumen NIB-nya sendiri.
 const DOCS_ISSUED_DATE_ONLY = new Set([
+  "NIB",
   "Akta Pendirian",
   "Surat Keterangan Non PKP",
   "Surat Pengukuhan PKP (SPPKP)",
@@ -387,9 +400,11 @@ const stripRow = (r: MappingRow): DraftRow => ({
   provisionId: r.provisionId,
   docType: r.docType,
   docNumber: r.docNumber,
+  docDate: r.docDate,
   hasDoc2: r.hasDoc2,
   doc2Type: r.doc2Type,
   doc2Number: r.doc2Number,
+  doc2Date: r.doc2Date,
 });
 
 const stripBank = (b: BankAccount): DraftBank => ({
@@ -399,6 +414,7 @@ const stripBank = (b: BankAccount): DraftBank => ({
   accountNumber: b.accountNumber,
   currency: b.currency,
   country: b.country,
+  swiftCode: b.swiftCode,
 });
 
 const stripDoc = (d: DocEntry): DraftDoc => ({
@@ -827,6 +843,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     return candidates.find((r) => r.qualification === row.qualification);
   };
 
+
   /**
    * Kategori pajak vendor: ditentukan objek pajak PERTAMA, diikuti sisanya.
    *
@@ -864,8 +881,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const anyBadan = form.record_type === "Corporate" || lockedTaxCategory === "Badan";
 
   // Pembayaran selalu lewat transfer bank — opsi Tunai dicabut. Setiap
-  // supplier wajib punya minimal satu rekening beserta surat pernyataan
-  // rekening dari bank yang bermaterai.
+  // supplier wajib punya minimal satu rekening beserta buku rekeningnya. Surat
+  // pernyataan rekening dari bank boleh dilampirkan, tetapi tidak wajib.
 
   // Dokumen wajib bergantung pada negara supplier.
   //
@@ -936,10 +953,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     }
   });
 
-  // Kode BOQ kini wajib untuk seluruh supplier, jadi setiap objek pajak punya
-  // BOQ. Suratnya sendiri TIDAK ikut wajib: mewajibkan BOQ seharusnya tidak
-  // diam-diam mewajibkan dokumen yang belum tentu sudah ada.
+  // Setiap objek pajak melampirkan Surat PKS / Penawaran Harga. Kode BOQ-nya
+  // diketik supplier, kecuali Pembelian Barang / Material (kodeBoqApplies)
+  // yang tidak dipotong PPh sehingga tidak punya kode bukti potong.
   const boqRows = isForeign ? [] : rows.map((r, i) => ({ row: r, index: i }));
+
+  /** "Objek Pajak #1 (BOQ 24-100-01)", atau tanpa BOQ bila objeknya tidak punya kode. */
+  const objekLabel = (row: MappingRow, index: number) =>
+    kodeBoqApplies(row.objectCategory) && row.kodeBoq.trim()
+      ? tf("Objek Pajak #{n} (BOQ {boq})", { n: index + 1, boq: row.kodeBoq })
+      : tf("Objek Pajak #{n}", { n: index + 1 });
 
   // Dokumen level vendor yang tampil — wajib maupun opsional.
   const visibleDocs = docTypeList.map((o) => o.code).filter((t) => requiredDocs.has(t) || optionalDocs.has(t));
@@ -1074,7 +1097,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
           {/* Tanggal membaca berkasnya, jadi ia yang tetap menunggu. */}
           {adaBerkas && perluTanggalTerbit && (
-            <Field label={t("Tanggal Terbit")}>
+            <Field label={t("Tanggal Terbit")} required={issuedDateRequired(docType)}>
               <input type="date" className={inputCls} value={entry.validFrom} onChange={(e) => setDoc(docType, { validFrom: e.target.value })} />
             </Field>
           )}
@@ -1118,11 +1141,27 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       .filter(Boolean)
       .join(" · ");
 
-    const kartu = (key: string, judul: string, keterangan: string, file: File | null, onPick: (f: File | null) => void) => (
-      <div key={key} className="rounded-xl border border-jne-red/20 bg-danger-50/30 p-3.5 transition-all duration-200">
+    const kartu = (
+      key: string,
+      judul: string,
+      keterangan: string,
+      file: File | null,
+      onPick: (f: File | null) => void,
+      wajib: boolean,
+    ) => (
+      <div
+        key={key}
+        className={`rounded-xl border p-3.5 transition-all duration-200 ${
+          wajib ? "border-jne-red/20 bg-danger-50/30" : "border-jne-border bg-white"
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
           {judul}
-          <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
+          {wajib ? (
+            <span className="rounded-full bg-jne-red px-2 py-0.5 text-[10px] font-bold uppercase text-white">{t("Wajib")}</span>
+          ) : (
+            <span className="rounded-full bg-jne-bg px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">{t("Opsional")}</span>
+          )}
           {file && (
             <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
               {t("Terpilih")}
@@ -1132,13 +1171,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">{keterangan}</p>
 
         <div className="mt-3">
-          <Field label={t("Berkas")} required>
+          <Field label={t("Berkas")} required={wajib}>
             <FilePicker
               accept={FILE_ACCEPT}
               className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
               onPick={onPick}
             />
             <FilePreview file={file} />
+            {!wajib && !file && (
+              <p className="mt-1 text-[11px] text-zinc-400">{t("Boleh dilewati bila Anda tidak memilikinya.")}</p>
+            )}
           </Field>
         </div>
       </div>
@@ -1151,6 +1193,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         tf("Bukti kepemilikan {rekening}.", { rekening }),
         b.passbook,
         (f) => setBank(i, { passbook: f }),
+        true,
       ),
       kartu(
         `bank-statement-${i}`,
@@ -1158,6 +1201,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         tf("Surat pernyataan/keterangan rekening yang diterbitkan bank untuk {rekening}, atas nama pemilik rekening, dan bermaterai.", { rekening }),
         b.statement,
         (f) => setBank(i, { statement: f }),
+        false,
       ),
     ];
   };
@@ -1173,7 +1217,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const renderBoqDocRow = ({ row, index }: { row: MappingRow; index: number }) => {
     const adaBerkas = Boolean(row.docFile);
     const objek = [
-      tf("Objek Pajak #{n} · BOQ {boq}", { n: index + 1, boq: row.kodeBoq }),
+      kodeBoqApplies(row.objectCategory) && row.kodeBoq.trim()
+        ? tf("Objek Pajak #{n} · BOQ {boq}", { n: index + 1, boq: row.kodeBoq })
+        : tf("Objek Pajak #{n}", { n: index + 1 }),
       [row.objectCategory, row.objectType].filter(Boolean).join(" › ") || row.taxCategory,
     ]
       .filter(Boolean)
@@ -1227,6 +1273,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
               onChange={(e) => setRow(index, { docNumber: e.target.value })}
             />
           </Field>
+          {/* Sama seperti NIB: surat tidak kedaluwarsa, cukup tanggal terbitnya
+              (disimpan di valid_from). */}
+          <Field label={t("Tanggal Terbit")} required>
+            <input
+              type="date"
+              className={inputCls}
+              value={row.docDate}
+              onChange={(e) => setRow(index, { docDate: e.target.value })}
+            />
+          </Field>
         </div>
 
         {/* Surat kedua (jenis lawannya): PKS + Penawaran Harga bisa dilampirkan dua-duanya */}
@@ -1256,6 +1312,14 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   onChange={(e) => setRow(index, { doc2Number: e.target.value })}
                 />
               </Field>
+              <Field label={tf("Tanggal Terbit ({doc})", { doc: t(row.doc2Type) })} required>
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={row.doc2Date}
+                  onChange={(e) => setRow(index, { doc2Date: e.target.value })}
+                />
+              </Field>
             </div>
           )}
         </div>
@@ -1276,16 +1340,14 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
    * ditemukan di layar tempat ia dibuat.
    */
   const documentIssue = (): string | null => {
-    // Tiap rekening wajib dua berkas: buku rekening, dan surat pernyataan
-    // rekening dari bank yang bermaterai.
+    // Tiap rekening wajib buku rekening. Surat pernyataan rekening dari bank
+    // opsional — bank tidak selalu menerbitkannya, dan buku rekening sudah
+    // membuktikan kepemilikan.
     {
       for (let i = 0; i < banks.length; i++) {
         const lbl = banks.length === 1 ? "" : " " + tf("(rekening #{n})", { n: i + 1 });
         if (!banks[i].passbook) {
           return tf('Dokumen "{doc}" wajib diupload.', { doc: t("Buku Rekening / Rekening Koran") + lbl });
-        }
-        if (!banks[i].statement) {
-          return tf('Dokumen "{doc}" wajib diupload.', { doc: t("Surat Pernyataan Rekening dari Bank (Bermaterai)") + lbl });
         }
       }
     }
@@ -1301,19 +1363,24 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // ditambahkan tapi tidak dituntut.
     for (const { row, index } of boqRows) {
       if (!row.docFile && !(row.hasDoc2 && row.doc2File)) {
-        return tf("Objek Pajak #{n} (BOQ {boq}) wajib melampirkan Surat PKS atau Surat Penawaran Harga.", {
-          n: index + 1,
-          boq: row.kodeBoq,
+        return tf("{objek} wajib melampirkan Surat PKS atau Surat Penawaran Harga.", {
+          objek: objekLabel(row, index),
         });
       }
       if (row.docFile && !row.docNumber.trim()) {
-        return tf("Nomor Surat ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) wajib diisi.", { doc: t(row.docType), n: index + 1, boq: row.kodeBoq });
+        return tf("Nomor Surat ({doc}) untuk {objek} wajib diisi.", { doc: t(row.docType), objek: objekLabel(row, index) });
+      }
+      if (row.docFile && !row.docDate) {
+        return tf("Tanggal Terbit ({doc}) untuk {objek} wajib diisi.", { doc: t(row.docType), objek: objekLabel(row, index) });
       }
       if (row.hasDoc2 && !row.doc2File) {
-        return tf("Surat kedua ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) belum diupload.", { doc: t(row.doc2Type), n: index + 1, boq: row.kodeBoq });
+        return tf("Surat kedua ({doc}) untuk {objek} belum diupload.", { doc: t(row.doc2Type), objek: objekLabel(row, index) });
       }
       if (row.hasDoc2 && row.doc2File && !row.doc2Number.trim()) {
-        return tf("Nomor Surat ({doc}) untuk Objek Pajak #{n} (BOQ {boq}) wajib diisi.", { doc: t(row.doc2Type), n: index + 1, boq: row.kodeBoq });
+        return tf("Nomor Surat ({doc}) untuk {objek} wajib diisi.", { doc: t(row.doc2Type), objek: objekLabel(row, index) });
+      }
+      if (row.hasDoc2 && row.doc2File && !row.doc2Date) {
+        return tf("Tanggal Terbit ({doc}) untuk {objek} wajib diisi.", { doc: t(row.doc2Type), objek: objekLabel(row, index) });
       }
     }
 
@@ -1322,6 +1389,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       const d = getDoc(docType);
       if (d.file && isExpiryDoc(docType) && !d.validTo) {
         return tf('Dokumen "{doc}" wajib mengisi Tanggal Berakhir/Berlaku Sampai.', { doc: t(docType) });
+      }
+      if (d.file && issuedDateRequired(docType) && !d.validFrom) {
+        return tf('Dokumen "{doc}" wajib mengisi Tanggal Terbit.', { doc: t(docType) });
       }
       if (d.file && validFromRequired(docType) && !d.validFrom) {
         return tf('Dokumen "{doc}" wajib mengisi Berlaku Dari.', { doc: t(docType) });
@@ -1425,9 +1495,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       }
       for (let i = 0; i < rows.length; i++) {
         if (!resolveRef(rows[i])) return tf("Objek Pajak #{n} belum lengkap (pilih kategori & objek pajak).", { n: i + 1 });
-        // Kode BOQ wajib untuk seluruh supplier tanpa kecuali.
-        if (!rows[i].kodeBoq.trim()) {
-          return tf("{label} untuk Objek Pajak #{n} wajib diisi.", { label: t("Kode Pajak dalam BOQ"), n: i + 1 });
+        // Kode BOQ wajib untuk seluruh supplier, kecuali Pembelian Barang /
+        // Material yang tidak punya kode bukti potong.
+        if (kodeBoqApplies(rows[i].objectCategory) && !rows[i].kodeBoq.trim()) {
+          return tf("{label} untuk Objek Pajak #{n} wajib diisi.", { label: t("Kode Bukti Potong Pajak / Kode Pajak BOQ"), n: i + 1 });
         }
         if (needsNote(rows[i].objectCategory, rows[i].objectType, rows[i].qualification) && !rows[i].note.trim()) {
           return tf("{label} untuk Objek Pajak #{n} wajib diisi.", {
@@ -1449,6 +1520,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         if (!b.currency) return tf("{label} wajib dipilih.", { label: t("Mata Uang") + lbl });
         if (!b.accountName.trim()) return tf("{label} wajib diisi.", { label: t("Nama Pemilik Rekening") + lbl });
         if (!b.accountNumber.trim()) return tf("{label} wajib diisi.", { label: t("Nomor Rekening") + lbl });
+        if (!b.swiftCode.trim()) return tf("{label} wajib diisi.", { label: t("Swift Code") + lbl });
+        // Sama dengan aturan bank.bank_swift_code di server.
+        if (!SWIFT_RE.test(b.swiftCode.trim())) {
+          return tf("{label} terdiri dari 8 atau 11 huruf/angka (mis. CENAIDJA).", { label: t("Swift Code") + lbl });
+        }
         // Buku rekeningnya diperiksa saat kirim, bersama dokumen lain di langkah 5.
       }
       // Rekening yang sama diisi dua kali biasanya salah tempel, bukan niat.
@@ -1618,7 +1694,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       }
       mappings.push({
         pph_reference_id: ref.id,
-        kode_boq: rows[i].kodeBoq,
+        kode_boq: kodeBoqApplies(rows[i].objectCategory) ? rows[i].kodeBoq : "",
         note: rows[i].note,
         // 0 = tidak ada Sertifikat Khusus; server menyimpannya sebagai NULL.
         special_provision_id: rows[i].provisionId,
@@ -1655,6 +1731,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 bank_account_number: b.accountNumber,
                 bank_currency: b.currency,
                 bank_country: b.country,
+                bank_swift_code: b.swiftCode.trim(),
               })),
           // Email & fax adalah data supplier (satu untuk semua), dikirim dari form.
           // Kontak: mapping kontak (tipe, nama, no HP) + isi kolom legacy dari kontak utama.
@@ -1706,7 +1783,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       const bankIds: number[] = data.bank_account_ids ?? [];
       for (let i = 0; i < banks.length; i++) {
         const b = banks[i];
-        // Dua berkas per rekening: buku rekening & surat pernyataan bank.
+        // Buku rekening (wajib) & surat pernyataan bank (opsional, bila dilampirkan).
         const berkasBank: [string, File | null][] = [
           ["Buku Rekening / Rekening Koran", b.passbook],
           ["Surat Pernyataan Rekening dari Bank (Bermaterai)", b.statement],
@@ -1730,20 +1807,21 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         }
       }
 
-      // Dokumen per objek pajak/BOQ — ter-link ke mapping via mapping_id, tanpa tanggal berlaku.
+      // Dokumen per objek pajak/BOQ — ter-link ke mapping via mapping_id. Tanpa
+      // masa berlaku; tanggal terbitnya (opsional) disimpan di valid_from.
       // Nomor Surat (docNumber/doc2Number) wajib ikut terkirim, tanpa kecuali.
       const mappingIds: number[] = data.mapping_ids ?? [];
       for (const { row, index } of boqRows) {
-        const rowDocs: { type: string; file: File | null; number: string }[] = [
-          { type: row.docType, file: row.docFile, number: row.docNumber },
-          { type: row.doc2Type, file: row.hasDoc2 ? row.doc2File : null, number: row.doc2Number },
+        const rowDocs: { type: string; file: File | null; number: string; date: string }[] = [
+          { type: row.docType, file: row.docFile, number: row.docNumber, date: row.docDate },
+          { type: row.doc2Type, file: row.hasDoc2 ? row.doc2File : null, number: row.doc2Number, date: row.doc2Date },
         ];
         for (const rd of rowDocs) {
           if (!rd.file) continue;
           const fd = new FormData();
           fd.append("doc_type", rd.type);
           fd.append("doc_number", rd.number);
-          fd.append("valid_from", "");
+          fd.append("valid_from", rd.date);
           fd.append("valid_to", "");
           fd.append("file", rd.file);
           if (mappingIds[index]) fd.append("mapping_id", String(mappingIds[index]));
@@ -1915,8 +1993,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       setContacts(d.contacts);
       // Draf lama (sebelum rekening boleh lebih dari satu) tidak punya kolom
       // ini. Dibaca sebagai satu rekening kosong, bukan dibiarkan undefined.
-      setBanks((d.banks ?? [stripBank(emptyBankAccount())]).map((b) => ({ ...b, passbook: null, statement: null })));
-      setRows(d.rows.map((r) => ({ ...r, docFile: null, doc2File: null })));
+      setBanks((d.banks ?? [stripBank(emptyBankAccount())]).map((b) => ({ ...emptyBankAccount(), ...b, passbook: null, statement: null })));
+      // Draft lama belum punya tanggal terbit surat; emptyRow mengisinya.
+      setRows(d.rows.map((r) => ({ ...emptyRow(r.taxCategory), ...r, docFile: null, doc2File: null })));
       setDocs(Object.fromEntries(Object.entries(d.docs).map(([k, v]) => [k, { ...v, file: null }])));
       setProvinceCode(d.provinceCode);
       setRegencyCode(d.regencyCode);
@@ -2736,14 +2815,28 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                   </Field>
                                 </div>
                               )}
-                              <div className="sm:col-span-2">
-                                <Field label={t("Kode Pajak dalam BOQ")} required>
-                                  <input className={inputCls} value={row.kodeBoq} onChange={(e) => setRow(i, { kodeBoq: e.target.value })} placeholder={t("mis. 24-100-01")} />
-                                  <p className="mt-1 text-xs text-zinc-500">
-                                    {t("Kode objek pajak untuk penerbitan bukti potong.")}
-                                  </p>
-                                </Field>
-                              </div>
+                              {/* Pembelian barang tidak dipotong PPh, jadi tidak
+                                  punya kode bukti potong — kolomnya disembunyikan
+                                  dan disimpan kosong. Kode dari Masterfile PPh
+                                  hanya CONTOH: tampil sebagai petunjuk, tidak
+                                  diisikan. */}
+                              {kodeBoqApplies(row.objectCategory) && (
+                                <div className="sm:col-span-2">
+                                  <Field label={t("Kode Bukti Potong Pajak / Kode Pajak BOQ")} required>
+                                    <input
+                                      className={inputCls}
+                                      value={row.kodeBoq}
+                                      onChange={(e) => setRow(i, { kodeBoq: e.target.value })}
+                                      placeholder={tf("mis. {kode}", { kode: ref?.kode_boq || "24-100-01" })}
+                                    />
+                                    <p className="mt-1 text-xs text-zinc-500">
+                                      {ref?.kode_boq
+                                        ? tf("Sesuai kode bukti potong yang dimiliki supplier. Contoh untuk objek pajak ini: {kode}.", { kode: ref.kode_boq })
+                                        : t("Sesuai kode bukti potong yang dimiliki supplier.")}
+                                    </p>
+                                  </Field>
+                                </div>
+                              )}
 
                             </div>
 
@@ -2947,6 +3040,18 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 />
                               )}
                             </Field>
+                            <Field label={t("Swift Code")} required>
+                              <input
+                                className={`${inputCls} font-mono`}
+                                value={bank.swiftCode}
+                                maxLength={11}
+                                onChange={(e) => setBank(i, { swiftCode: e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() })}
+                                placeholder={t("mis. CENAIDJA")}
+                              />
+                              <p className="mt-1 text-xs text-zinc-500">
+                                {t("Kode SWIFT/BIC bank, 8 atau 11 karakter — tertera di buku rekening atau situs bank.")}
+                              </p>
+                            </Field>
                             <Field label={t("Nama Bank (otomatis)")}>
                               <input
                                 className={`${inputCls} bg-jne-bg font-medium text-jne-navy`}
@@ -3092,7 +3197,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                               {ref && <span className="text-sm font-bold text-jne-red">{formatRate(ref.rate, ref.rate_note)}</span>}
                             </div>
                             <div className="mt-0.5 text-xs text-zinc-500">{path || <span className="text-zinc-300">{t("Belum lengkap")}</span>}</div>
-                            {row.kodeBoq && <div className="mt-0.5 text-xs text-zinc-400">Kode BOQ: {row.kodeBoq}</div>}
+                            {kodeBoqApplies(row.objectCategory) && row.kodeBoq && (
+                              <div className="mt-0.5 text-xs text-zinc-400">Kode BOQ: {row.kodeBoq}</div>
+                            )}
                           </div>
                         );
                       })}
@@ -3115,6 +3222,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           <SummaryItem label={t("Mata Uang")} value={b.currency} />
                           <SummaryItem label={t("Nama Pemilik Rekening")} value={b.accountName} />
                           <SummaryItem label={t("Nomor Rekening Bank")} value={b.accountNumber} />
+                          <SummaryItem label={t("Swift Code")} value={b.swiftCode} />
                           <SummaryItem label={t("Nama Bank (otomatis)")} value={makeNamaBank(b.bankGroup, b.accountNumber)} />
                           {/* Berkasnya tampil utuh di bagian Dokumen di bawah;
                               di sini cukup penanda sudah terlampir atau belum. */}
@@ -3196,19 +3304,28 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
                         {boqAttached.flatMap(({ row, index }) => {
                           const docsOfRow = [
-                            { type: row.docType, file: row.docFile, number: row.docNumber },
-                            ...(row.hasDoc2 && row.doc2File ? [{ type: row.doc2Type, file: row.doc2File, number: row.doc2Number }] : []),
+                            { type: row.docType, file: row.docFile, number: row.docNumber, date: row.docDate },
+                            ...(row.hasDoc2 && row.doc2File
+                              ? [{ type: row.doc2Type, file: row.doc2File, number: row.doc2Number, date: row.doc2Date }]
+                              : []),
                           ];
                           return docsOfRow.map((rd, di) => (
                             <li key={`boq-${index}-${di}`} className="rounded-lg border border-danger-100 bg-danger-50/40 px-3 py-2">
                               <div className="flex flex-wrap items-center gap-2 text-sm">
                                 <span className="font-medium text-jne-navy">{t(rd.type)}</span>
-                                <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">
-                                  BOQ {row.kodeBoq}
-                                </span>
+                                {kodeBoqApplies(row.objectCategory) && row.kodeBoq.trim() && (
+                                  <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">
+                                    BOQ {row.kodeBoq}
+                                  </span>
+                                )}
                                 {rd.number && (
                                   <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">
                                     No. {rd.number}
+                                  </span>
+                                )}
+                                {rd.date && (
+                                  <span className="text-xs text-zinc-500">
+                                    {t("Tanggal Terbit")}: {rd.date}
                                   </span>
                                 )}
                               </div>

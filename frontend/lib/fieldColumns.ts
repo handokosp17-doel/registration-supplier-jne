@@ -42,6 +42,7 @@ export const BANK_COLUMNS: { col: string; label: string }[] = [
   { col: "bank_currency", label: "Mata Uang" },
   { col: "bank_account_name", label: "Nama Pemilik Rekening" },
   { col: "bank_account_number", label: "Nomor Rekening Bank" },
+  { col: "bank_swift_code", label: "Swift Code" },
 ];
 
 /**
@@ -65,7 +66,7 @@ export const MAPPING_COLUMNS: { col: string; label: string }[] = [
   { col: "pph_reference_id", label: "Objek Pajak Supplier" },
   { col: "special_provision_id", label: "Sertifikat Khusus" },
   { col: "note", label: "Keterangan Objek Pajak" },
-  { col: "kode_boq", label: "Kode Pajak dalam BOQ" },
+  { col: "kode_boq", label: "Kode Bukti Potong Pajak / Kode Pajak BOQ" },
 ];
 
 /**

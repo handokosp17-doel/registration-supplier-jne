@@ -19,9 +19,12 @@ package vendor
 // dipakai form registrasi, supaya tidak ada dua daftar yang bisa berbeda.
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -104,7 +107,9 @@ var (
 	reTaxID = regexp.MustCompile(`^[A-Za-z0-9./ -]+$`)
 	// Nomor rekening: angka untuk bank Indonesia, huruf+angka untuk IBAN.
 	reAccountNo = regexp.MustCompile(`^[A-Za-z0-9]+$`)
-	reEmail     = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	// Huruf kecil diterima: disimpan sebagai huruf besar oleh NormalizeSwift.
+	reSwift = regexp.MustCompile(`(?i)^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$`)
+	reEmail = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 	// Angka persen, koma atau titik desimal, boleh diakhiri tanda %.
 	reRatePercent = regexp.MustCompile(`^\d{1,3}([.,]\d{1,4})?\s*%?$`)
 )
@@ -271,6 +276,14 @@ var rules = map[string]*FieldRule{
 	"bank.bank_country": {
 		Label: "Negara Bank", Input: InputSelect, Required: true, Source: SourceCountry,
 	},
+	"bank.bank_swift_code": {
+		// Data Model: Vendor Bank › Swift Code, Mandatory. 4 huruf kode bank,
+		// 2 huruf kode negara, 2 karakter kode lokasi, lalu 3 karakter kode
+		// cabang yang opsional — jadi 8 atau 11 karakter.
+		Label: "Swift Code", Input: InputText, Required: true, MinLen: 8, MaxLen: 11,
+		pattern: reSwift, patErr: "Swift Code terdiri dari 8 atau 11 huruf/angka: 4 huruf kode bank, 2 huruf kode negara, 2 karakter kode lokasi, dan 3 karakter kode cabang (opsional), mis. CENAIDJA",
+		Hint: "Kode SWIFT/BIC bank sesuai buku rekening, mis. CENAIDJA (BCA).",
+	},
 
 	// ---------- Contact person ----------
 	"contact.first_name": {
@@ -331,12 +344,74 @@ var rules = map[string]*FieldRule{
 		Hint: "Kosongkan untuk ikut kategori tabel, mis. PPh 23 atau PPh 4 (2).",
 	},
 	"mapping.kode_boq": {
-		// Wajib untuk setiap objek pajak: kodenya yang dipakai menerbitkan
-		// bukti potong. Formulir sudah lama menuntutnya; aturan ini menyamakan
-		// jalur lain (impor massal, input tim internal, perubahan data).
-		Label: "Kode Pajak dalam BOQ", Input: InputText, Required: true, MaxLen: 40,
+		// Wajib untuk setiap objek pajak yang dipotong PPh: kodenya yang dipakai
+		// menerbitkan bukti potong. Formulir sudah lama menuntutnya; aturan ini
+		// menyamakan jalur lain (impor massal, input tim internal, perubahan
+		// data). Pembelian barang dikecualikan — lihat KodeBoqApplies.
+		Label: "Kode Bukti Potong Pajak / Kode Pajak BOQ", Input: InputText, Required: true, MaxLen: 40,
 		Hint: "Sesuai kode bukti potong yang dimiliki supplier, mis. 24-100-01.",
 	},
+}
+
+// Kode Bukti Potong Pajak / Kode Pajak BOQ.
+//
+// Kodenya DIKETIK supplier — kode bukti potong yang ia pakai. Kolom kode_boq
+// di pph_reference (dari Masterfile PPh) hanya CONTOH yang ditampilkan di
+// samping isiannya, bukan nilai yang diisikan sistem.
+
+// KodeBoqApplies menjawab apakah objek pajak berkategori ini punya Kode BOQ.
+// Pembelian barang/material murni tidak dipotong PPh, jadi tidak ada bukti
+// potong dan kolomnya dibiarkan kosong. Cerminan kodeBoqApplies di frontend
+// (lib/taxObjects.ts) — keduanya harus sama.
+func KodeBoqApplies(objectCategory string) bool {
+	return !strings.HasPrefix(strings.ToLower(strings.TrimSpace(objectCategory)), "pembelian barang")
+}
+
+type queryRower interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// KodeBoqFor menghasilkan kode yang disimpan untuk satu objek pajak baru:
+// isian supplier — wajib dan diperiksa aturan mapping.kode_boq — atau kosong
+// untuk pembelian barang, apa pun isiannya.
+//
+// Dipakai jalur yang MEMBUAT objek pajak — formulir registrasi, input tim
+// internal, dan impor massal — supaya ketiganya menyimpan hal yang sama.
+func KodeBoqFor(q queryRower, referenceID int, typed string) (string, error) {
+	var kategori string
+	err := q.QueryRow(`SELECT object_category FROM pph_reference WHERE id = $1`, referenceID).Scan(&kategori)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("Objek pajak yang dipilih tidak ada di daftar")
+	}
+	if err != nil {
+		return "", errors.New("Gagal membaca daftar objek pajak")
+	}
+	if !KodeBoqApplies(kategori) {
+		return "", nil
+	}
+	if err := ValidateRuleValue("mapping.kode_boq", typed); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(typed), nil
+}
+
+// OrderedFixKeys mengurutkan key perbaikan supaya hasilnya tidak bergantung
+// pada urutan acak map: abjad, dengan Kode BOQ objek pajak paling akhir.
+// Objek pajak menentukan apakah kodenya boleh diisi (pembelian barang tidak),
+// jadi objek pajak yang diganti bersamaan harus sudah tersimpan lebih dulu.
+func OrderedFixKeys[T any](fields map[string]T) []string {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		bi, bj := strings.HasSuffix(keys[i], ".kode_boq"), strings.HasSuffix(keys[j], ".kode_boq")
+		if bi != bj {
+			return bj
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
 }
 
 // ruleKeyOf menerjemahkan key perbaikan menjadi key kanonik pada tabel rules.
@@ -565,14 +640,21 @@ const (
 	DocNonPKP = "Surat Keterangan Non PKP"
 	DocSPPKP  = "Surat Pengukuhan PKP (SPPKP)"
 
-	// Dua berkas yang wajib menempel pada SETIAP rekening bank.
+	// Berkas yang menempel pada SETIAP rekening bank: buku rekening wajib,
+	// surat pernyataan bank opsional.
 	DocPassbook      = "Buku Rekening / Rekening Koran"
 	DocBankStatement = "Surat Pernyataan Rekening dari Bank (Bermaterai)"
 )
 
 // BankDocTypes = dokumen yang wajib ada untuk tiap rekening, sama dengan
-// formulir registrasi (documentIssue: buku rekening dan surat pernyataan bank).
-var BankDocTypes = []string{DocPassbook, DocBankStatement}
+// formulir registrasi (documentIssue: buku rekening).
+var BankDocTypes = []string{DocPassbook}
+
+// BankOptionalDocTypes = dokumen rekening yang boleh dilampirkan tetapi tidak
+// menahan apa pun. Surat pernyataan bank tidak selalu bisa didapat supplier —
+// bank tidak wajib menerbitkannya — jadi buku rekening saja sudah cukup sebagai
+// bukti kepemilikan.
+var BankOptionalDocTypes = []string{DocBankStatement}
 
 // DocTypesFromRequiredDoc menerjemahkan kolom required_doc objek pajak menjadi
 // jenis dokumen yang diunggah. Cerminan docTypesFromRequiredDoc di formulir

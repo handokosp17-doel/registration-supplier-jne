@@ -39,6 +39,7 @@ const (
 	PermInternalCreate      = "internal_create"       // membuat supplier dari dalam (manual & impor massal)
 	PermSetupAging          = "setup_aging"           // menetapkan masa berlaku data vendor
 	PermSetupRelationship   = "setup_relationship"    // menetapkan Business Relationship
+	PermSetupPaymentTerms   = "setup_payment_terms"   // mengubah Payment Terms (default D014)
 )
 
 // PermissionDef = satu izin beserta penjelasannya untuk layar superadmin.
@@ -57,6 +58,7 @@ var Permissions = []PermissionDef{
 	{PermInternalCreate, "Internal Creation (Manual & Bulk)", "Membuat supplier dari dalam: isi manual dan impor Excel."},
 	{PermSetupAging, "Setup Aging", "Menetapkan masa berlaku data vendor yang sudah disetujui."},
 	{PermSetupRelationship, "Setup Business Relationship", "Menetapkan Business Relationship vendor."},
+	{PermSetupPaymentTerms, "Setup Payment Terms", "Mengubah Payment Terms vendor (default D014 = 14 hari)."},
 }
 
 // KnownPermission menjawab apakah key adalah izin yang dikenal.
@@ -106,20 +108,22 @@ func (r RoleDef) Has(perm string) bool {
 // DefaultRoleDefs = role bawaan, sesuai tabel role yang disusun tim
 // Procurement (Suggest role.xlsx).
 func DefaultRoleDefs() []RoleDef {
-	procurement := []string{PermApproveEditRequest, PermInternalCreate, PermSetupAging, PermSetupRelationship}
+	procurement := []string{PermApproveEditRequest, PermInternalCreate, PermSetupAging, PermSetupRelationship, PermSetupPaymentTerms}
+	// Payment Terms juga urusan Treasury: merekalah yang membayar.
+	treasury := []string{PermSetupPaymentTerms}
 	return []RoleDef{
 		{Key: "procurement", Name: "PIC Procurement", Level: LevelPIC, Department: "procurement", Builtin: true,
 			Permissions: append([]string{PermVerify, PermEditInternal}, procurement...)},
 		{Key: "tax", Name: "PIC Tax", Level: LevelPIC, Department: "tax", Builtin: true,
 			Permissions: []string{PermVerify, PermEditInternal}},
 		{Key: "treasury", Name: "PIC Treasury", Level: LevelPIC, Department: "treasury", Builtin: true,
-			Permissions: []string{PermVerify, PermEditInternal}},
+			Permissions: append([]string{PermVerify, PermEditInternal}, treasury...)},
 		{Key: "head_procurement", Name: "Head Department Procurement", Level: LevelHead, Department: "procurement", Builtin: true,
 			Permissions: append([]string{PermVerify, PermApproveEditInternal}, procurement...)},
 		{Key: "head_tax", Name: "Head Department Tax", Level: LevelHead, Department: "tax", Builtin: true,
 			Permissions: []string{PermVerify, PermApproveEditInternal}},
 		{Key: "head_treasury", Name: "Head Department Treasury", Level: LevelHead, Department: "treasury", Builtin: true,
-			Permissions: []string{PermVerify, PermApproveEditInternal}},
+			Permissions: append([]string{PermVerify, PermApproveEditInternal}, treasury...)},
 	}
 }
 

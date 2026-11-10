@@ -50,9 +50,9 @@ func TestDocNeedsForChange(t *testing.T) {
 		{"Sertifikat Khusus dilepas", map[string]string{"mapping.3.special_provision_id": ""}, ""},
 		{"rekening baru", map[string]string{
 			"bank.baru1.bank_group": "BRI", "bank.baru1.bank_account_number": "999",
-		}, DocPassbook + "|bank.baru1, " + DocBankStatement + "|bank.baru1"},
+		}, DocPassbook + "|bank.baru1"},
 		{"nomor rekening diganti", map[string]string{"bank.7.bank_account_number": "654321"},
-			DocPassbook + "|bank.7, " + DocBankStatement + "|bank.7"},
+			DocPassbook + "|bank.7"},
 		{"nama pemilik rekening diganti", map[string]string{"bank.7.bank_account_name": "PT Lain"}, ""},
 	}
 	for _, k := range kasus {
@@ -77,7 +77,8 @@ func TestDocNeedsForeignToIndonesia(t *testing.T) {
 // bukan dokumen baru di sampingnya.
 func TestDocNeedReplacesExistingBankDoc(t *testing.T) {
 	ns := DocNeedsForChange(vendorUji(), map[string]string{"bank.7.bank_account_number": "654321"}, nil, nil)
-	if len(ns) != 2 || ns[0].ReplaceDocID != 5 || ns[1].ReplaceDocID != 6 {
+	// Surat pernyataan bank (dokumen 6) opsional: tidak ikut dituntut.
+	if len(ns) != 1 || ns[0].ReplaceDocID != 5 {
 		t.Fatalf("dapat %+v", ns)
 	}
 	if docNeedMet(ns[0], []proposal{{Key: "document.5", StoredName: "x"}}) == nil {
