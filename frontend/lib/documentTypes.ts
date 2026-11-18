@@ -83,3 +83,17 @@ export const ISSUED_DATE_REQUIRED = ["NIB", "Surat PKS", "Surat Penawaran Harga"
 export function issuedDateRequired(docType: string): boolean {
   return ISSUED_DATE_REQUIRED.includes(docType.trim());
 }
+
+/**
+ * Keputusan UAT 2026-11-18: untuk sementara SETIAP dokumen wajib menyebut
+ * nomornya. Masih akan diputuskan apakah cukup NPWP saja — bila ya, ubah ke
+ * false. Cerminan docNumberWajibSemua di server (vendor/rules.go); keduanya
+ * harus diubah bersama.
+ */
+export const DOC_NUMBER_WAJIB_SEMUA = true;
+
+/** Apakah dokumen berjenis ini wajib bernomor? */
+export function docNumberRequired(docType: string): boolean {
+  if (DOC_NUMBER_WAJIB_SEMUA) return true;
+  return docType.trim().toLowerCase() === "npwp";
+}

@@ -27,9 +27,12 @@
 //
 // Dokumen opsional (mis. Akta Pendirian) ditambahkan lewat "Tambah dokumen
 // lain" — dulu jalannya lewat sheet dokumen di berkas impor. Pilihannya daftar
-// jenis dokumen yang sama dengan formulir, ditambah jenis yang dibuat
-// superadmin, dikurangi yang sudah ada di kartu: jenis yang sudah ada cukup
-// diganti berkasnya, bukan ditambah kembar.
+// jenis dokumen yang sama dengan formulir (termasuk Surat PKS & Penawaran
+// Harga), ditambah jenis yang dibuat superadmin, dikurangi yang sudah ada di
+// kartu: jenis yang sudah ada cukup diganti berkasnya, bukan ditambah kembar —
+// kecuali PKS/Penawaran yang memang bisa lebih dari satu. Yang tidak ada di
+// daftar dipilih lewat "Lainnya", lalu namanya diketik — sama dengan formulir
+// supplier.
 //
 // Dokumen di luar daftar wajib (yang opsional, atau baris lama dari impor
 // sebelum ini) tampil di bawahnya dan bisa diganti berkasnya. Menghapus tidak
@@ -38,7 +41,7 @@
 import { useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
 import { Permission, RequiredDocSlot, VendorDocument } from "@/lib/types";
-import { DOC_TYPES, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
+import { ALL_DOC_TYPES, BOQ_DOC_TYPES, docNumberRequired, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 import { useOptions } from "@/lib/options";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
 
@@ -82,11 +85,12 @@ export default function StaffDocumentsCard({
   const kurang = rows.filter((r) => r.slot && !r.slot.optional && !r.doc?.stored_name).length;
   // Dokumen rekening tidak ditawarkan: keduanya selalu sudah ada per rekening.
   const bankDocs = required.filter((r) => r.bank_account_id !== null).map((r) => r.doc_type);
-  const opsional = [...DOC_TYPES, ...docOptions.map((o) => o.code)].filter(
+  const dikenal = [...ALL_DOC_TYPES, ...docOptions.map((o) => o.code)];
+  const opsional = dikenal.filter(
     (t, i, all) =>
       all.findIndex((x) => sameType(x, t)) === i &&
       !bankDocs.some((b) => sameType(b, t)) &&
-      !rows.some((r) => sameType(r.docType, t))
+      (BOQ_DOC_TYPES.some((b) => sameType(b, t)) || !rows.some((r) => sameType(r.docType, t)))
   );
 
   const kirim = async (form: FormData) => {
@@ -146,7 +150,7 @@ export default function StaffDocumentsCard({
         )}
       </div>
 
-      {boleh && opsional.length > 0 && <AddDocument types={opsional} onSubmit={kirim} />}
+      {boleh && <AddDocument types={opsional} known={dikenal} onSubmit={kirim} />}
     </section>
   );
 }
@@ -264,15 +268,38 @@ function DocRow({
   );
 }
 
-/** Tambah satu dokumen opsional: pilih jenisnya, lalu formulir unggah yang sama. */
-function AddDocument({ types, onSubmit }: { types: string[]; onSubmit: (form: FormData) => Promise<void> }) {
+/** Pilihan "Lainnya": nama dokumennya diketik sendiri. */
+const LAINNYA = "__lainnya__";
+/** Batas panjang nama — sama dengan maxDocTypeLen di backend. */
+const NAMA_MAX = 120;
+
+/**
+ * Tambah satu dokumen: pilih jenisnya dari daftar, atau "Lainnya" lalu ketik
+ * namanya, kemudian formulir unggah yang sama.
+ */
+function AddDocument({
+  types,
+  known,
+  onSubmit,
+}: {
+  types: string[];
+  /** Semua nama yang dikenal sistem — tidak boleh diketik lewat "Lainnya". */
+  known: string[];
+  onSubmit: (form: FormData) => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const [jenis, setJenis] = useState("");
+  const [nama, setNama] = useState("");
 
   const tutup = () => {
     setOpen(false);
     setJenis("");
+    setNama("");
   };
+
+  const lainnya = jenis === LAINNYA;
+  const docType = lainnya ? nama.trim() : jenis;
+  const namaResmi = lainnya && known.some((k) => sameType(k, docType));
 
   if (!open) {
     return (
@@ -301,12 +328,33 @@ function AddDocument({ types, onSubmit }: { types: string[]; onSubmit: (form: Fo
               {t}
             </option>
           ))}
+          <option value={LAINNYA}>Lainnya (ketik nama dokumen)</option>
         </select>
       </label>
+      {lainnya && (
+        <label className="mt-2 block text-[11px] font-semibold text-zinc-600">
+          Nama dokumen<span className="text-jne-red"> *</span>
+          <input
+            value={nama}
+            maxLength={NAMA_MAX}
+            onChange={(e) => setNama(e.target.value)}
+            placeholder="mis. Sertifikat ISO 9001"
+            className="mt-1 w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-xs text-jne-navy focus:border-jne-navy focus:outline-none"
+          />
+          {namaResmi && (
+            <span className="mt-1 block font-semibold text-jne-red">
+              &quot;{docType}&quot; ada di daftar dokumen sistem — pilih dari daftar di atas.
+            </span>
+          )}
+        </label>
+      )}
       {jenis ? (
         <UploadForm
           key={jenis}
-          row={{ key: "baru", docType: jenis, slot: null, doc: null }}
+          row={{ key: "baru", docType, slot: null, doc: null }}
+          blocked={
+            lainnya && !docType ? "Tulis nama dokumennya dulu." : namaResmi ? "Pilih jenis ini dari daftar." : ""
+          }
           onCancel={tutup}
           onSubmit={async (form) => {
             await onSubmit(form);
@@ -335,10 +383,13 @@ function AddDocument({ types, onSubmit }: { types: string[]; onSubmit: (form: Fo
  */
 function UploadForm({
   row,
+  blocked = "",
   onCancel,
   onSubmit,
 }: {
   row: Row;
+  /** Alasan belum boleh disimpan (mis. nama "Lainnya" belum diketik). */
+  blocked?: string;
   onCancel: () => void;
   onSubmit: (form: FormData) => Promise<void>;
 }) {
@@ -358,7 +409,9 @@ function UploadForm({
   const sampaiWajib = skb || !!slot?.valid_to_required;
 
   const simpan = async () => {
+    if (blocked) return setError(blocked);
     if (!file) return setError("Pilih berkasnya dulu.");
+    if (docNumberRequired(row.docType) && !nomor.trim()) return setError("Nomor dokumen wajib diisi.");
     if (terbitWajib && !dari) return setError("Tanggal Terbit wajib diisi untuk dokumen ini.");
     if (dariWajib && !dari) return setError("Berlaku Dari wajib diisi untuk dokumen ini.");
     if (sampaiWajib && !sampai) return setError("Berlaku Sampai wajib diisi untuk dokumen ini.");
@@ -390,7 +443,7 @@ function UploadForm({
     <div className="mt-2.5 rounded-lg border border-jne-border bg-jne-bg/40 p-3">
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="text-[11px] font-semibold text-zinc-600">
-          Nomor dokumen
+          Nomor dokumen{docNumberRequired(row.docType) && <span className="text-jne-red"> *</span>}
           <input value={nomor} onChange={(e) => setNomor(e.target.value)} className={`mt-1 ${input}`} />
         </label>
         <label className="text-[11px] font-semibold text-zinc-600">

@@ -38,6 +38,9 @@ func Seed() {
 	}
 	grantOnce("staff_roles + setup_payment_terms (2026-11-10)", workflow.PermSetupPaymentTerms,
 		"procurement", "head_procurement", "treasury", "head_treasury")
+	// Payment Terms hanya diatur Procurement (dan admin) — Treasury tidak.
+	revokeOnce("staff_roles - setup_payment_terms treasury (2026-11-10)", workflow.PermSetupPaymentTerms,
+		"treasury", "head_treasury")
 }
 
 // grantOnce menambahkan izin baru ke role bawaan yang SUDAH ada di database.
@@ -62,6 +65,31 @@ func grantOnce(name, perm string, keys ...string) {
 	if _, err := database.DB.Exec(`UPDATE staff_roles SET permissions = array_append(permissions, $1)
 		WHERE key = ANY($2) AND builtin AND NOT ($1 = ANY(permissions))`, perm, pq.Array(keys)); err != nil {
 		log.Printf("roles: izin %s gagal ditambahkan ke role bawaan: %v", perm, err)
+		_, _ = database.DB.Exec(`DELETE FROM data_fixes WHERE name = $1`, name)
+	}
+}
+
+// revokeOnce kebalikan grantOnce: mencabut sebuah izin dari role bawaan yang
+// sudah ada, sekali saja. Bila superadmin kemudian memberikannya lagi lewat
+// Role & Akses, restart tidak mencabutnya ulang.
+func revokeOnce(name, perm string, keys ...string) {
+	if _, err := database.DB.Exec(`CREATE TABLE IF NOT EXISTS data_fixes (
+		name TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		log.Printf("roles: data_fixes tidak bisa dibuat, izin %s tidak dicabut: %v", perm, err)
+		return
+	}
+	res, err := database.DB.Exec(`INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, name)
+	if err != nil {
+		log.Printf("roles: izin %s tidak dicabut: %v", perm, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return // sudah pernah
+	}
+	if _, err := database.DB.Exec(`UPDATE staff_roles SET permissions = array_remove(permissions, $1)
+		WHERE key = ANY($2) AND builtin`, perm, pq.Array(keys)); err != nil {
+		log.Printf("roles: izin %s gagal dicabut dari role bawaan: %v", perm, err)
 		_, _ = database.DB.Exec(`DELETE FROM data_fixes WHERE name = $1`, name)
 	}
 }

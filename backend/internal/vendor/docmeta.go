@@ -73,7 +73,7 @@ func readPlainDocMeta(c *gin.Context) *docMeta {
 // yang sedang diajukan mewajibkan tanggal berakhir (mis. objek pajak baru yang
 // bermasa berlaku), di luar yang sudah dituntut data vendornya sekarang.
 func (m docMeta) check(v *model.Vendor, docType string, toRequired bool) error {
-	if err := ValidateDocNumber(docType, m.Number); err != nil {
+	if err := RequireDocNumber(docType, m.Number); err != nil {
 		return err
 	}
 	if _, err := parseDate(m.ValidFrom); err != nil {

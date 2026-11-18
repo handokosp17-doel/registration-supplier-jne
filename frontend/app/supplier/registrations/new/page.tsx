@@ -23,7 +23,7 @@ import { clearDraft, describeSavedAt, draftKey, formatSavedAt, loadDraft, saveDr
 import SearchableSelect, { OTHER } from "@/components/SearchableSelect";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
-import { BOQ_DOC_TYPES, DOC_TYPES, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
+import { BOQ_DOC_TYPES, DOC_TYPES, docNumberRequired, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 import { apiFetch } from "@/lib/apiBase";
 
 // Jenis surat yang menyertai Kode BOQ (pilih salah satu per objek pajak).
@@ -123,7 +123,7 @@ const ADDRESS_TYPES: Option[] = [
   { code: "Personal", name: "Personal" },
 ];
 
-const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Legal", "Operational", "Director"].map((v) => ({
+const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Legal", "Operational", "Director"].map((v) => ({
   code: v,
   name: v,
 }));
@@ -166,6 +166,17 @@ interface BankAccount {
 
 /** SWIFT/BIC: 4 huruf bank, 2 huruf negara, 2 huruf/angka lokasi, 3 opsional cabang. */
 const SWIFT_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+/**
+ * Alasan persis Swift Code ditolak, bukan satu kalimat umum: "8 atau 11
+ * huruf/angka" saja membuat orang yang mengetik 11 karakter bingung kenapa
+ * ditolak — padahal yang salah 6 karakter pertamanya, yang wajib huruf.
+ */
+function swiftCodeProblem(code: string): "" | "length" | "letters" {
+  if (code.length !== 8 && code.length !== 11) return "length";
+  if (!/^[A-Z]{6}/.test(code)) return "letters";
+  return SWIFT_RE.test(code) ? "" : "letters";
+}
 
 const emptyBankAccount = (): BankAccount => ({
   bankGroup: "",
@@ -271,10 +282,37 @@ interface DocEntry {
 }
 const emptyDoc: DocEntry = { checked: false, file: null, validFrom: "", validTo: "", documentNumber: "" };
 
+/**
+ * Dokumen tambahan. Jenisnya dipilih dari daftar dokumen sistem yang belum
+ * punya kartu di formulir ini (termasuk Surat PKS & Penawaran Harga); bila tidak
+ * ada di daftar, supplier memilih "Lainnya" lalu mengetik namanya sendiri, yang
+ * disimpan apa adanya sebagai jenis dokumen. Jenis dan berkas wajib; nomor dan
+ * kedua tanggal diisi bila dokumennya memang punya (atau bila jenisnya
+ * menuntut, mis. Tanggal Terbit untuk NIB/PKS).
+ */
+interface OtherDoc {
+  /** Jenis dari daftar, OTHER = "Lainnya" (nama diketik di `name`), "" = belum dipilih. */
+  kind: string;
+  name: string;
+  file: File | null;
+  number: string;
+  issued: string;
+  expires: string;
+}
+const emptyOtherDoc = (): OtherDoc => ({ kind: "", name: "", file: null, number: "", issued: "", expires: "" });
+/** Jenis dokumen yang dikirim: pilihan daftar, atau nama ketikan bila "Lainnya". */
+const otherDocType = (d: OtherDoc | DraftOtherDoc) => (d.kind === OTHER ? d.name.trim() : d.kind);
+/** Berkas per rekening — kartunya sendiri, jadi namanya tidak boleh dipakai Dokumen Lainnya. */
+const BANK_DOC_NAMES = ["Buku Rekening / Rekening Koran", "Surat Pernyataan Rekening dari Bank (Bermaterai)"];
+/** Batas panjang nama — sama dengan maxDocTypeLen di backend/internal/vendor/document.go. */
+const OTHER_DOC_NAME_MAX = 120;
+
 // Label, placeholder & kewajiban field "Nomor Dokumen" per jenis dokumen — mengikuti
 // identitas/nomor resmi yang melekat pada tiap dokumen (NPWP, NIK, NIB, Nomor Akta, dst.).
-// Surat Pernyataan Software License sering dibuat vendor kecil tanpa nomor surat resmi,
-// jadi field-nya dibuat opsional; semua jenis dokumen lain wajib diisi.
+// Kewajibannya sendiri tidak lagi ditulis per jenis: sejak UAT 2026-11-18 SEMUA
+// dokumen wajib bernomor, dan aturannya satu tempat — docNumberRequired
+// (lib/documentTypes.ts), cerminan vendor/rules.go. `required` di tabel ini
+// hanya kewajiban LAMA, disimpan untuk bila keputusannya dikembalikan.
 // `digits` = panjang persis nomornya, bila nomor itu memang punya panjang baku.
 // NIK selalu 16 angka dan NIB selalu 13; nomor surat dan nomor akta tidak punya
 // bentuk baku sama sekali, jadi keduanya dibiarkan bebas.
@@ -282,7 +320,7 @@ const DOC_NUMBER_INFO: Record<
   string,
   { label: string; placeholder: string; required: boolean; digits?: number }
 > = {
-  "NPWP": { label: "Nomor NPWP", placeholder: "15 atau 16 digit", required: true },
+  "NPWP": { label: "Nomor NPWP", placeholder: "16 digit", required: true },
   "KTP": { label: "NIK sesuai KTP yang diunggah", placeholder: "16 digit", required: true, digits: 16 },
   "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", required: true, digits: 13 },
   "Akta Pendirian": { label: "Nomor Akta / SK Kemenkumham", placeholder: "mis. No. Akta ... / AHU-XXXXX...", required: true },
@@ -292,11 +330,14 @@ const DOC_NUMBER_INFO: Record<
   "SKET Legalisir KPP": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP...", required: true },
   "Bukti Setor PPh 0,5%": { label: "NTPN / NTPB", placeholder: "16 digit alfanumerik", required: true },
   "SKB PPh 23 (Legalisir KPP)": { label: "Nomor SKB", placeholder: "SKB-xxx/...", required: true },
-  "Surat Pernyataan Software License": { label: "Nomor Surat (bila ada)", placeholder: "Opsional bila vendor tidak memberi nomor surat", required: false },
-  "Form DGT": { label: "Nomor Referensi (bila ada)", placeholder: "Opsional", required: false },
-  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": { label: "Nomor Referensi (bila ada)", placeholder: "Opsional", required: false },
+  "Surat Pernyataan Software License": { label: "Nomor Surat", placeholder: "Nomor surat pernyataan", required: false },
+  "Form DGT": { label: "Nomor Referensi", placeholder: "Nomor referensi Form DGT", required: false },
+  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": { label: "Nomor Referensi", placeholder: "Nomor referensi SKD / COR", required: false },
 };
-const docNumberInfo = (t: string) => DOC_NUMBER_INFO[t] ?? { label: "Nomor Dokumen", placeholder: "", required: true };
+const docNumberInfo = (t: string) => {
+  const info = DOC_NUMBER_INFO[t] ?? { label: "Nomor Dokumen", placeholder: "", required: true };
+  return { ...info, required: info.required || docNumberRequired(t) };
+};
 
 const inputBase =
   "rounded-lg border border-jne-border bg-white px-3 py-2.5 text-sm text-zinc-800 shadow-sm transition-all duration-200 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20 placeholder:text-zinc-400";
@@ -372,6 +413,7 @@ type FormState = typeof INITIAL_FORM;
 
 type DraftRow = Omit<MappingRow, "docFile" | "doc2File">;
 type DraftDoc = Omit<DocEntry, "file">;
+type DraftOtherDoc = Omit<OtherDoc, "file">;
 type DraftBank = Omit<BankAccount, "passbook" | "statement">;
 
 interface DraftData {
@@ -381,6 +423,8 @@ interface DraftData {
   banks: DraftBank[];
   rows: DraftRow[];
   docs: Record<string, DraftDoc>;
+  /** Draf lama belum punya ini. */
+  otherDocs?: DraftOtherDoc[];
   provinceCode: string;
   regencyCode: string;
   districtCode: string;
@@ -417,6 +461,14 @@ const stripBank = (b: BankAccount): DraftBank => ({
   swiftCode: b.swiftCode,
 });
 
+const stripOtherDoc = (d: OtherDoc): DraftOtherDoc => ({
+  kind: d.kind,
+  name: d.name,
+  number: d.number,
+  issued: d.issued,
+  expires: d.expires,
+});
+
 const stripDoc = (d: DocEntry): DraftDoc => ({
   checked: d.checked,
   validFrom: d.validFrom,
@@ -432,6 +484,7 @@ const PRISTINE_DRAFT = JSON.stringify({
   banks: [stripBank(emptyBankAccount())],
   rows: [stripRow(emptyRow("Badan"))],
   docs: {},
+  otherDocs: [],
   provinceCode: "",
   regencyCode: "",
   districtCode: "",
@@ -636,6 +689,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const [docs, setDocs] = useState<Record<string, DocEntry>>({});
 
   const getDoc = (t: string): DocEntry => docs[t] ?? emptyDoc;
+  const [otherDocs, setOtherDocs] = useState<OtherDoc[]>([]);
+  const setOtherDoc = (i: number, patch: Partial<OtherDoc>) =>
+    setOtherDocs((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const setDoc = (t: string, patch: Partial<DocEntry>) =>
     setDocs((d) => ({ ...d, [t]: { ...(d[t] ?? emptyDoc), ...patch } }));
 
@@ -891,6 +947,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   // mewajibkannya berarti mereka tidak akan pernah bisa mendaftar.
   // Jenis dokumen tambahan superadmin — yang tidak ada di daftar bawaan.
   const customDocs = docTypeList.map((o) => o.code).filter((d) => !DOC_TYPES.includes(d));
+  // Nama yang tidak boleh dipakai Dokumen Lainnya: semua jenis yang dikenal sistem.
+  const namaDokumenResmi = new Set(
+    [...DOC_TYPES, ...BOQ_DOC_TYPES, ...customDocs, ...BANK_DOC_NAMES].map((d) => d.toLowerCase()),
+  );
   const requiredDocs = new Set<string>();
   const optionalDocs = new Set<string>();
 
@@ -966,6 +1026,15 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
 
   // Dokumen level vendor yang tampil — wajib maupun opsional.
   const visibleDocs = docTypeList.map((o) => o.code).filter((t) => requiredDocs.has(t) || optionalDocs.has(t));
+  // Pilihan "Tambah Dokumen": semua jenis yang dikenal sistem, kecuali yang
+  // sudah punya kartu sendiri di atas (wajib/opsional) dan berkas rekening.
+  // Surat PKS & Penawaran Harga tetap ditawarkan — boleh lebih dari satu.
+  const otherDocChoices = [...docTypeList.map((o) => o.code), ...DOC_TYPES, ...BOQ_DOC_TYPES].filter(
+    (d, i, all) =>
+      all.findIndex((x) => x.toLowerCase() === d.toLowerCase()) === i &&
+      !visibleDocs.some((v) => v.toLowerCase() === d.toLowerCase()) &&
+      !BANK_DOC_NAMES.includes(d),
+  );
 
   const isIssuedDateOnlyDoc = (t: string) => DOCS_ISSUED_DATE_ONLY.has(t);
   const isExpiryDoc = (t: string) => DOCS_NEED_EXPIRY.has(t) || validityRequiredDocs.has(t);
@@ -1214,6 +1283,99 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
    * jenis suratnya dipilih supplier, dan satu objek pajak boleh melampirkan
    * dua surat sekaligus.
    */
+  // Dokumen pendukung lainnya — yang tidak ada di daftar sistem. Satu kartu
+  // per dokumen, ditambah sendiri oleh supplier; semuanya opsional.
+  const renderOtherDocs = () => (
+    <div key="other-docs" className="rounded-xl border border-jne-border bg-white p-3.5">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-jne-navy">
+        {t("Dokumen Pendukung Lainnya")}
+        <span className="rounded-full bg-jne-bg px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">{t("Opsional")}</span>
+      </div>
+      <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+        {t("Pilih jenis dokumennya dari daftar. Bila tidak ada, pilih \"Lainnya\" lalu tulis nama dokumennya sendiri, mis. sertifikat ISO atau company profile.")}
+      </p>
+
+      {otherDocs.map((od, i) => {
+        // Jenis yang sudah dipilih kartu lain tidak ditawarkan lagi, kecuali
+        // Surat PKS & Penawaran Harga yang memang bisa lebih dari satu.
+        const pilihan = otherDocChoices.filter(
+          (d) => d === od.kind || BOQ_DOC_TYPES.includes(d) || !otherDocs.some((x, j) => j !== i && x.kind === d),
+        );
+        const terbitWajib = od.kind !== OTHER && issuedDateRequired(od.kind);
+        const masaWajib = od.kind !== OTHER && validFromRequired(od.kind);
+        return (
+        <div key={`other-doc-${i}`} className="mt-3 rounded-lg border border-jne-border/70 bg-jne-bg/30 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-jne-navy">{tf("Dokumen Tambahan #{n}", { n: i + 1 })}</span>
+            <button
+              type="button"
+              onClick={() => setOtherDocs((ds) => ds.filter((_, j) => j !== i))}
+              className="text-[11px] font-semibold text-jne-red hover:underline"
+            >
+              {t("Hapus")}
+            </button>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t("Jenis Dokumen")} required>
+              <SearchableSelect
+                options={pilihan.map((d) => ({ value: d, label: t(d) }))}
+                selected={od.kind}
+                displayLabel={od.kind === OTHER ? t("Lainnya") : undefined}
+                onSelect={(v) => setOtherDoc(i, { kind: v, name: v === OTHER ? od.name : "" })}
+                placeholder={t("Pilih jenis dokumen…")}
+                allowOther
+              />
+              {od.kind === OTHER && (
+                <input
+                  type="text"
+                  className={`${inputCls} mt-2`}
+                  maxLength={OTHER_DOC_NAME_MAX}
+                  placeholder={t("Nama dokumen, mis. Sertifikat ISO 9001")}
+                  value={od.name}
+                  onChange={(e) => setOtherDoc(i, { name: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label={t("Berkas")} required>
+              <FilePicker
+                accept={FILE_ACCEPT}
+                className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-2 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+                onPick={(f) => setOtherDoc(i, { file: f })}
+              />
+              <FilePreview file={od.file} />
+            </Field>
+            <Field label={t("No. Dokumen")} required={docNumberRequired(otherDocType(od))}>
+              <input
+                type="text"
+                className={inputCls}
+                value={od.number}
+                onChange={(e) => setOtherDoc(i, { number: e.target.value })}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("Tanggal Terbit")} required={terbitWajib || masaWajib}>
+                <input type="date" className={inputCls} value={od.issued} onChange={(e) => setOtherDoc(i, { issued: e.target.value })} />
+              </Field>
+              <Field label={t("Tanggal Berakhir")} required={masaWajib}>
+                <input type="date" className={inputCls} value={od.expires} onChange={(e) => setOtherDoc(i, { expires: e.target.value })} />
+              </Field>
+            </div>
+          </div>
+          <p className="mt-1 text-[11px] text-zinc-400">{t("Kosongkan Tanggal Berakhir bila dokumennya tidak punya masa berlaku.")}</p>
+        </div>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={() => setOtherDocs((ds) => [...ds, emptyOtherDoc()])}
+        className="mt-3 rounded-lg border border-dashed border-jne-navy/40 px-3 py-2 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg"
+      >
+        + {t("Tambah Dokumen")}
+      </button>
+    </div>
+  );
+
   const renderBoqDocRow = ({ row, index }: { row: MappingRow; index: number }) => {
     const adaBerkas = Boolean(row.docFile);
     const objek = [
@@ -1424,6 +1586,34 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       }
     }
 
+    // Dokumen pendukung lainnya: nama dan berkas wajib. Nama yang sama dengan
+    // dokumen yang sudah dikenal sistem ditolak — dokumen itu punya kartunya
+    // sendiri, lengkap dengan aturan nomor dan tanggalnya.
+    for (const [i, od] of otherDocs.entries()) {
+      if (!od.kind) return tf("Jenis dokumen untuk Dokumen Tambahan #{n} wajib dipilih.", { n: i + 1 });
+      const nama = otherDocType(od);
+      if (!nama) return tf("Nama dokumen untuk Dokumen Tambahan #{n} wajib diisi.", { n: i + 1 });
+      // "Lainnya" hanya untuk yang tidak ada di daftar: nama yang dikenal
+      // sistem dipilih dari daftarnya (atau diunggah lewat kartunya sendiri),
+      // supaya aturan nomor dan tanggalnya ikut berlaku.
+      if (od.kind === OTHER && namaDokumenResmi.has(nama.toLowerCase())) {
+        return tf('"{doc}" ada di daftar dokumen sistem — pilih dari daftar atau unggah lewat kartunya sendiri, bukan lewat "Lainnya".', { doc: nama });
+      }
+      if (!od.file) return tf('Berkas untuk "{doc}" belum dipilih.', { doc: nama });
+      if (docNumberRequired(nama) && !od.number.trim()) {
+        return tf('Nomor dokumen untuk "{doc}" wajib diisi.', { doc: nama });
+      }
+      if (od.kind !== OTHER && (issuedDateRequired(od.kind) || validFromRequired(od.kind)) && !od.issued) {
+        return tf('Dokumen "{doc}": Tanggal Terbit wajib diisi.', { doc: nama });
+      }
+      if (od.kind !== OTHER && validFromRequired(od.kind) && !od.expires) {
+        return tf('Dokumen "{doc}": Tanggal Berakhir wajib diisi.', { doc: nama });
+      }
+      if (od.issued && od.expires && od.expires < od.issued) {
+        return tf('Dokumen "{doc}": Tanggal Berakhir tidak boleh sebelum Tanggal Terbit.', { doc: nama });
+      }
+    }
+
     return null;
   };
 
@@ -1522,8 +1712,17 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         if (!b.accountNumber.trim()) return tf("{label} wajib diisi.", { label: t("Nomor Rekening") + lbl });
         if (!b.swiftCode.trim()) return tf("{label} wajib diisi.", { label: t("Swift Code") + lbl });
         // Sama dengan aturan bank.bank_swift_code di server.
-        if (!SWIFT_RE.test(b.swiftCode.trim())) {
-          return tf("{label} terdiri dari 8 atau 11 huruf/angka (mis. CENAIDJA).", { label: t("Swift Code") + lbl });
+        const swiftSalah = swiftCodeProblem(b.swiftCode.trim());
+        if (swiftSalah === "length") {
+          return tf("{label} harus 8 atau 11 karakter, sekarang {n} karakter (mis. CENAIDJA atau CENAIDJAXXX).", {
+            label: t("Swift Code") + lbl,
+            n: b.swiftCode.trim().length,
+          });
+        }
+        if (swiftSalah === "letters") {
+          return tf("{label}: 6 karakter pertama harus huruf — 4 huruf kode bank + 2 huruf kode negara (mis. CENA + ID). Angka hanya boleh mulai karakter ke-7.", {
+            label: t("Swift Code") + lbl,
+          });
         }
         // Buku rekeningnya diperiksa saat kirim, bersama dokumen lain di langkah 5.
       }
@@ -1835,6 +2034,24 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         }
       }
 
+      // Dokumen pendukung lainnya — namanya sendiri menjadi jenis dokumennya.
+      for (const od of otherDocs) {
+        if (!od.file) continue;
+        const fd = new FormData();
+        fd.append("doc_type", otherDocType(od));
+        fd.append("doc_number", od.number.trim());
+        fd.append("valid_from", od.issued);
+        fd.append("valid_to", od.expires);
+        fd.append("file", od.file);
+        try {
+          const up = await uploadDoc(data.id, fd);
+          if (up.ok) uploaded++;
+          else failed++;
+        } catch {
+          failed++;
+        }
+      }
+
       // Registrasi dibuat sebagai draft; setelah semua dokumen terupload barulah
       // dikirim ke antrean verifikasi supaya reviewer tidak menerima data setengah jadi.
       // Mode internal tidak mengirim ke antrean: barisnya sudah tercatat
@@ -1889,7 +2106,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     const hadFiles =
       rows.some((r) => r.docFile || (r.hasDoc2 && r.doc2File)) ||
       banks.some((b) => b.passbook || b.statement) ||
-      Object.values(docs).some((d) => d.file);
+      Object.values(docs).some((d) => d.file) ||
+      otherDocs.some((d) => d.file);
 
     return {
       hadFiles,
@@ -1900,6 +2118,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         banks: banks.map(stripBank),
         rows: rows.map(stripRow),
         docs: Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, stripDoc(v)])),
+        otherDocs: otherDocs.map(stripOtherDoc),
         provinceCode,
         regencyCode,
         districtCode,
@@ -1997,6 +2216,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       // Draft lama belum punya tanggal terbit surat; emptyRow mengisinya.
       setRows(d.rows.map((r) => ({ ...emptyRow(r.taxCategory), ...r, docFile: null, doc2File: null })));
       setDocs(Object.fromEntries(Object.entries(d.docs).map(([k, v]) => [k, { ...v, file: null }])));
+      // Draf sebelum ada daftar pilihan hanya punya nama ketikan → "Lainnya".
+      setOtherDocs(
+        (d.otherDocs ?? []).map((o) => ({ ...emptyOtherDoc(), ...o, kind: o.kind ?? (o.name ? OTHER : ""), file: null })),
+      );
       setProvinceCode(d.provinceCode);
       setRegencyCode(d.regencyCode);
       setDistrictCode(d.districtCode);
@@ -2047,7 +2270,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // takeSnapshot menutup seluruh state di bawah ini; menambahkannya sebagai
     // dependency justru membuat efek ini berjalan tiap render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoring, done, step, form, contacts, rows, docs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
+  }, [restoring, done, step, form, contacts, rows, docs, otherDocs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
 
   // --- Paksa simpan saat halaman ditinggalkan ---
   //
@@ -3049,7 +3272,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 placeholder={t("mis. CENAIDJA")}
                               />
                               <p className="mt-1 text-xs text-zinc-500">
-                                {t("Kode SWIFT/BIC bank, 8 atau 11 karakter — tertera di buku rekening atau situs bank.")}
+                                {t("Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.")}
                               </p>
                             </Field>
                             <Field label={t("Nama Bank (otomatis)")}>
@@ -3105,6 +3328,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 {visibleDocs.map(renderDocRow)}
                 {banks.map(renderBankDocRow)}
                 {boqRows.map(renderBoqDocRow)}
+                {renderOtherDocs()}
               </div>
             </section>
           )}
@@ -3254,8 +3478,15 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                     const boqAttached = boqRows.filter(({ row }) => row.docFile);
                     const passbooks = banks.filter((b) => b.passbook);
                     const statements = banks.filter((b) => b.statement);
+                    const othersAttached = otherDocs.filter((d) => d.file);
 
-                    if (attached.length === 0 && boqAttached.length === 0 && passbooks.length === 0 && statements.length === 0)
+                    if (
+                      attached.length === 0 &&
+                      boqAttached.length === 0 &&
+                      passbooks.length === 0 &&
+                      statements.length === 0 &&
+                      othersAttached.length === 0
+                    )
                       return <p className="text-sm text-zinc-400">{t("Belum ada dokumen dilampirkan.")}</p>;
 
                     return (
@@ -3333,6 +3564,32 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                             </li>
                           ));
                         })}
+                        {othersAttached.map((od, i) => (
+                          <li key={`other-${i}`} className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                              <span className="font-medium text-jne-navy">{od.kind === OTHER ? od.name : t(od.kind)}</span>
+                              <span className="rounded bg-jne-bg px-1.5 py-0.5 text-[10px] font-semibold text-zinc-500">
+                                {t("Dokumen Lainnya")}
+                              </span>
+                              {od.number && (
+                                <span className="rounded bg-jne-navy/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-jne-navy">
+                                  No. {od.number}
+                                </span>
+                              )}
+                              {od.issued && (
+                                <span className="text-xs text-zinc-500">
+                                  {t("Tanggal Terbit")}: {od.issued}
+                                </span>
+                              )}
+                              {od.expires && (
+                                <span className="text-xs text-zinc-500">
+                                  {t("Tanggal Berakhir")}: {od.expires}
+                                </span>
+                              )}
+                            </div>
+                            <FilePreview file={od.file} />
+                          </li>
+                        ))}
                       </ul>
                     );
                   })()}

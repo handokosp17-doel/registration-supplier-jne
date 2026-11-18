@@ -39,6 +39,15 @@ const (
 const (
 	KolomKualifikasiTpl = "Kualifikasi/Kondisi Kontruksi"
 	KolomSertifikatTpl  = "Sertifikat Khusus Pajak"
+	// Judul lamanya "Kode Bukti Potong Pajak / Kode Pajak BOQ" — tetap dikenali.
+	KolomKodeBoqTpl = "Kode Pajak dalam BOQ"
+)
+
+// Kolom Vendor Master yang ditambahkan templat Procurement 2026-11-18. Judulnya
+// sama dengan judul kanonik (hasil Export), jadi tidak perlu alias.
+const (
+	KolomHubungan     = "Business Relationship"
+	KolomPaymentTerms = "Payment Terms"
 )
 
 // Keterangan Petunjuk yang dipakai beberapa kolom.
@@ -59,12 +68,12 @@ var urutanPetunjuk = func() []struct{ sheet, judul string } {
 			out = append(out, struct{ sheet, judul string }{sheet, j})
 		}
 	}
-	tambah(SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier", "Tipe Supplier", "Jenis Alamat",
+	tambah(SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier", KolomHubungan, "Tipe Supplier", "Jenis Alamat",
 		"Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa", "Kode Pos", "Alamat Lengkap")
 	tambah(SheetContact, "Tipe Kontak", "Nama Depan", "Nama Belakang", "Nomor Handphone 1", "Nomor Handphone 2")
-	tambah(SheetVendor, "Fax", "Email", "Nama Sesuai NPWP", "NPWP 16 Digit/TIN", "NITKU", "Alamat NPWP", "Status PKP")
+	tambah(SheetVendor, "Fax", "Email", KolomPaymentTerms, "Nama Sesuai NPWP", "NPWP 16 Digit/TIN", "NITKU", "Alamat NPWP", "Status PKP")
 	tambah(SheetTax, "Subjek Pajak Supplier", "Jenis Transaksi Pajak", "Objek Pajak Supplier",
-		KolomKualifikasiTpl, "Keterangan", KolomSertifikatTpl, "Kode Bukti Potong Pajak / Kode Pajak BOQ",
+		KolomKualifikasiTpl, "Keterangan", KolomSertifikatTpl, KolomKodeBoqTpl,
 		"Tarif PPh & Kategori PPh")
 	tambah(SheetBank, "Negara Bank", "Metode Pembayaran", "Bank Group", "Mata Uang", "Nama Pemilik Rekening",
 		"Nomor Rekening Bank", "Swift Code", "Nama Bank")
@@ -127,9 +136,14 @@ func pilihanAturan(key string) []string {
 }
 
 // tulisDropdown menyusun sheet Master Dropdown Value.
-func tulisDropdown(wb *excelize.File, g gayaTpl) error {
+//
+// Mengembalikan rentang sel tiap kelompok (mis. "Tipe Supplier" →
+// 'Master Dropdown Value'!$C$9:$C$10). Rentang itulah sumber dropdown Excel di
+// sheet data (pasangDropdown), jadi daftar yang dibaca pengisi dan pilihan
+// yang muncul di sel selalu sama.
+func tulisDropdown(wb *excelize.File, g gayaTpl) (map[string]string, error) {
 	if _, err := wb.NewSheet(SheetDropdown); err != nil {
-		return err
+		return nil, err
 	}
 	lihatPortal := "(lihat dropdown di formulir registrasi — daftarnya bertingkat)"
 
@@ -144,8 +158,10 @@ func tulisDropdown(wb *excelize.File, g gayaTpl) error {
 			mataUang = append(mataUang, o.Code+" - "+o.Name)
 		}
 	}
+	pajak := pilihanPajak()
 	daftar := []kelompok{
 		{"Jenis Usaha Supplier", namaPilihan("business_type")},
+		{KolomHubungan, vendor.RelationshipValues()},
 		{"Tipe Supplier", pilihanAturan("vendor.record_type")},
 		{"Jenis Alamat", namaPilihan("address_type")},
 		{"Negara", namaPilihan("country")},
@@ -153,27 +169,135 @@ func tulisDropdown(wb *excelize.File, g gayaTpl) error {
 		{"Kota/Kabupaten", []string{lihatPortal}},
 		{"Kecamatan", []string{lihatPortal}},
 		{"Kelurahan/Desa", []string{lihatPortal}},
-		{"Tipe Kontak Utama", namaPilihan("contact_type")},
+		{dropdownTipeKontak, namaPilihan("contact_type")},
 		{"Status PKP", pilihanAturan("vendor.pkp_status")},
+		{"Subjek Pajak Supplier", pajak.subjek},
+		{"Jenis Transaksi Pajak", pajak.jenis},
+		{"Objek Pajak Supplier", pajak.objek},
+		{KolomKualifikasiTpl, pajak.kualifikasi},
+		{KolomSertifikatTpl, pajak.sertifikat},
 		{"Metode Pembayaran", []string{"Bank Transfer"}},
 		{"Bank Country", []string{"(sama dengan daftar Negara di atas)"}},
-		{"Currency / Bank Account Currency", mataUang},
+		{dropdownMataUang, mataUang},
 		{"Bank Group", namaPilihan("bank")},
 	}
 
 	tulisSel(wb, SheetDropdown, 1, 1, []string{"No", "Field / Column", "Value Dropdown"}, g.header)
+	rentang := map[string]string{}
 	baris, no := 2, 1
 	for _, k := range daftar {
+		awal := baris
 		for _, v := range k.nilai {
 			tulisSel(wb, SheetDropdown, baris, 1, []string{fmt.Sprint(no), k.field, v}, g.isi)
 			baris++
 			no++
 		}
+		if baris > awal {
+			rentang[k.field] = fmt.Sprintf("'%s'!$C$%d:$C$%d", SheetDropdown, awal, baris-1)
+		}
 	}
 	lebarKolom(wb, SheetDropdown, 6, 34, 48)
-	return wb.SetPanes(SheetDropdown, &excelize.Panes{
+	return rentang, wb.SetPanes(SheetDropdown, &excelize.Panes{
 		Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft",
 	})
+}
+
+// Nama kelompok Master Dropdown Value yang berbeda dari judul kolom datanya.
+const (
+	dropdownTipeKontak = "Tipe Kontak Utama"
+	dropdownMataUang   = "Currency / Bank Account Currency"
+)
+
+// pilihanPajakTpl = nilai unik tiap kolom pajak dari tabel referensi aktif.
+type pilihanPajakTpl struct {
+	subjek, jenis, objek, kualifikasi, sertifikat []string
+}
+
+func pilihanPajak() pilihanPajakTpl {
+	out := pilihanPajakTpl{}
+	unik := func(dst *[]string, seen map[string]bool, v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		*dst = append(*dst, v)
+	}
+	if refs, err := vendor.PphReferences(true); err == nil {
+		s1, s2, s3, s4 := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+		for _, r := range refs {
+			unik(&out.subjek, s1, r.TaxCategory)
+			unik(&out.jenis, s2, r.ObjectCategory)
+			unik(&out.objek, s3, r.ObjectType)
+			unik(&out.kualifikasi, s4, r.Qualification)
+		}
+	}
+	if provs, err := vendor.SpecialProvisions(true); err == nil {
+		seen := map[string]bool{}
+		for _, sp := range provs {
+			unik(&out.sertifikat, seen, sp.Label)
+		}
+	}
+	return out
+}
+
+// sumberDropdown = kolom sheet data → kelompok Master Dropdown Value yang
+// menjadi pilihannya. Provinsi s.d. Kelurahan tidak diberi dropdown: daftarnya
+// bertingkat dan berisi puluhan ribu baris, jadi tetap diketik.
+var sumberDropdown = map[string]map[string]string{
+	SheetVendor: {
+		KolomHubungan:   KolomHubungan,
+		"Tipe Supplier": "Tipe Supplier",
+		"Jenis Alamat":  "Jenis Alamat",
+		"Negara":        "Negara",
+		"Status PKP":    "Status PKP",
+	},
+	SheetContact: {"Tipe Kontak": dropdownTipeKontak},
+	SheetTax: {
+		"Subjek Pajak Supplier": "Subjek Pajak Supplier",
+		"Jenis Transaksi Pajak": "Jenis Transaksi Pajak",
+		"Objek Pajak Supplier":  "Objek Pajak Supplier",
+		KolomKualifikasiTpl:     KolomKualifikasiTpl,
+		KolomSertifikatTpl:      KolomSertifikatTpl,
+	},
+	SheetBank: {
+		"Negara Bank":       "Negara",
+		"Metode Pembayaran": "Metode Pembayaran",
+		"Bank Group":        "Bank Group",
+		"Mata Uang":         dropdownMataUang,
+	},
+}
+
+// barisDropdownAkhir = sampai baris berapa dropdown dipasang di sheet data.
+const barisDropdownAkhir = 2000
+
+// pasangDropdown memasang dropdown Excel pada kolom sheet data yang
+// pilihannya tetap. Nilai di luar daftar ditolak Excel saat diketik; yang
+// ditempel (paste) tidak diperiksa Excel, tetapi tetap diperiksa saat diunggah.
+func pasangDropdown(wb *excelize.File, sheet string, header []string, barisMulai int, rentang map[string]string) error {
+	for j, h := range header {
+		kelompok, ok := sumberDropdown[sheet][h]
+		if !ok {
+			continue
+		}
+		sumber, ok := rentang[kelompok]
+		if !ok {
+			continue
+		}
+		kol, err := excelize.ColumnNumberToName(j + 1)
+		if err != nil {
+			return err
+		}
+		dv := excelize.NewDataValidation(true)
+		dv.Sqref = fmt.Sprintf("%s%d:%s%d", kol, barisMulai, kol, barisDropdownAkhir)
+		dv.SetSqrefDropList(sumber)
+		dv.SetError(excelize.DataValidationErrorStyleStop, h,
+			"Pilih dari daftar. Daftar lengkapnya ada di sheet "+SheetDropdown+".")
+		if err := wb.AddDataValidation(sheet, dv); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tipeSupplierUntuk = Tipe Supplier yang boleh memakai sebuah Subjek Pajak.

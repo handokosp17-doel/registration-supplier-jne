@@ -274,6 +274,11 @@ func Create(c *gin.Context) {
 	// yang tidak pernah ada. Email tidak bisa ditarik kembali.
 	if internalBy != "" {
 		LinkAccount(vendorID, in.Email, in.VendorName)
+		// Yang mengetiknya Procurement: bagian Procurement tidak perlu
+		// diverifikasi lagi (lihat internalapprove.go).
+		if fresh, err := LoadByID(vendorID); err == nil {
+			AutoApproveInternal(fresh)
+		}
 	}
 
 	httpx.Created(c, gin.H{

@@ -241,6 +241,9 @@ type Vendor struct {
 	// ulang, berbeda dari SubmittedAt yang selalu pengajuan terakhir.
 	FirstSubmittedAt *string `json:"first_submitted_at"`
 	ReviewedAt       *string `json:"reviewed_at"`
+	// FirstApprovedAt = PERTAMA KALI disetujui penuh; dasar Aging Supplier.
+	// Tidak ikut kosong saat registrasi kembali diverifikasi.
+	FirstApprovedAt *string `json:"first_approved_at"`
 
 	// Masa berlaku data, ditetapkan Procurement setelah registrasi disetujui.
 	//

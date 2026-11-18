@@ -160,7 +160,7 @@ func registerStaffRoutes(r *gin.Engine, cfg config.Config) {
 	// keduanya keputusan pengadaan atas data yang sudah dinyatakan benar.
 	g.PUT("/vendors/:id/relationship", vendor.SetRelationship)
 
-	// Payment Terms — default D014, ditimpa Procurement/Treasury. Boleh pada
+	// Payment Terms — default D030, ditimpa Procurement/Treasury. Boleh pada
 	// status apa pun; penjaganya di dalam handler.
 	g.PUT("/vendors/:id/payment-terms", vendor.SetPaymentTerms)
 

@@ -202,19 +202,24 @@ export default function EditRequestsPanel({
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="min-w-0 flex-1">
                   <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
-                    Catatan (wajib bila menolak)
+                    Alasan / catatan <span className="text-jne-red">(wajib bila menolak)</span>
                   </span>
-                  <input
-                    className="w-full rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
+                  {/* Alasannya dibaca supplier di email DAN di tracker
+                      permintaan di portalnya, jadi ditulis sebagai kalimat
+                      utuh — kolom satu baris mendorong catatan sepotong. */}
+                  <textarea
+                    rows={2}
+                    className="w-full resize-y rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
                     value={notes[req.id] ?? ""}
                     onChange={(e) => setNotes((s) => ({ ...s, [req.id]: e.target.value }))}
-                    placeholder="mis. Lampirkan surat keterangan pindah dulu"
+                    placeholder="mis. Lampirkan surat keterangan pindah domisili, lalu ajukan lagi"
                   />
                 </label>
                 <div className="flex shrink-0 gap-2">
                   <button
                     onClick={() => setConfirm({ req, action: "reject" })}
-                    disabled={busyId === req.id}
+                    disabled={busyId === req.id || !(notes[req.id] ?? "").trim()}
+                    title={!(notes[req.id] ?? "").trim() ? "Tulis alasan penolakan dulu" : undefined}
                     className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-danger-50 disabled:opacity-50"
                   >
                     Tolak
@@ -241,19 +246,25 @@ export default function EditRequestsPanel({
           confirm?.action === "approve" ? (
             <>
               <strong>{confirm?.req.fields.length} data</strong> akan langsung diperbarui dengan isi
-              usulan di atas. Registrasinya kembali menunggu verifikasi,
-              dan hanya bagian yang berubah yang perlu diperiksa — oleh tim pemilik data tersebut.
+              usulan di atas. Data milik Procurement langsung berlaku tanpa verifikasi ulang —
+              persetujuan Anda sudah menjadi verifikasinya. Data milik Tax atau Treasury
+              kembali diperiksa tim tersebut.
             </>
           ) : (
             <>
-              Supplier akan menerima email berisi catatan Anda dan boleh mengajukan permintaan baru
-              kapan saja.
+              Supplier melihat alasan ini di email dan di portalnya, dan boleh mengajukan permintaan
+              baru kapan saja.
+              {confirm && (
+                <span className="mt-2 block rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-700">
+                  Alasan: “{(notes[confirm.req.id] ?? "").trim()}”
+                </span>
+              )}
             </>
           )
         }
         highlight={
           confirm?.action === "approve"
-            ? "Perubahan berlaku begitu Anda menyetujui. Tim pemilik data akan menerima email untuk meninjaunya."
+            ? "Perubahan berlaku begitu Anda menyetujui. Bila ada data Tax atau Treasury, tim tersebut menerima email untuk meninjaunya."
             : undefined
         }
         confirmLabel={confirm?.action === "approve" ? "Setujui Perubahan" : "Tolak Perubahan"}

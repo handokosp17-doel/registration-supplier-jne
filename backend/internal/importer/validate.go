@@ -296,11 +296,29 @@ func Check(f *File, ref Reference) Result {
 		// kemudian, di tangan orang yang tidak tahu asalnya. Daftarnya dibaca dari
 		// tempat yang sama dengan kartu Hubungan Bisnis (vendor.RelationshipValues),
 		// supaya satu nilai tidak bisa sah lewat impor dan ditolak lewat kartu.
-		if rel := strings.TrimSpace(data["Business Relationship"]); rel != "" && !hubunganSah(rel) {
+		//
+		// Sejak templat 2026-11-18 kolom ini WAJIB: yang mengimpor adalah
+		// Procurement sendiri, jadi keputusannya sudah ada saat datanya diketik.
+		if rel := strings.TrimSpace(data[KolomHubungan]); rel == "" {
 			row.Errors = append(row.Errors, fmt.Sprintf(
-				"Business Relationship: %q tidak dikenal — pilihannya %s, atau kosongkan "+
-					"(ditetapkan Procurement setelah registrasi disetujui)",
-				rel, strings.Join(vendor.RelationshipValues(), " / ")))
+				"%s wajib diisi — pilihannya %s",
+				KolomHubungan, strings.Join(vendor.RelationshipValues(), " / ")))
+		} else if !hubunganSah(rel) {
+			row.Errors = append(row.Errors, fmt.Sprintf(
+				"%s: %q tidak dikenal — pilihannya %s",
+				KolomHubungan, rel, strings.Join(vendor.RelationshipValues(), " / ")))
+		}
+
+		// Payment Terms boleh kosong (= default), tetapi yang diisi harus
+		// berupa jumlah hari. Dulu nilai yang salah diam-diam diganti default —
+		// pengisinya tidak pernah tahu bahwa yang ia ketik tidak dipakai.
+		if pt := strings.TrimSpace(data[KolomPaymentTerms]); pt != "" {
+			if _, ok := vendor.NormalizePaymentTerms(pt); !ok {
+				row.Errors = append(row.Errors, fmt.Sprintf(
+					"%s: %q bukan jumlah hari — tulis D + 3 digit (mis. %s) atau jumlah harinya saja, "+
+						"atau kosongkan untuk default %s",
+					KolomPaymentTerms, pt, vendor.DefaultPaymentTerms, vendor.DefaultPaymentTerms))
+			}
 		}
 
 		// Subjek Pajak di tingkat vendor dikunci satu untuk seluruh registrasi,

@@ -69,7 +69,7 @@ func main() {
 	bersih := flag.String("simpan-bersih", "", "tulis juga berkas yang sudah dirapikan ke path ini (bisa diunggah di layar Impor)")
 	akun := flag.String("akun", "", "dengan -commit: email akun supplier UAT yang memiliki seluruh vendor hasil inject")
 	hanya := flag.String("hanya", "", "dengan -api: hanya Row Key ini, dipisah koma (mis. 1,13,23)")
-	isiUlang := flag.Bool("isi-ulang", false, "dengan -api: isi kembali berkas dokumen vendor milik -akun yang hilang dari storage (registrasinya tidak disentuh)")
+	isiUlang := flag.Bool("isi-ulang", false, "dengan -api: isi kembali berkas dokumen vendor milik -akun yang hilang dari storage, dari link Drive di sheet dokumen bila ada (registrasinya tidak disentuh; tidak perlu -commit)")
 	gambar := flag.Bool("gambar", false, "dengan -api: KTP dikirim sebagai JPG dan Buku Rekening sebagai PNG, bukan PDF")
 	api := flag.String("api", "", "dengan -commit: kirim sebagai registrasi supplier lewat backend ini (mis. https://…railway.app), bukan impor; butuh -akun dan UAT_AKUN_PASSWORD")
 	flag.Parse()
@@ -136,31 +136,48 @@ func main() {
 	}
 	fmt.Printf("\n%d lolos, %d gagal, %d baris\n", res.Valid(), res.Invalid(), len(res.Rows))
 
-	if !*commit {
-		fmt.Println("\nBelum ada yang disimpan. Tambahkan -commit untuk menyimpan.")
-		return
-	}
-	if res.Valid() == 0 {
-		log.Fatal("tidak ada baris yang lolos — tidak ada yang disimpan")
-	}
-	if res.Invalid() > 0 && !*sebagian {
-		log.Fatalf("%d baris gagal — perbaiki dulu, atau tambahkan -lewati-gagal untuk menyimpan yang lolos saja",
-			res.Invalid())
-	}
+	// Isi ulang berkas tidak membuat registrasi baru, jadi baris yang "gagal"
+	// karena NPWP-nya sudah terdaftar — memang vendor yang berkasnya dicari —
+	// tidak menahannya, dan -commit tidak diperlukan.
 	if *api != "" && *isiUlang {
-		if err := isiUlangBerkas(*api, *akun, res); err != nil {
+		if err := isiUlangBerkas(*api, *akun, *file, res); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
+
+	if !*commit {
+		fmt.Println("\nBelum ada yang disimpan. Tambahkan -commit untuk menyimpan.")
+		return
+	}
+	// Dengan -hanya, yang dihitung hanya baris yang dipilih: baris lain yang
+	// gagal (mis. batch sebelumnya yang NPWP-nya kini sudah ada) tidak ikut
+	// menahan batch ini.
+	if strings.TrimSpace(*hanya) != "" {
+		hanyaKunci = map[string]bool{}
+		for _, k := range strings.Split(*hanya, ",") {
+			hanyaKunci[strings.TrimSpace(k)] = true
+		}
+	}
+	lolos, gagal := 0, 0
+	for _, r := range res.Rows {
+		if len(hanyaKunci) > 0 && !hanyaKunci[r.Key] {
+			continue
+		}
+		if r.OK() {
+			lolos++
+		} else {
+			gagal++
+		}
+	}
+	if lolos == 0 {
+		log.Fatal("tidak ada baris yang lolos — tidak ada yang disimpan")
+	}
+	if gagal > 0 && !*sebagian {
+		log.Fatalf("%d baris gagal — perbaiki dulu, atau tambahkan -lewati-gagal untuk menyimpan yang lolos saja", gagal)
+	}
 	if *api != "" {
 		pakaiGambar = *gambar
-		if strings.TrimSpace(*hanya) != "" {
-			hanyaKunci = map[string]bool{}
-			for _, k := range strings.Split(*hanya, ",") {
-				hanyaKunci[strings.TrimSpace(k)] = true
-			}
-		}
 		if err := daftarLewatAPI(*api, *akun, *file, res); err != nil {
 			log.Fatal(err)
 		}
@@ -288,6 +305,8 @@ func rapikan(path string, bank map[string][2]string) ([]byte, []string, error) {
 
 	hitung := map[string]int{}
 	catatan := []string{}
+	// Status PKP yang kosong disimpulkan dari dokumennya (SPPKP / Non PKP).
+	pkpDok := pkpDariDokumen(src)
 
 	for _, sheet := range sheets {
 		rows, err := src.GetRows(sheet, excelize.Options{RawCellValue: true})
@@ -298,10 +317,22 @@ func rapikan(path string, bank map[string][2]string) ([]byte, []string, error) {
 		if len(rows) == 0 {
 			continue
 		}
-		header := make([]string, len(rows[0]))
-		for i, h := range rows[0] {
-			header[i] = strings.TrimSpace(h)
+		// Templat menaruh judul di baris 3, di bawah dua baris catatan; hasil
+		// Export di baris 1. Judulnya ditulis ulang dalam bentuk kanonik
+		// ("Status PKP" → "PKP Status") supaya rapikanSel mengenalinya, dan
+		// berkas rapinya selalu berjudul di baris 1.
+		judulDi := importer.BarisJudul(rows)
+		templat := judulDi > 0
+		if judulDi < 0 {
+			judulDi = 0
 		}
+		header := make([]string, len(rows[judulDi]))
+		for i, h := range rows[judulDi] {
+			if h = strings.TrimSpace(h); h != "" {
+				header[i] = importer.KolomKanonik(sheet, h)
+			}
+		}
+		rows = rows[judulDi:]
 		if _, err := out.NewSheet(sheet); err != nil {
 			return nil, nil, err
 		}
@@ -314,12 +345,26 @@ func rapikan(path string, bank map[string][2]string) ([]byte, []string, error) {
 		tulis(1, header)
 
 		baris := 1
-		for _, cells := range rows[1:] {
+		for ri, cells := range rows[1:] {
 			vals := make([]string, len(header))
 			kosong := true
 			for i := range header {
 				if i < len(cells) {
 					vals[i] = strings.TrimSpace(cells[i])
+				}
+				// NPWP yang tersimpan sebagai ANGKA kehilangan nol di depannya
+				// (0197… menjadi 197…, 15 digit). Nilai yang TAMPIL di Excel
+				// (format sel "0000000000000000") masih utuh, jadi itu yang
+				// dipakai; yang memang 15 digit dilengkapi jadi 16 di rapikanSel.
+				if header[i] == "NPWP 16 / TIN" && vals[i] != "" {
+					sel, _ := excelize.CoordinatesToCellName(i+1, judulDi+2+ri)
+					if tampil, err := src.GetCellValue(sheet, sel); err == nil {
+						tampil = strings.TrimSpace(tampil)
+						if reHanyaAngka.MatchString(tampil) && len(tampil) > len(vals[i]) && strings.HasSuffix(tampil, vals[i]) {
+							hitung["NPWP: nol di depan dipulihkan dari tampilan Excel"]++
+							vals[i] = tampil
+						}
+					}
 				}
 				if vals[i] != "" {
 					kosong = false
@@ -339,12 +384,15 @@ func rapikan(path string, bank map[string][2]string) ([]byte, []string, error) {
 			}
 			// Baris tanpa Row Key = baris contoh templat ("PT Contoh
 			// Sejahtera") yang ikut tertinggal.
-			if kunci == "" {
-				hitung["baris tanpa Row Key (baris contoh templat) dilewati"]++
+			if kunci == "" || (templat && kunci == importer.KunciContoh) {
+				hitung["baris tanpa Row Key / baris contoh templat dilewati"]++
 				continue
 			}
 			for i, h := range header {
 				vals[i] = rapikanSel(h, vals[i], bank, hitung)
+			}
+			if sheet == importer.SheetVendor {
+				lengkapiVendor(m, vals, pkpDok[kunci], hitung)
 			}
 			// Nama Bank (format @@@_#####) disusun dari singkatan & nomor
 			// rekening bila kosong — sama dengan formulir.
@@ -382,15 +430,37 @@ func rapikanSel(judul, v string, bank map[string][2]string, hitung map[string]in
 	if v == "" {
 		return v
 	}
+	// Excel menyimpan teks berawalan ' apa adanya bila diketik lewat tempel.
+	if t := strings.TrimPrefix(v, "'"); t != v {
+		hitung["tanda ' di depan angka dibuang"]++
+		v = t
+	}
 	switch judul {
 	case "NPWP 16 / TIN":
-		if d, ok := bulat(v); ok && len(d) < 16 {
-			hitung["NPWP: nol di depan dipulihkan"]++
+		// NPWP wajib 16 digit (tim Tax, 2026-11-10). NPWP lama 15 digit
+		// dijadikan 16 digit dengan "0" di depan — aturan DJP untuk NPWP 16
+		// orang/badan yang sudah ber-NPWP — begitu pula angka yang kehilangan
+		// nol di depannya karena tersimpan sebagai angka.
+		if reHanyaAngka.MatchString(v) && len(v) >= 16 {
+			return v
+		}
+		d, ok := v, reHanyaAngka.MatchString(v)
+		if !ok {
+			d, ok = bulat(v)
+		}
+		if ok && len(d) < 16 {
+			hitung["NPWP: dilengkapi jadi 16 digit dengan 0 di depan"]++
 			return strings.Repeat("0", 16-len(d)) + d
 		} else if ok {
 			return d
 		}
 	case "NITKU":
+		// Angka sependek "16" bukan NITKU yang kehilangan nol, melainkan
+		// isian yang salah kolom; dikosongkan lalu disusun dari NPWP-nya
+		// (lengkapiVendor).
+		if d, ok := bulat(v); ok && len(d) < 15 {
+			return ""
+		}
 		if d, ok := bulat(v); ok && len(d) < 22 {
 			hitung["NITKU: angka ilmiah/nol di depan dipulihkan"]++
 			return strings.Repeat("0", 22-len(d)) + d
@@ -398,6 +468,11 @@ func rapikanSel(judul, v string, bank map[string][2]string, hitung map[string]in
 			return d
 		}
 	case "Phone", "Phone 2", "Fax":
+		// "(021)5682703", "0812-3456 789" → angkanya saja.
+		if t := reBukanAngkaTelp.ReplaceAllString(v, ""); t != v && reHanyaAngka.MatchString(t) {
+			hitung["No. telepon: tanda kurung/strip/spasi dibuang"]++
+			v = t
+		}
 		if d, ok := bulat(v); ok {
 			if strings.HasPrefix(d, "8") {
 				hitung["No. HP: angka 0 di depan dipulihkan"]++
@@ -437,4 +512,51 @@ func rapikanSel(judul, v string, bank map[string][2]string, hitung map[string]in
 		return d
 	}
 	return v
+}
+
+var (
+	reBukanAngkaTelp = regexp.MustCompile(`[\s()\-.]`)
+	reHanyaAngka     = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// lengkapiVendor mengisi dua kolom sheet Vendor Master yang kosong atau salah
+// isi pada data UAT, dengan nilai yang bisa disimpulkan dari baris yang sama:
+//
+//   - Status PKP dari dokumennya: ada SPPKP → PKP, ada Non PKP → Non-PKP.
+//   - NITKU (22 digit) dari NPWP-nya: NPWP 16 digit + "000000", kode kantor
+//     pusat. NPWP 15 digit lebih dulu dijadikan 16 digit dengan "0" di depan.
+func lengkapiVendor(kol map[string]int, vals []string, pkp string, hitung map[string]int) {
+	if i, ok := kol["PKP Status"]; ok && vals[i] == "" && pkp != "" {
+		vals[i] = pkp
+		hitung["Status PKP kosong diisi dari dokumennya ("+pkp+")"]++
+	}
+	in, okn := kol["NITKU"]
+	ip, okp := kol["NPWP 16 / TIN"]
+	if okn && okp && vals[in] == "" && reHanyaAngka.MatchString(vals[ip]) {
+		npwp := vals[ip]
+		if len(npwp) == 15 {
+			npwp = "0" + npwp
+		}
+		if len(npwp) == 16 {
+			vals[in] = npwp + "000000"
+			hitung["NITKU disusun dari NPWP + 000000"]++
+		}
+	}
+}
+
+// pkpDariDokumen membaca sheet dokumen dan menyimpulkan Status PKP per Row
+// Key: dokumen SPPKP berarti PKP, Surat Keterangan Non PKP berarti Non-PKP.
+func pkpDariDokumen(src *excelize.File) map[string]string {
+	out := map[string]string{}
+	for _, d := range bacaDokumenDari(src) {
+		switch d.jenis {
+		case vendor.DocSPPKP:
+			out[d.kunci] = "PKP"
+		case vendor.DocNonPKP:
+			if out[d.kunci] == "" {
+				out[d.kunci] = "Non-PKP"
+			}
+		}
+	}
+	return out
 }

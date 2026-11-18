@@ -397,6 +397,9 @@ func reopenForCorrection(v *model.Vendor) ([]string, error) {
 	if err := lockCarriedApprovals(v.ID); err != nil {
 		return nil, err
 	}
+	// Edit tim internal atas data Procurement pada registrasi hasil input
+	// internal tidak perlu diverifikasi ulang Procurement.
+	AutoApproveInternal(v)
 	decided, err := decidedFieldKeys(v.ID)
 	if err != nil {
 		return nil, err

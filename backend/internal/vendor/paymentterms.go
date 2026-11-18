@@ -2,7 +2,7 @@ package vendor
 
 // Payment Terms vendor: berapa hari setelah tagihan diterima JNE membayar.
 //
-// Vendor tidak mengisinya. Setiap vendor mulai dari D014 (14 hari), lalu tim
+// Vendor tidak mengisinya. Setiap vendor mulai dari D030 (30 hari), lalu tim
 // internal — Procurement atau Treasury — boleh menimpanya untuk vendor
 // tertentu, persis seperti Hubungan Bisnis.
 //
@@ -26,7 +26,7 @@ import (
 
 // DefaultPaymentTerms = nilai awal setiap vendor. Sama dengan DEFAULT kolom
 // vendors.payment_terms di migrate.go.
-const DefaultPaymentTerms = "D014"
+const DefaultPaymentTerms = "D030"
 
 var rePaymentTerms = regexp.MustCompile(`^D\d{3}$`)
 
@@ -51,7 +51,7 @@ func NormalizePaymentTerms(s string) (string, bool) {
 }
 
 // PaymentTermsOrDefault dipakai jalur yang membuat vendor (impor): kosong
-// berarti D014.
+// berarti D030.
 func PaymentTermsOrDefault(s string) (string, bool) {
 	v, ok := NormalizePaymentTerms(s)
 	if ok && v == "" {
@@ -72,9 +72,8 @@ type paymentTermsInput struct {
 
 // SetPaymentTerms — PUT /api/vendors/:id/payment-terms
 //
-// Berbeda dengan Hubungan Bisnis, ini boleh diubah pada status apa pun: tim
-// yang memeriksa registrasi justru yang paling tahu syarat bayar yang
-// disepakati, dan nilainya tidak membuka pintu pembayaran apa pun.
+// Sama dengan Hubungan Bisnis, hanya untuk registrasi yang sudah disetujui
+// penuh (sudah jadi master data). Selama masih diperiksa nilainya tetap D030.
 func SetPaymentTerms(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -104,6 +103,11 @@ func SetPaymentTerms(c *gin.Context) {
 	}
 	if v == nil {
 		httpx.NotFound(c, "Registrasi tidak ditemukan")
+		return
+	}
+
+	if v.Status != workflow.StatusApproved {
+		httpx.Conflict(c, "Payment Terms hanya bisa diubah setelah registrasi disetujui penuh (sudah jadi master data)")
 		return
 	}
 

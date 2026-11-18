@@ -4,7 +4,9 @@ package vendor
 // ditolak, dan mengirim (ulang) registrasi untuk diverifikasi.
 
 import (
+	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -194,6 +196,12 @@ func GetMine(c *gin.Context) {
 		ORDER BY id DESC LIMIT 1`,
 		id, model.EditRequestPending).Scan(&lastStatus, &lastAt)
 
+	lastChange, err := lastEditRequestTrack(id)
+	if err != nil {
+		httpx.Internal(c, "vendor.GetMine/track", err)
+		return
+	}
+
 	// Angka kemajuan per tim tidak ikut ke supplier — alasannya di ListMine.
 	v.ReviewStage = 0
 
@@ -220,7 +228,45 @@ func GetMine(c *gin.Context) {
 		// Permintaan terakhir yang sudah diputuskan — langkah kelima linimasa.
 		"last_change_status": lastStatus,
 		"last_change_at":     lastAt,
+
+		// Permintaan ubah data TERAKHIR (menunggu atau sudah diputuskan) untuk
+		// tracker permintaan di portal: kapan diajukan, kapan diputuskan,
+		// alasan bila ditolak, dan apakah perubahannya diverifikasi ulang.
+		"edit_track": lastChange,
 	})
+}
+
+// editTrack = satu permintaan ubah data dari sudut pandang supplier. Nama
+// pemutus dan tim tidak ikut — sama dengan linimasa.
+type editTrack struct {
+	ID           int    `json:"id"`
+	Status       string `json:"status"`
+	Reason       string `json:"reason"`
+	DecisionNote string `json:"decision_note"`
+	CreatedAt    string `json:"created_at"`
+	DecidedAt    string `json:"decided_at"`
+	Reverify     bool   `json:"reverify"`
+	FieldCount   int    `json:"field_count"`
+}
+
+func lastEditRequestTrack(vendorID int) (*editTrack, error) {
+	var t editTrack
+	err := database.DB.QueryRow(`SELECT r.id, r.status, r.reason, r.decision_note,
+			to_char(r.created_at, 'YYYY-MM-DD HH24:MI'),
+			COALESCE(to_char(r.decided_at, 'YYYY-MM-DD HH24:MI'), ''),
+			r.reverify,
+			(SELECT COUNT(*) FROM vendor_edit_request_fields f WHERE f.request_id = r.id)
+		FROM vendor_edit_requests r
+		WHERE r.vendor_id = $1
+		ORDER BY r.id DESC LIMIT 1`, vendorID).Scan(
+		&t.ID, &t.Status, &t.Reason, &t.DecisionNote, &t.CreatedAt, &t.DecidedAt, &t.Reverify, &t.FieldCount)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 // latestFieldReviews mengambil keputusan TERAKHIR per field. Supplier tidak perlu
@@ -373,7 +419,15 @@ func SubmitMine(c *gin.Context) {
 	}
 
 	v.Status = workflow.StatusSubmitted
-	mailer.RegistrationSubmitted(NotifyEmail(v), v)
+	if isResubmission {
+		// Kiriman ulang: supplier mendapat konfirmasi perbaikannya, dan tim
+		// yang masih punya pekerjaan dikabari data apa yang menunggu mereka.
+		// Tanpa email ini tim baru tahu dari ringkasan harian keesokan harinya.
+		mailer.RegistrationResubmitted(NotifyEmail(v), v, len(rolesToRedo) > 0)
+		notifyResubmission(v, rolesToRedo)
+	} else {
+		mailer.RegistrationSubmitted(NotifyEmail(v), v)
+	}
 
 	response := gin.H{"ok": true, "status": workflow.StatusSubmitted}
 	if isResubmission {
@@ -464,6 +518,42 @@ func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[st
 // bukan janji kepada suppliernya. Yang bisa ia tindaklanjuti cuma satu hal:
 // apakah ia masih perlu mengerjakan sesuatu. Daftar tim tetap ada di log
 // server dan di email ke verifikatornya.
+// notifyResubmission mengirim email ke setiap tim yang harus memeriksa ulang,
+// berisi data bagiannya yang belum berkeputusan.
+func notifyResubmission(v *model.Vendor, roles []string) {
+	if len(roles) == 0 {
+		return
+	}
+	emails, err := auth.StaffEmailsByRole()
+	if err != nil {
+		log.Printf("kirim ulang vendor=%d: email tim tidak terbaca: %v", v.ID, err)
+		return
+	}
+	decided, err := decidedFieldKeys(v.ID)
+	if err != nil {
+		log.Printf("kirim ulang vendor=%d: keputusan tidak terbaca: %v", v.ID, err)
+		return
+	}
+	fields := model.DecidableFields(listFields(v))
+	for _, role := range roles {
+		to := emails[role]
+		if to == "" {
+			continue
+		}
+		inScope := map[string]bool{}
+		for _, sc := range workflow.ScopesOf(role) {
+			inScope[sc] = true
+		}
+		labels := []string{}
+		for _, f := range fields {
+			if inScope[f.Scope] && !decided[f.Key] {
+				labels = append(labels, f.Label)
+			}
+		}
+		mailer.ResubmissionReviewNeeded(to, v, workflow.RoleLabel(role), labels)
+	}
+}
+
 func resubmitMessage(rolesToRedo []string) string {
 	if len(rolesToRedo) == 0 {
 		return "Registrasi terkirim. Seluruh data sudah pernah disetujui sebelumnya."

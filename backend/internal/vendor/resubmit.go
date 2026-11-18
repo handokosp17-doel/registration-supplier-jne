@@ -77,6 +77,11 @@ func invalidateDocumentReview(vendorID, documentID int) error {
 // Mengembalikan jumlah sign-off yang masih bertahan (dipakai sebagai penanda
 // progres) dan daftar role yang harus bekerja lagi.
 func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesToRedo []string, err error) {
+	// Registrasi hasil input internal: bagian Procurement tidak perlu dicek
+	// ulang Procurement. Dijalankan SEBELUM penolakan dibuang, supaya
+	// penolakan yang dibuat Procurement sendiri tetap kembali ke Procurement.
+	AutoApproveInternal(v)
+
 	// 1. Buang keputusan penolakan — inilah yang diperbaiki supplier.
 	res, err := database.DB.Exec(
 		`DELETE FROM vendor_field_reviews WHERE vendor_id = $1 AND status = $2`,

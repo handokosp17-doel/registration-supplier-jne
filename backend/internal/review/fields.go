@@ -105,7 +105,7 @@ func buildInto(b *fieldBuilder, v *model.Vendor) {
 
 	b.section(groupMapping, workflow.ScopeTax)
 	for i, m := range v.Mappings {
-		b.push(mappingField(m, i))
+		b.push(mappingField(m, i, v.Documents))
 	}
 
 	// Pembayaran tunai tidak punya rekening, jadi daftarnya kosong dan yang
@@ -205,7 +205,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	}
 }
 
-func mappingField(m model.TaxMapping, index int) model.FieldRef {
+func mappingField(m model.TaxMapping, index int, docs []model.VendorDocument) model.FieldRef {
 	label := fmt.Sprintf("Objek Pajak #%d", index+1)
 	if m.KodeBoq != "" {
 		label += " · BOQ " + m.KodeBoq
@@ -220,7 +220,7 @@ func mappingField(m model.TaxMapping, index int) model.FieldRef {
 	details.add("Kategori PPh", kategoriTampil(m))
 	details.add("Keterangan Objek Pajak", m.Note)
 	details.add("Kode Bukti Potong Pajak / Kode Pajak BOQ", m.KodeBoq)
-	details.add("Sertifikat Khusus", m.ProvisionLabel)
+	details.add("Sertifikat Khusus", sertifikatTampil(m, docs))
 	details.add("Dokumen Wajib", requiredDocOf(m))
 
 	return model.FieldRef{
@@ -244,6 +244,43 @@ func tarifTampil(m model.TaxMapping) string {
 		return berlaku
 	}
 	return berlaku + " (khusus · tabel " + FormatRate(m.Rate, m.RateNote) + ")"
+}
+
+// certificateDocTypes = dokumen sertifikat pajak yang bisa dilampirkan
+// supplier: SKET PP 23/55, SKB PPh 23, dan surat pernyataan software license.
+var certificateDocTypes = map[string]bool{
+	"SKET Legalisir KPP":                true,
+	"SKB PPh 23 (Legalisir KPP)":        true,
+	"Surat Pernyataan Software License": true,
+}
+
+// sertifikatTampil menulis Sertifikat Khusus objek pajak ini beserta dokumen
+// sertifikat yang dilampirkan supplier: "SKET Legalisir KPP · KET-00435/... ·
+// s.d. 2027-12-31".
+//
+// Sertifikat yang dilampirkan tidak mengubah tarif — tarifnya tetap tarif
+// tabel (permintaan tim Tax, 2026-11-10). Tetapi verifikator pajak harus
+// melihatnya di objek pajak yang ia periksa, bukan hanya di daftar dokumen
+// jauh di bawah, supaya ia tahu supplier ini memegang sertifikat.
+func sertifikatTampil(m model.TaxMapping, docs []model.VendorDocument) string {
+	var bagian []string
+	if m.ProvisionLabel != "" {
+		bagian = append(bagian, m.ProvisionLabel)
+	}
+	for _, d := range docs {
+		if !certificateDocTypes[d.DocType] {
+			continue
+		}
+		s := d.DocType
+		if n := strings.TrimSpace(d.DocNumber); n != "" {
+			s += " · " + n
+		}
+		if to := derefDate(d.ValidTo); to != "" {
+			s += " · s.d. " + to
+		}
+		bagian = append(bagian, s)
+	}
+	return strings.Join(bagian, "; ")
 }
 
 // kategoriTampil sama untuk kategori PPh.

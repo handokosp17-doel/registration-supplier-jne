@@ -281,7 +281,7 @@ var rules = map[string]*FieldRule{
 		// 2 huruf kode negara, 2 karakter kode lokasi, lalu 3 karakter kode
 		// cabang yang opsional — jadi 8 atau 11 karakter.
 		Label: "Swift Code", Input: InputText, Required: true, MinLen: 8, MaxLen: 11,
-		pattern: reSwift, patErr: "Swift Code terdiri dari 8 atau 11 huruf/angka: 4 huruf kode bank, 2 huruf kode negara, 2 karakter kode lokasi, dan 3 karakter kode cabang (opsional), mis. CENAIDJA",
+		pattern: reSwift, patErr: "Swift Code: 6 karakter pertama harus huruf (4 huruf kode bank + 2 huruf kode negara), lalu 2 huruf/angka kode lokasi, dan 3 huruf/angka kode cabang yang opsional — total 8 atau 11 karakter, mis. CENAIDJA atau CENAIDJAXXX",
 		Hint: "Kode SWIFT/BIC bank sesuai buku rekening, mis. CENAIDJA (BCA).",
 	},
 
@@ -609,6 +609,31 @@ var docNumberDigits = map[string]int{
 }
 
 var reDocDigits = regexp.MustCompile(`^[0-9]+$`)
+
+// docNumberWajibSemua = keputusan UAT 2026-11-18: untuk sementara SETIAP
+// dokumen yang diunggah wajib menyebut nomornya. Masih akan diputuskan apakah
+// cukup NPWP saja — bila ya, ubah ke false dan DocNumberRequired hanya
+// menuntut NPWP. Cerminannya di frontend: DOC_NUMBER_WAJIB_SEMUA
+// (frontend/lib/documentTypes.ts); keduanya harus diubah bersama.
+const docNumberWajibSemua = true
+
+// DocNumberRequired menjawab apakah dokumen berjenis docType wajib bernomor.
+func DocNumberRequired(docType string) bool {
+	if docNumberWajibSemua {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(docType), DocNPWP)
+}
+
+// RequireDocNumber = ValidateDocNumber ditambah kewajiban mengisinya
+// (DocNumberRequired). Dipakai setiap jalur yang menerima nomor dokumen
+// bersama berkasnya.
+func RequireDocNumber(docType, number string) error {
+	if strings.TrimSpace(number) == "" && DocNumberRequired(docType) {
+		return fmt.Errorf("Nomor dokumen %s wajib diisi", strings.TrimSpace(docType))
+	}
+	return ValidateDocNumber(docType, number)
+}
 
 // ValidateDocNumber memeriksa nomor sebuah dokumen terhadap bentuk bakunya.
 //

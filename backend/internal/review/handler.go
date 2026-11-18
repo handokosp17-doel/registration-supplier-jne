@@ -18,6 +18,7 @@ package review
 // ada email yang dikirim — supplier cukup memperbaiki satu kali.
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -245,6 +246,10 @@ func Submit(c *gin.Context) {
 		return
 	}
 
+	// Registrasi hasil input internal: dokumen yang diunggah setelah
+	// registrasinya dibuat ikut dianggap disetujui Procurement.
+	vendor.AutoApproveInternal(v)
+
 	role := auth.Role(c)
 	reviewer := auth.Username(c)
 	rc := contextFor(role)
@@ -384,6 +389,41 @@ func Submit(c *gin.Context) {
 	}
 
 	// ===== Semua role selesai: tentukan hasil akhir =====
+	hasil, err := settleFinal(tx, v, allFields, decisions, done)
+	if err != nil {
+		httpx.Internal(c, "review.Submit/final", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Internal(c, "review.Submit/commit", err)
+		return
+	}
+	announceFinal(v, hasil, reviewer)
+
+	httpx.OK(c, gin.H{
+		"ok":       true,
+		"status":   hasil.status,
+		"final":    true,
+		"rejected": hasil.rejections,
+		"undone":   len(hasil.undone),
+		"message":  finalMessage(hasil.status, len(hasil.rejections)) + undoneMessage(len(hasil.undone)),
+	})
+}
+
+// finalResult = hasil akhir verifikasi setelah seluruh tim selesai.
+type finalResult struct {
+	status     string
+	rejections []model.RejectedField
+	undone     []vendor.UndoneStaffEdit
+	buang      []string
+}
+
+// settleFinal menentukan hasil akhir registrasi yang seluruh timnya sudah
+// mengunci bagiannya. Berjalan di dalam transaksi pemanggil; email dan riwayat
+// dikirim announceFinal SETELAH commit.
+func settleFinal(tx *sql.Tx, v *model.Vendor, allFields []model.FieldRef,
+	decisions map[string]decision, done map[string]bool) (finalResult, error) {
+	id := v.ID
 	// Field otomatis dikeluarkan: tidak pernah punya keputusan, jadi tidak
 	// boleh terhitung sebagai data yang belum diputuskan.
 	_, allRejections := summarize(model.DecidableFields(allFields), decisions)
@@ -399,20 +439,17 @@ func Submit(c *gin.Context) {
 	}
 	undone, buang, err := vendor.SettleStaffEdits(tx, id, v.Revision, ditolak)
 	if err != nil {
-		httpx.Internal(c, "review.Submit/staff-edits", err)
-		return
+		return finalResult{}, err
 	}
 	if len(undone) > 0 {
 		if decisions, err = decisionsByField(tx, id); err != nil {
-			httpx.Internal(c, "review.Submit/decisions", err)
-			return
+			return finalResult{}, err
 		}
 		_, allRejections = summarize(model.DecidableFields(allFields), decisions)
 		for role := range done {
 			_, rej := summarize(fieldsInScope(allFields, workflow.ScopesOf(role)), decisions)
 			if err := setRejectionFlag(tx, id, role, len(rej) > 0); err != nil {
-				httpx.Internal(c, "review.Submit/signoff-flag", err)
-				return
+				return finalResult{}, err
 			}
 		}
 	}
@@ -422,8 +459,7 @@ func Submit(c *gin.Context) {
 		finalStatus = workflow.StatusRejected
 	}
 	if err := finalize(tx, id, finalStatus, len(done)); err != nil {
-		httpx.Internal(c, "review.Submit/finalize", err)
-		return
+		return finalResult{}, err
 	}
 
 	// Field yang ditolak dibuka untuk supplier, lengkap dengan anggota bloknya.
@@ -433,41 +469,66 @@ func Submit(c *gin.Context) {
 	if finalStatus == workflow.StatusRejected {
 		opened, err := vendor.Unlock(tx, id, rejectedKeys(allFields, decisions), vendor.UnlockRejected, nil)
 		if err != nil {
-			httpx.Internal(c, "review.Submit/unlock", err)
-			return
+			return finalResult{}, err
 		}
 		log.Printf("verifikasi: vendor=%d %d field dibuka untuk diperbaiki supplier", id, len(opened))
 	}
+	return finalResult{status: finalStatus, rejections: allRejections, undone: undone, buang: buang}, nil
+}
 
-	if err := tx.Commit(); err != nil {
-		httpx.Internal(c, "review.Submit/commit", err)
-		return
-	}
-
+// announceFinal mencatat riwayat dan mengirim email hasil akhir.
+func announceFinal(v *model.Vendor, r finalResult, reviewer string) {
 	log.Printf("verifikasi selesai: vendor=%d oleh=%s → status=%s (%d penolakan, %d edit internal dibatalkan)",
-		id, reviewer, finalStatus, len(allRejections), len(undone))
-	vendor.AfterStaffEditsSettled(v, undone, buang, reviewer)
+		v.ID, reviewer, r.status, len(r.rejections), len(r.undone))
+	vendor.AfterStaffEditsSettled(v, r.undone, r.buang, reviewer)
 
 	// Masuk riwayat supaya supplier bisa menelusuri kapan datanya dikembalikan
 	// dan berapa banyak yang harus diperbaiki, bukan hanya melihat status akhir.
-	if finalStatus == workflow.StatusApproved {
-		vendor.LogEvent(database.DB, id, v.Revision, "Registrasi disetujui",
+	if r.status == workflow.StatusApproved {
+		vendor.LogEvent(database.DB, v.ID, v.Revision, "Registrasi disetujui",
 			"Seluruh bagian sudah diverifikasi.", reviewer)
 	} else {
-		vendor.LogEvent(database.DB, id, v.Revision, "Dikembalikan untuk diperbaiki",
-			fmt.Sprintf("%d data perlu diperbaiki supplier.", len(allRejections)), reviewer)
+		vendor.LogEvent(database.DB, v.ID, v.Revision, "Dikembalikan untuk diperbaiki",
+			fmt.Sprintf("%d data perlu diperbaiki supplier.", len(r.rejections)), reviewer)
 	}
 
-	notify(v, finalStatus, allRejections)
+	notify(v, r.status, r.rejections)
+}
 
-	httpx.OK(c, gin.H{
-		"ok":       true,
-		"status":   finalStatus,
-		"final":    true,
-		"rejected": allRejections,
-		"undone":   len(undone),
-		"message":  finalMessage(finalStatus, len(allRejections)) + undoneMessage(len(undone)),
-	})
+// CompleteIfAllSigned menuntaskan registrasi yang seluruh timnya sudah
+// mengunci bagiannya tetapi belum diputuskan — terjadi bila bagian
+// Procurement diselesaikan otomatis setelah tim lain selesai lebih dulu.
+func CompleteIfAllSigned(vendorID int, actor string) error {
+	v, err := vendor.LoadByID(vendorID)
+	if err != nil || v == nil || v.Status != workflow.StatusSubmitted {
+		return err
+	}
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	done, err := signedRoles(tx, vendorID)
+	if err != nil {
+		return err
+	}
+	if len(rolesStillWorking(done)) > 0 {
+		return nil
+	}
+	decisions, err := decisionsByField(tx, vendorID)
+	if err != nil {
+		return err
+	}
+	hasil, err := settleFinal(tx, v, Fields(v), decisions, done)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	announceFinal(v, hasil, actor)
+	return nil
 }
 
 func undoneMessage(n int) string {

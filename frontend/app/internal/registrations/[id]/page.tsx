@@ -196,11 +196,12 @@ export default function VendorDetailPage() {
           />
         )}
 
-        {/* Payment Terms tampil di status apa pun: vendor tidak mengisinya,
-            dan tim yang memeriksa registrasi boleh langsung menyesuaikannya. */}
+        {/* Payment Terms tampil di status apa pun (vendor tidak mengisinya),
+            tetapi baru bisa diubah setelah registrasi disetujui penuh. */}
         <PaymentTermsCard
           vendorId={v.id}
           value={v.payment_terms}
+          approved={status === "approved"}
           permissions={data.my_permissions ?? []}
           onSaved={load}
           onSessionExpired={onSessionExpired}

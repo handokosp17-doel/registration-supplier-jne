@@ -93,6 +93,10 @@ func StaffUploadDocument(c *gin.Context) {
 		httpx.BadRequest(c, "Jenis dokumen wajib diisi")
 		return
 	}
+	if len([]rune(docType)) > maxDocTypeLen {
+		httpx.BadRequest(c, fmt.Sprintf("Nama dokumen maksimal %d karakter", maxDocTypeLen))
+		return
+	}
 
 	validFrom, err := parseDate(c.PostForm("valid_from"))
 	if err != nil {
@@ -116,7 +120,7 @@ func StaffUploadDocument(c *gin.Context) {
 
 	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
 	if periksaIsian {
-		if err := ValidateDocNumber(docType, docNumber); err != nil {
+		if err := RequireDocNumber(docType, docNumber); err != nil {
 			httpx.BadRequest(c, err.Error())
 			return
 		}

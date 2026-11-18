@@ -19,8 +19,10 @@ package vendor
 // menyentuh data asli sampai disetujui — data yang berlaku tetap utuh selama
 // permintaannya masih dipertimbangkan.
 //
-// Hanya Procurement yang memutuskan. Verifikasi hasilnya tetap mengikuti
-// pembagian scope biasa: ubah rekening diperiksa Treasury, ubah NPWP oleh Tax.
+// Hanya Procurement yang memutuskan. Untuk data milik Procurement keputusan
+// itu sekaligus verifikasinya — satu langkah, registrasi tetap disetujui bila
+// hanya data Procurement yang berubah. Data tim lain tetap mengikuti pembagian
+// scope biasa: ubah rekening diperiksa Treasury, ubah NPWP oleh Tax.
 
 import (
 	"database/sql"
@@ -1282,11 +1284,47 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		httpx.Internal(c, "vendor.DecideEditRequest/reload", err)
 		return
 	}
+	// Procurement yang memutuskan permintaan ini. Untuk data milik
+	// Procurement, keputusan itu sudah verifikasinya — tidak perlu dicek ulang
+	// oleh Procurement lagi (lihat internalapprove.go). Data milik tim lain
+	// tetap kembali ke timnya.
+	if _, err := AutoApproveProcurement(fresh, reviewer, noteAutoEditRequest); err != nil {
+		httpx.Internal(c, "vendor.DecideEditRequest/auto", err)
+		return
+	}
 	signoffsKept, rolesToRedo, err := resetReviewForResubmission(fresh)
 	if err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/reset", err)
 		return
 	}
+
+	// Seluruh perubahannya data Procurement: satu langkah, registrasi tetap
+	// disetujui dan perubahannya langsung berlaku.
+	if len(rolesToRedo) == 0 {
+		if _, err := database.DB.Exec(`UPDATE vendors
+			SET review_stage = $1, revision = revision + 1, reviewed_at = now()
+			WHERE id = $2`, signoffsKept, v.ID); err != nil {
+			httpx.Internal(c, "vendor.DecideEditRequest/status", err)
+			return
+		}
+		LogEvent(database.DB, v.ID, v.Revision+1, "Permintaan ubah data disetujui",
+			"Perubahan diterapkan dan langsung berlaku.", reviewer)
+		mailer.EditRequestApplied(NotifyEmail(v), v, req.Fields, false)
+
+		log.Printf("permintaan ubah data: request=%d vendor=%d disetujui oleh %s, %d data diterapkan, tanpa verifikasi ulang",
+			req.ID, v.ID, reviewer, len(list))
+		httpx.OK(c, gin.H{
+			"ok":      true,
+			"status":  model.EditRequestApproved,
+			"applied": len(list),
+			"message": fmt.Sprintf(
+				"Permintaan disetujui. %d data langsung diperbarui dan registrasi tetap Disetujui — "+
+					"perubahannya data Procurement, jadi tidak perlu verifikasi ulang.",
+				len(list)),
+		})
+		return
+	}
+
 	if _, err := database.DB.Exec(`UPDATE vendors
 		SET status = $1, review_stage = $2, revision = revision + 1,
 		    submitted_at = now(), reviewed_at = NULL
@@ -1294,6 +1332,12 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		workflow.StatusSubmitted, signoffsKept, v.ID); err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/status", err)
 		return
+	}
+	// Tracker supplier menampilkan langkah "Verifikasi ulang" hanya untuk
+	// permintaan yang memang melewatinya.
+	if _, err := database.DB.Exec(`UPDATE vendor_edit_requests SET reverify = TRUE WHERE id = $1`,
+		req.ID); err != nil {
+		log.Printf("permintaan ubah data: request=%d penanda verifikasi ulang gagal disimpan: %v", req.ID, err)
 	}
 
 	teams := strings.Join(roleLabelsOf(rolesToRedo), " dan ")
@@ -1303,7 +1347,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 	LogEvent(database.DB, v.ID, v.Revision+1, "Permintaan ubah data disetujui",
 		"Perubahan diterapkan dan registrasi kembali menunggu verifikasi.", reviewer)
 
-	mailer.EditRequestApplied(NotifyEmail(v), v, req.Fields)
+	mailer.EditRequestApplied(NotifyEmail(v), v, req.Fields, true)
 	notifyReviewers(v, rolesToRedo, req.Fields, reviewer)
 
 	log.Printf("permintaan ubah data: request=%d vendor=%d disetujui oleh %s, %d data diterapkan, dicek ulang: %v",
@@ -1314,7 +1358,8 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		"status":  model.EditRequestApproved,
 		"applied": len(list),
 		"message": fmt.Sprintf(
-			"Permintaan disetujui. %d data langsung diperbarui, dan registrasi kembali menunggu verifikasi %s.",
+			"Permintaan disetujui. %d data langsung diperbarui. Data milik Procurement tidak perlu dicek ulang; "+
+				"registrasi kembali menunggu verifikasi %s untuk bagiannya.",
 			len(list), teams),
 	})
 }

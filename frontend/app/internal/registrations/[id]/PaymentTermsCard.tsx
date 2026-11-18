@@ -2,9 +2,9 @@
 
 // Payment Terms — kartu di halaman detail registrasi.
 //
-// Vendor tidak mengisinya. Setiap vendor mulai dari D014 (14 hari); tim
-// Procurement atau Treasury boleh menimpanya untuk vendor tertentu, seperti
-// Hubungan Bisnis. Formatnya "D" + tiga digit jumlah hari — nilainya statis,
+// Vendor tidak mengisinya. Setiap vendor mulai dari D030 (30 hari); tim
+// Procurement (dan admin) boleh menimpanya untuk vendor tertentu, setelah
+// registrasinya disetujui penuh — sama seperti Hubungan Bisnis. Formatnya "D" + tiga digit jumlah hari — nilainya statis,
 // syarat bayar, bukan hitung mundur.
 //
 // Yang diketik staf cukup jumlah harinya; huruf D dan nol di depan dirakit di
@@ -15,37 +15,28 @@ import { useState } from "react";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { useI18n } from "@/lib/i18n";
 import { Permission } from "@/lib/types";
-
-export const DEFAULT_PAYMENT_TERMS = "D014";
-
-/** Jumlah hari (0–999) → "D014". null bila bukan jumlah hari. */
-export function paymentTermsOf(hari: string): string | null {
-  const s = hari.trim();
-  if (!/^\d{1,3}$/.test(s)) return null;
-  return "D" + s.padStart(3, "0");
-}
-
-function hariDari(v: string): number {
-  return Number(v.replace(/^D/, "")) || 0;
-}
+import { DEFAULT_PAYMENT_TERMS, paymentTermsDays as hariDari, paymentTermsOf, paymentTermsValue } from "@/lib/paymentTerms";
 
 export default function PaymentTermsCard({
   vendorId,
   value,
+  approved,
   permissions,
   onSaved,
   onSessionExpired,
 }: {
   vendorId: number;
   value: string;
+  /** Sudah disetujui penuh (master data)? Sebelum itu hanya dibaca. */
+  approved: boolean;
   /** Tanggung jawab akun ini; hanya bisa diubah dengan Setup Payment Terms. */
   permissions: Permission[];
   onSaved: () => void;
   onSessionExpired: () => void;
 }) {
   const { t, tf } = useI18n();
-  const boleh = permissions.includes("setup_payment_terms");
-  const sekarang = value || DEFAULT_PAYMENT_TERMS;
+  const boleh = approved && permissions.includes("setup_payment_terms");
+  const sekarang = paymentTermsValue(value);
   const [edit, setEdit] = useState(false);
   const [hari, setHari] = useState("");
   const [saving, setSaving] = useState(false);
@@ -83,9 +74,6 @@ export default function PaymentTermsCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-jne-navy">Payment Terms</h3>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            {t("Tidak diisi vendor. Default D014 (14 hari); Procurement atau Treasury dapat mengubahnya.")}
-          </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -136,7 +124,7 @@ export default function PaymentTermsCard({
                 onClick={() => void simpan(DEFAULT_PAYMENT_TERMS)}
                 className="rounded-lg border border-jne-border px-4 py-2 text-xs font-semibold text-jne-navy transition-all hover:bg-jne-bg disabled:opacity-50"
               >
-                {t("Kembalikan ke D014")}
+                {t("Kembalikan ke D030")}
               </button>
             )}
             <button

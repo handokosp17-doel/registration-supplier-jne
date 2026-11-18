@@ -10,7 +10,7 @@
 // hanya supaya kekurangan yang jelas tidak perlu menunggu jawaban server.
 
 import { useI18n } from "@/lib/i18n";
-import { issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
+import { docNumberRequired, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
 
 /** Isian satu berkas. Tanggal YYYY-MM-DD; kosong = tidak punya masa berlaku. */
 export interface DocMeta {
@@ -53,6 +53,7 @@ export function docMetaError(
   toRequired?: boolean,
 ): string {
   const wajib = metaRules(docType, fromRequired, toRequired);
+  if (docNumberRequired(docType) && !m.doc_number.trim()) return `${docType}: ${t("Nomor dokumen wajib diisi.")}`;
   if (wajib.terbit && !m.valid_from) return `${docType}: ${t("Tanggal Terbit wajib diisi untuk dokumen ini.")}`;
   if (wajib.dari && !m.valid_from) return `${docType}: ${t("Berlaku Dari wajib diisi untuk dokumen ini.")}`;
   if (wajib.sampai && !m.valid_to) return `${docType}: ${t("Berlaku Sampai wajib diisi untuk dokumen ini.")}`;
@@ -85,6 +86,7 @@ export default function DocMetaFields({
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="text-[11px] font-semibold text-zinc-600">
           {t("Nomor dokumen")}
+          {docNumberRequired(docType) && <span className="text-jne-red"> *</span>}
           <input value={value.doc_number} onChange={(e) => set("doc_number", e.target.value)} className={input} />
         </label>
         <label className="text-[11px] font-semibold text-zinc-600">

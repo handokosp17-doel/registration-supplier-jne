@@ -15,6 +15,7 @@ import (
 	"backend/internal/digest"
 	"backend/internal/mailer"
 	"backend/internal/options"
+	"backend/internal/review"
 	"backend/internal/roles"
 	"backend/internal/router"
 	"backend/internal/scanner"
@@ -64,6 +65,16 @@ func main() {
 	// aktivasi yang sudah telanjur dijanjikan ke supplier — langsung menyusul
 	// begitu backend menyala lagi.
 	mailer.StartWorker()
+
+	// Registrasi hasil input internal tidak menunggu verifikasi Procurement
+	// (vendor/internalapprove.go). Yang telanjur menunggu sebelum aturan ini
+	// ada dibereskan di sini, dan yang kini sudah selesai di semua tim
+	// langsung diputuskan.
+	for _, id := range vendor.BackfillInternalProcurement() {
+		if err := review.CompleteIfAllSigned(id, "sistem"); err != nil {
+			log.Printf("backfill: registrasi %d gagal dituntaskan: %v", id, err)
+		}
+	}
 
 	// Ringkasan harian ke tiap tim internal. Berjalan di latar belakang dan
 	// tidak menghalangi server menyala.

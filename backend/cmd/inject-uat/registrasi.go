@@ -37,11 +37,15 @@ import (
 	"net/http/cookiejar"
 	"net/textproto"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
@@ -98,59 +102,105 @@ func (k *klienAPI) json(path string, in, out any) error {
 
 // dokumenSheet = satu baris sheet Vendor Documents.
 type dokumenSheet struct {
-	jenis, nomor, dari, sampai string
+	kunci, jenis, nomor, dari, sampai string
+	// tautan = link Google Drive berkas aslinya; namaBerkas = nama berkasnya
+	// di sheet. Keduanya kosong bila sheet menulis "Dummy" — berkasnya lalu
+	// PDF dummy seperti biasa.
+	tautan, namaBerkas string
 }
 
 // Nama jenis di sheet yang tidak sama huruf demi huruf dengan daftar formulir.
 var aliasJenis = map[string]string{
 	"sbu / skk": "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
 	"dokumen upload skb pph 23 (legalisir kpp)": "SKB PPh 23 (Legalisir KPP)",
-	"non pkp": vendor.DocNonPKP,
-	"sppkp":   vendor.DocSPPKP,
+	"non pkp":                               vendor.DocNonPKP,
+	"sppkp":                                 vendor.DocSPPKP,
+	"surat keterangan pkp":                  vendor.DocSPPKP,
+	"buku rekening/rekening koran":          "Buku Rekening / Rekening Koran",
+	"suket pp 23 / pp 55 legalisir kpp":     "SKET Legalisir KPP",
+	"suket pp 23 / pp 55 (legalisir kpp)":   "SKET Legalisir KPP",
+	"surat pernyataan dari bank bermaterai": "Surat Pernyataan Rekening dari Bank (Bermaterai)",
 }
 
-// bacaDokumenSheet membaca sheet Vendor Documents per Row Key. Sheetnya
-// diabaikan impor, tetapi di sini isinya berguna: nomor dan tanggal dokumen
-// yang akan "diunggah" suppliernya.
+// Nama sheet dokumen: "Vendor Documents" (templat lama) atau "Vendor Dokumen"
+// (templat Procurement).
+var sheetDokumen = []string{"Vendor Documents", "Vendor Dokumen"}
+
+// isiSheet = isian sel apa adanya, kecuali kata "Dummy" yang berarti kosong.
+func isiSheet(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, "dummy") {
+		return ""
+	}
+	return v
+}
+
+// bacaDokumenDari membaca sheet dokumen. Sheetnya diabaikan impor, tetapi di
+// sini isinya berguna: nomor, tanggal, dan berkas dokumen yang akan
+// "diunggah" suppliernya.
+func bacaDokumenDari(f *excelize.File) []dokumenSheet {
+	var rows [][]string
+	for _, nama := range sheetDokumen {
+		if r, err := f.GetRows(nama, excelize.Options{RawCellValue: true}); err == nil && len(r) > 0 {
+			rows = r
+			break
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	judulDi := importer.BarisJudul(rows)
+	templat := judulDi > 0
+	if judulDi < 0 {
+		judulDi = 0
+	}
+	kol := map[string]int{}
+	for i, h := range rows[judulDi] {
+		kol[strings.TrimSpace(h)] = i
+	}
+	sel := func(r []string, judul ...string) string {
+		for _, j := range judul {
+			if i, ok := kol[j]; ok && i < len(r) {
+				return isiSheet(r[i])
+			}
+		}
+		return ""
+	}
+	var out []dokumenSheet
+	for _, r := range rows[judulDi+1:] {
+		kunci, _ := bulat(sel(r, importer.KolomKunci))
+		jenis := sel(r, "Document Type")
+		if kunci == "" || jenis == "" || (templat && kunci == importer.KunciContoh) {
+			continue
+		}
+		if a, ok := aliasJenis[strings.ToLower(jenis)]; ok {
+			jenis = a
+		}
+		nomor, _ := bulat(strings.TrimPrefix(sel(r, "Document Number"), "'"))
+		tautan := sel(r, "File Link")
+		if !strings.HasPrefix(tautan, "http") {
+			tautan = ""
+		}
+		out = append(out, dokumenSheet{
+			kunci: kunci, jenis: jenis, nomor: nomor,
+			dari:   tanggalExcel(sel(r, "Valid From / Issued")),
+			sampai: tanggalExcel(sel(r, "Valid To")),
+			tautan: tautan, namaBerkas: sel(r, "File Name"),
+		})
+	}
+	return out
+}
+
+// bacaDokumenSheet = bacaDokumenDari per Row Key, dari berkas di path.
 func bacaDokumenSheet(path string) (map[string][]dokumenSheet, error) {
 	f, err := excelize.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	rows, err := f.GetRows("Vendor Documents", excelize.Options{RawCellValue: true})
-	if err != nil {
-		return map[string][]dokumenSheet{}, nil
-	}
 	out := map[string][]dokumenSheet{}
-	if len(rows) == 0 {
-		return out, nil
-	}
-	kol := map[string]int{}
-	for i, h := range rows[0] {
-		kol[strings.TrimSpace(h)] = i
-	}
-	sel := func(r []string, judul string) string {
-		i, ok := kol[judul]
-		if !ok || i >= len(r) {
-			return ""
-		}
-		return strings.TrimSpace(r[i])
-	}
-	for _, r := range rows[1:] {
-		kunci, _ := bulat(sel(r, importer.KolomKunci))
-		jenis := sel(r, "Document Type")
-		if kunci == "" || jenis == "" {
-			continue
-		}
-		if a, ok := aliasJenis[strings.ToLower(jenis)]; ok {
-			jenis = a
-		}
-		nomor, _ := bulat(sel(r, "Document Number"))
-		out[kunci] = append(out[kunci], dokumenSheet{
-			jenis: jenis, nomor: nomor,
-			dari: tanggalExcel(sel(r, "Valid From / Issued")), sampai: tanggalExcel(sel(r, "Valid To")),
-		})
+	for _, d := range bacaDokumenDari(f) {
+		out[d.kunci] = append(out[d.kunci], d)
 	}
 	return out, nil
 }
@@ -181,6 +231,12 @@ func daftarLewatAPI(base, email, berkas string, res importer.Result) error {
 	}
 	dokSheet, err := bacaDokumenSheet(berkas)
 	if err != nil {
+		return err
+	}
+	// Akun dibuat bila belum ada (password dari UAT_AKUN_PASSWORD). Berbeda
+	// dengan akunUAT, tidak ada vendor lain yang ditautkan: pemilik setiap
+	// registrasi di sini ditetapkan oleh POST /api/vendors sendiri.
+	if err := pastikanAkun(email, password); err != nil {
 		return err
 	}
 	k, err := masukSupplier(base, email, password)
@@ -280,13 +336,13 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 		return dibuat.RegistrationNo, 0, err
 	}
 	n := 0
-	unggah := func(jenis, nomor, dari, sampai string, mappingID, rekeningID int) error {
+	unggah := func(jenis, nomor, dari, sampai string, mappingID, rekeningID int, sumber *dokumenSheet) error {
 		n++
 		// Jeda kecil: instance backend yang kecil sempat berhenti merespons
 		// (502) saat diberi unggahan beruntun tanpa jeda.
 		time.Sleep(300 * time.Millisecond)
 		return k.ulangi(func() error {
-			return unggahDokumen(k, dibuat.ID, in.VendorName, jenis, nomor, dari, sampai, mappingID, rekeningID)
+			return unggahDokumen(k, dibuat.ID, in.VendorName, jenis, nomor, dari, sampai, mappingID, rekeningID, sumber)
 		}, func() bool { return dokumenAda(dibuat.ID, jenis, mappingID, rekeningID) })
 	}
 
@@ -303,7 +359,8 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 	}
 	for _, s := range slot.dokumen {
 		nomor, dari, sampai := "", "", ""
-		if x := ambil(s.DocType); x != nil {
+		x := ambil(s.DocType)
+		if x != nil {
 			nomor, dari, sampai = x.nomor, x.dari, x.sampai
 		}
 		nomor = nomorDokumen(s.DocType, nomor, in)
@@ -313,7 +370,7 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 		if vendor.IssuedDateRequired(s.DocType) && dari == "" {
 			dari = time.Now().Format("2006-01-02")
 		}
-		if err := unggah(s.DocType, nomor, dari, sampai, 0, 0); err != nil {
+		if err := unggah(s.DocType, nomor, dari, sampai, 0, 0, x); err != nil {
 			return dibuat.RegistrationNo, n, err
 		}
 	}
@@ -321,19 +378,46 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 		if i >= len(dibuat.BankAccountIDs) {
 			break
 		}
+		// Berkas bank di sheet dipakai menurut urutannya: baris pertama untuk
+		// rekening pertama, dan seterusnya.
 		for _, jenis := range vendor.BankDocTypes {
-			if err := unggah(jenis, b.AccountNo, "", "", 0, dibuat.BankAccountIDs[i]); err != nil {
+			if err := unggah(jenis, b.AccountNo, "", "", 0, dibuat.BankAccountIDs[i], ambil(jenis)); err != nil {
 				return dibuat.RegistrationNo, n, err
 			}
 		}
+		for _, jenis := range vendor.BankOptionalDocTypes {
+			if x := ambil(jenis); x != nil {
+				if err := unggah(jenis, b.AccountNo, "", "", 0, dibuat.BankAccountIDs[i], x); err != nil {
+					return dibuat.RegistrationNo, n, err
+				}
+			}
+		}
 	}
-	// Surat PKS per objek pajak yang Kode BOQ-nya diisi — wajib di formulir.
+	// Surat PKS / Penawaran Harga per objek pajak — wajib di formulir untuk
+	// setiap objek, termasuk Pembelian Barang. Isiannya dari sheet bila ada.
 	for i, m := range in.Mappings {
-		if strings.TrimSpace(m.KodeBoq) == "" || i >= len(dibuat.MappingIDs) {
+		if i >= len(dibuat.MappingIDs) {
 			continue
 		}
-		nomor := "PKS/" + m.KodeBoq + "/2026"
-		if err := unggah("Surat PKS", nomor, time.Now().Format("2006-01-02"), "", dibuat.MappingIDs[i], 0); err != nil {
+		jenis, nomor, dari := "Surat PKS", "", ""
+		x := ambil("Surat PKS")
+		if x == nil {
+			x = ambil("Surat Penawaran Harga")
+		}
+		if x != nil {
+			jenis, nomor, dari = x.jenis, x.nomor, x.dari
+		}
+		if nomor == "" {
+			kode := strings.TrimSpace(m.KodeBoq)
+			if kode == "" {
+				kode = strconv.Itoa(i + 1)
+			}
+			nomor = "PKS/" + kode + "/2026"
+		}
+		if dari == "" {
+			dari = time.Now().Format("2006-01-02")
+		}
+		if err := unggah(jenis, nomor, dari, "", dibuat.MappingIDs[i], 0, x); err != nil {
 			return dibuat.RegistrationNo, n, err
 		}
 	}
@@ -343,7 +427,7 @@ func daftarSatu(k *klienAPI, row importer.Row, bank map[string][2]string, dok []
 		if terpakai[i] {
 			continue
 		}
-		if err := unggah(x.jenis, nomorDokumen(x.jenis, x.nomor, in), x.dari, x.sampai, 0, 0); err != nil {
+		if err := unggah(x.jenis, nomorDokumen(x.jenis, x.nomor, in), x.dari, x.sampai, 0, 0, &dok[i]); err != nil {
 			return dibuat.RegistrationNo, n, err
 		}
 	}
@@ -482,7 +566,7 @@ func nomorDokumen(jenis, nomor string, in model.VendorInput) string {
 	return "UAT/" + strings.ToUpper(strings.Fields(jenis)[0]) + "/2026"
 }
 
-func unggahDokumen(k *klienAPI, vendorID int, nama, jenis, nomor, dari, sampai string, mappingID, rekeningID int) error {
+func unggahDokumen(k *klienAPI, vendorID int, nama, jenis, nomor, dari, sampai string, mappingID, rekeningID int, sumber *dokumenSheet) error {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	isi := map[string]string{"doc_type": jenis, "doc_number": nomor, "valid_from": dari, "valid_to": sampai}
@@ -504,6 +588,20 @@ func unggahDokumen(k *klienAPI, vendorID int, nama, jenis, nomor, dari, sampai s
 		ext, mime = "."+f, "image/"+map[string]string{"jpg": "jpeg", "png": "png"}[f]
 	}
 	namaBerkas := strings.NewReplacer("/", "-", "\\", "-").Replace(jenis+" - "+nama) + ext
+	// Berkas asli dari Google Drive bila sheet menautkannya; gagal diunduh
+	// (tidak dibagikan publik, terlalu besar, bukan PDF/JPG/PNG) → tetap dummy.
+	if sumber != nil && sumber.tautan != "" {
+		if isi, ext2, mime2, err := unduhDrive(sumber.tautan); err != nil {
+			fmt.Printf("          ! %s: berkas Drive tidak dipakai (%v) — memakai dummy\n", jenis, err)
+		} else {
+			isiBerkas, mime = isi, mime2
+			namaBerkas = strings.TrimSuffix(sumber.namaBerkas, filepath.Ext(sumber.namaBerkas))
+			if namaBerkas == "" {
+				namaBerkas = jenis + " - " + nama
+			}
+			namaBerkas = strings.NewReplacer("/", "-", "\\", "-").Replace(namaBerkas) + ext2
+		}
+	}
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, namaBerkas))
 	h.Set("Content-Type", mime)
@@ -653,4 +751,142 @@ func (k *klienAPI) kirimBerkas(vendorID int, jenis, nomor, berlakuDari, berlakuS
 	_, _ = part.Write(isi)
 	_ = w.Close()
 	return k.kirim(http.MethodPost, fmt.Sprintf("/api/vendors/%d/documents", vendorID), w.FormDataContentType(), &buf, nil)
+}
+
+// ================= Berkas dari Google Drive =================
+
+var (
+	reDriveID   = regexp.MustCompile(`/d/([A-Za-z0-9_-]{10,})|[?&]id=([A-Za-z0-9_-]{10,})`)
+	driveMu     sync.Mutex
+	driveCache  = map[string]berkasDrive{}
+	driveKlien  = &http.Client{Timeout: 90 * time.Second}
+	batasBerkas = 10 << 20 // sama dengan batas unggah backend
+)
+
+type berkasDrive struct {
+	isi       []byte
+	ext, mime string
+	err       error
+	// dikecilkan: aslinya lebih dari 10 MB. Hasil Ghostscript berbeda
+	// sedikit tiap dijalankan, jadi isinya tidak bisa dibandingkan byte demi
+	// byte dengan berkas yang sudah tersimpan.
+	dikecilkan bool
+}
+
+// unduhDrive mengunduh berkas Google Drive yang dibagikan "siapa saja yang
+// memiliki link". Hasilnya disimpan sementara, karena satu berkas sering
+// dipakai beberapa dokumen (mis. NPWP + KTP dalam satu PDF). Jenisnya dibaca
+// dari isinya, bukan dari nama: hanya PDF, JPG, dan PNG yang diterima backend.
+func unduhDrive(tautan string) ([]byte, string, string, error) {
+	m := reDriveID.FindStringSubmatch(tautan)
+	if m == nil {
+		return nil, "", "", fmt.Errorf("bukan link Google Drive")
+	}
+	id := m[1]
+	if id == "" {
+		id = m[2]
+	}
+	driveMu.Lock()
+	defer driveMu.Unlock()
+	if b, ok := driveCache[id]; ok {
+		return b.isi, b.ext, b.mime, b.err
+	}
+	b := ambilDrive(id)
+	driveCache[id] = b
+	return b.isi, b.ext, b.mime, b.err
+}
+
+func ambilDrive(id string) berkasDrive {
+	res, err := driveKlien.Get("https://drive.usercontent.google.com/download?export=download&confirm=t&id=" + id)
+	if err != nil {
+		return berkasDrive{err: err}
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return berkasDrive{err: fmt.Errorf("HTTP %d", res.StatusCode)}
+	}
+	// Berkas lebih dari 10 MB tetap diunduh (sampai 100 MB) lalu dikecilkan
+	// — lihat kecilkan.go.
+	isi, err := io.ReadAll(io.LimitReader(res.Body, 100<<20))
+	if err != nil {
+		return berkasDrive{err: err}
+	}
+	var b berkasDrive
+	switch {
+	case bytes.HasPrefix(isi, []byte("%PDF")):
+		b = berkasDrive{isi: isi, ext: ".pdf", mime: "application/pdf"}
+	case bytes.HasPrefix(isi, []byte{0xFF, 0xD8, 0xFF}):
+		b = berkasDrive{isi: isi, ext: ".jpg", mime: "image/jpeg"}
+	case bytes.HasPrefix(isi, []byte{0x89, 'P', 'N', 'G'}):
+		b = berkasDrive{isi: isi, ext: ".png", mime: "image/png"}
+	default:
+		return berkasDrive{err: fmt.Errorf("bukan PDF/JPG/PNG — kemungkinan belum dibagikan publik")}
+	}
+	if len(isi) <= batasBerkas {
+		return b
+	}
+	kecil, ext, mime, err := kecilkan(isi, b.ext)
+	if err != nil {
+		return berkasDrive{err: err}
+	}
+	fmt.Printf("          · berkas Drive %.1f MB dikecilkan jadi %.1f MB\n",
+		float64(len(isi))/(1<<20), float64(len(kecil))/(1<<20))
+	return berkasDrive{isi: kecil, ext: ext, mime: mime, dikecilkan: true}
+}
+
+// driveDikecilkan menjawab apakah berkas Drive di tautan ini (yang sudah
+// diunduh lewat unduhDrive) dikecilkan dulu.
+func driveDikecilkan(tautan string) bool {
+	m := reDriveID.FindStringSubmatch(tautan)
+	if m == nil {
+		return false
+	}
+	id := m[1]
+	if id == "" {
+		id = m[2]
+	}
+	driveMu.Lock()
+	defer driveMu.Unlock()
+	return driveCache[id].dikecilkan
+}
+
+// adalahDummy mengenali berkas dummy buatan alat ini: PDF bertuliskan
+// "DOKUMEN DUMMY UAT", atau gambar 1000×640 berlatar abu-abu muda.
+func adalahDummy(isi []byte) bool {
+	if bytes.HasPrefix(isi, []byte("%PDF")) {
+		return bytes.Contains(isi, []byte("(DOKUMEN DUMMY UAT)"))
+	}
+	img, _, err := image.Decode(bytes.NewReader(isi))
+	if err != nil || img.Bounds().Dx() != 1000 || img.Bounds().Dy() != 640 {
+		return false
+	}
+	r, g, b, _ := img.At(2, 2).RGBA()
+	dekat := func(v uint32, mau uint8) bool { d := int(v>>8) - int(mau); return d > -8 && d < 8 }
+	return dekat(r, 0xf4) && dekat(g, 0xf6) && dekat(b, 0xfa)
+}
+
+// pastikanAkun membuat akun supplier UAT bila emailnya belum terdaftar.
+// Akun yang sudah ada tidak disentuh — passwordnya tidak diubah.
+func pastikanAkun(email, password string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	var ada bool
+	if err := database.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM vendor_users WHERE lower(email) = $1)`,
+		email).Scan(&ada); err != nil {
+		return err
+	}
+	if ada {
+		fmt.Printf("akun %s sudah ada — passwordnya tidak diubah\n", email)
+		return nil
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	if _, err := database.DB.Exec(`
+		INSERT INTO vendor_users (email, name, password_hash, email_verified, must_change_password)
+		VALUES ($1, 'Supplier UAT', $2, TRUE, FALSE)`, email, string(hash)); err != nil {
+		return err
+	}
+	fmt.Printf("akun supplier UAT dibuat: %s (password dari UAT_AKUN_PASSWORD)\n", email)
+	return nil
 }

@@ -584,7 +584,6 @@ export const en: Record<string, string> = {
   "Nomor surat pengukuhan PKP": "PKP confirmation letter number",
   "Opsional bila vendor tidak memberi nomor surat":
     "Optional if the vendor doesn't provide a letter number",
-  "15 atau 16 digit": "15 or 16 digits",
   "16 digit alfanumerik": "16 alphanumeric digits",
   "1234567890": "1234567890",
   "NTPN / NTPB": "NTPN / NTPB",
@@ -663,6 +662,7 @@ export const en: Record<string, string> = {
   "Sales": "Sales",
   "Legal": "Legal",
   "Operational": "Operational",
+  "Marketing": "Marketing",
   "Director": "Director",
   "Surat PKS": "PKS Letter",
   "Surat Penawaran Harga": "Price Quotation",
@@ -888,10 +888,12 @@ export const en: Record<string, string> = {
     "The withholding slip code the supplier uses. Example for this tax object: {kode}.",
   "Swift Code": "SWIFT Code",
   "mis. CENAIDJA": "e.g. CENAIDJA",
-  "Kode SWIFT/BIC bank, 8 atau 11 karakter — tertera di buku rekening atau situs bank.":
-    "The bank's SWIFT/BIC code, 8 or 11 characters — shown in the passbook or on the bank's website.",
-  "{label} terdiri dari 8 atau 11 huruf/angka (mis. CENAIDJA).":
-    "{label} must be 8 or 11 letters/digits (e.g. CENAIDJA).",
+  "Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.":
+    "The bank's SWIFT/BIC code, 8 or 11 characters: 4-letter bank code + 2-letter country code + 2-character location (+ optional 3-character branch). Shown in the passbook or on the bank's website.",
+  "{label} harus 8 atau 11 karakter, sekarang {n} karakter (mis. CENAIDJA atau CENAIDJAXXX).":
+    "{label} must be 8 or 11 characters, currently {n} (e.g. CENAIDJA or CENAIDJAXXX).",
+  "{label}: 6 karakter pertama harus huruf — 4 huruf kode bank + 2 huruf kode negara (mis. CENA + ID). Angka hanya boleh mulai karakter ke-7.":
+    "{label}: the first 6 characters must be letters — 4-letter bank code + 2-letter country code (e.g. CENA + ID). Digits are only allowed from the 7th character.",
   "{label} untuk Objek Pajak #{n} wajib diisi.": "{label} for Tax Object #{n} is required.",
   "Mengikuti Objek Pajak #1 — satu supplier hanya punya satu kategori pajak.":
     "Follows Tax Object #1 — a supplier has only one tax category.",
@@ -1030,9 +1032,52 @@ export const en: Record<string, string> = {
   "{total} digit, angka saja.": "{total} digits, numbers only.",
 
   // ---------- Payment Terms ----------
-  "Tidak diisi vendor. Default D014 (14 hari); Procurement atau Treasury dapat mengubahnya.":
-    "Not filled in by the vendor. Default D014 (14 days); Procurement or Treasury can change it.",
   "Ubah": "Change",
   "Jumlah hari": "Number of days",
-  "Kembalikan ke D014": "Reset to D014",
+  "Nomor dokumen wajib diisi.": "Document number is required.",
+  'Nomor dokumen untuk "{doc}" wajib diisi.': 'Document number for "{doc}" is required.',
+  "Nomor Referensi": "Reference Number",
+  "Nomor surat pernyataan": "Statement letter number",
+  "Nomor referensi Form DGT": "Form DGT reference number",
+  "Nomor referensi SKD / COR": "SKD / COR reference number",
+  "Diajukan": "Submitted",
+  "Ditinjau JNE": "Reviewed by JNE",
+  "Keputusan": "Decision",
+  "Berlaku": "In effect",
+  "Verifikasi ulang": "Re-verification",
+  "Permintaan Perubahan Data": "Data Change Request",
+  "{n} data diajukan": "{n} items requested",
+  "Permintaan Anda sedang ditinjau tim JNE. Anda akan menerima email begitu ada keputusan.": "Your request is being reviewed by the JNE team. You will receive an email once there is a decision.",
+  "Perubahan sudah disetujui dan langsung berlaku.": "The change has been approved and is now in effect.",
+  "Perubahan sudah diterapkan dan sedang diverifikasi ulang. Data lain yang tidak berubah tetap berlaku.": "The change has been applied and is being re-verified. Other unchanged data remains in effect.",
+  "Perubahan sudah diverifikasi dan berlaku.": "The change has been verified and is in effect.",
+  "Alasan penolakan dari tim JNE:": "Rejection reason from the JNE team:",
+  "Data Anda tidak berubah. Anda boleh mengajukan permintaan baru kapan saja.": "Your data has not changed. You may submit a new request at any time.",
+  "Kembalikan ke D030": "Reset to D030",
+  "Syarat bayar: D + jumlah hari": "Payment terms: D + number of days",
+
+  // ---------- Dokumen Pendukung Lainnya ----------
+  "Dokumen Pendukung Lainnya": "Other Supporting Documents",
+  "Pilih jenis dokumennya dari daftar. Bila tidak ada, pilih \"Lainnya\" lalu tulis nama dokumennya sendiri, mis. sertifikat ISO atau company profile.":
+    "Pick the document type from the list. If it isn't there, choose \"Other\" and type the document name yourself, e.g. an ISO certificate or company profile.",
+  "Dokumen Tambahan #{n}": "Additional Document #{n}",
+  "Jenis Dokumen": "Document Type",
+  "Pilih jenis dokumen…": "Choose a document type…",
+  "Lainnya": "Other",
+  "Dokumen Lainnya": "Other Document",
+  "Nama dokumen, mis. Sertifikat ISO 9001": "Document name, e.g. ISO 9001 Certificate",
+  "No. Dokumen": "Document No.",
+  "Tanggal Berakhir": "Expiry Date",
+  "Kosongkan Tanggal Berakhir bila dokumennya tidak punya masa berlaku.":
+    "Leave Expiry Date empty if the document does not expire.",
+  "Tambah Dokumen": "Add Document",
+  "Jenis dokumen untuk Dokumen Tambahan #{n} wajib dipilih.": "Choose a document type for Additional Document #{n}.",
+  "Nama dokumen untuk Dokumen Tambahan #{n} wajib diisi.": "The name of Additional Document #{n} is required.",
+  "\"{doc}\" ada di daftar dokumen sistem — pilih dari daftar atau unggah lewat kartunya sendiri, bukan lewat \"Lainnya\".":
+    "\"{doc}\" is in the system's document list — pick it from the list or upload it in its own card, not via \"Other\".",
+  "Dokumen \"{doc}\": Tanggal Terbit wajib diisi.": "Document \"{doc}\": Issue Date is required.",
+  "Dokumen \"{doc}\": Tanggal Berakhir wajib diisi.": "Document \"{doc}\": Expiry Date is required.",
+  "Berkas untuk \"{doc}\" belum dipilih.": "No file chosen for \"{doc}\".",
+  "Dokumen \"{doc}\": Tanggal Berakhir tidak boleh sebelum Tanggal Terbit.":
+    "Document \"{doc}\": Expiry Date cannot be before Issue Date.",
 };

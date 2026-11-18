@@ -179,6 +179,11 @@ func Commit(c *gin.Context) {
 	// dan akun yang belum terbentuk masih bisa dibuatkan belakangan.
 	dibuat, diberitahu := 0, 0
 	for _, a := range akunBaru {
+		// Diimpor tim internal (Procurement): bagian Procurement tidak perlu
+		// diverifikasi lagi (lihat vendor/internalapprove.go).
+		if v, err := vendor.LoadByID(a.id); err == nil {
+			vendor.AutoApproveInternal(v)
+		}
 		hasil := vendor.LinkAccount(a.id, a.email, a.nama)
 		switch {
 		case hasil.Created:
@@ -472,10 +477,9 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		return b["Bank Name"]
 	}
 
-	// Payment Terms bukan kolom templat — vendor tidak mengisinya. Setiap
-	// vendor mulai dari D014; berkas lama yang kebetulan membawa kolom ini
-	// tetap dipakai bila formatnya benar (D + 3 digit hari).
-	paymentTerms, ok := vendor.PaymentTermsOrDefault(d["Payment Terms"])
+	// Payment Terms: kolom templat yang boleh kosong. Kosong berarti default
+	// (D030); isian yang salah sudah ditolak validate.go.
+	paymentTerms, ok := vendor.PaymentTermsOrDefault(d[KolomPaymentTerms])
 	if !ok {
 		paymentTerms = vendor.DefaultPaymentTerms
 	}

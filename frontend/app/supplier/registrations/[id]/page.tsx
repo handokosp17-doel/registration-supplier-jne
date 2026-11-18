@@ -47,6 +47,7 @@ import { optionalDocsFor } from "@/lib/optionalDocs";
 import LanguageToggle from "@/components/LanguageToggle";
 import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/DocMetaFields";
 import RegistrationTimeline from "../../RegistrationTimeline";
+import EditRequestTracker, { EditTrack } from "../../EditRequestTracker";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { kodeBoqApplies } from "@/lib/taxObjects";
@@ -102,6 +103,8 @@ interface DetailResponse {
   // sini: keduanya cara JNE bekerja di dalam, bukan janji kepada suppliernya.
   last_change_status?: EditRequest["status"];
   last_change_at?: string;
+  /** Permintaan ubah data terakhir, untuk EditRequestTracker. */
+  edit_track?: EditTrack | null;
 }
 
 export default function VendorRegistrationDetailPage() {
@@ -169,13 +172,22 @@ export default function VendorRegistrationDetailPage() {
     setToken(hasVendorSession() ? "session" : "");
   }, []);
 
-  const load = useCallback(() => {
+  /**
+   * Memuat ulang detail registrasi.
+   *
+   * keepEdits = isian perbaikan yang BELUM disimpan dibiarkan. Dulu setiap muat
+   * ulang mengosongkannya — termasuk muat ulang sesudah supplier mengganti
+   * berkas dokumen. Akibatnya (catatan UAT 2026-11-11): supplier memperbaiki
+   * beberapa kolom, lalu mengganti dokumen yang ditolak, dan seluruh
+   * perbaikannya kembali ke nilai lama yang salah "seperti ter-refresh".
+   */
+  const load = useCallback((keepEdits?: boolean) => {
     if (!id) return;
     setLoading(true);
     vendorJson<DetailResponse>(`/api/vendor/registrations/${id}`)
       .then((d) => {
         setData(d);
-        setEdits({});
+        if (keepEdits !== true) setEdits({});
         setError("");
       })
       .catch((e: Error) => {
@@ -190,7 +202,7 @@ export default function VendorRegistrationDetailPage() {
   }, [id, router]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
 
   // ?ubah=1 datang dari tombol "Ajukan Perubahan" di portal supplier.
   // Dibaca dari window, bukan useSearchParams, supaya halaman ini tidak perlu
@@ -447,14 +459,24 @@ export default function VendorRegistrationDetailPage() {
     if (Object.keys(edits).length === 0) return;
     setSaving(true);
     setError("");
+    // Yang dikirim dicatat: isian yang diketik SELAMA penyimpanan berjalan
+    // bukan bagian dari kiriman ini dan tidak boleh ikut terhapus.
+    const terkirim = { ...edits };
     try {
       const res = await vendorJson<{ message?: string }>(`/api/vendor/registrations/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fields: withPairedBankCode(edits) }),
+        body: JSON.stringify({ fields: withPairedBankCode(terkirim) }),
       });
       setNotice(res.message ?? t("Perubahan tersimpan dan masih bisa Anda ubah lagi."));
-      load();
+      setEdits((cur) => {
+        const sisa: Record<string, string> = {};
+        Object.entries(cur).forEach(([k, val]) => {
+          if (terkirim[k] !== val) sisa[k] = val;
+        });
+        return sisa;
+      });
+      load(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Gagal menyimpan perubahan"));
     } finally {
@@ -840,21 +862,14 @@ export default function VendorRegistrationDetailPage() {
           {/* Linimasa, bukan lencana status. Halaman ini dibuka justru saat
               supplier ingin tahu "sudah sampai mana", dan satu kata tidak
               menjawab itu. */}
-          <RegistrationTimeline
-            vendor={{
-              ...v,
-              rejected_count: openCount,
-              edit_request_status: data.open_request?.status,
-              last_change_status: data.last_change_status,
-              last_change_at: data.last_change_at,
-            }}
-          />
+          {/* Perjalanan permintaan ubah data punya kartunya sendiri
+              (EditRequestTracker di bawah), jadi linimasa ini hanya
+              registrasinya. */}
+          <RegistrationTimeline vendor={{ ...v, rejected_count: openCount }} />
 
           <p className="mt-4 border-t border-jne-border/60 pt-3 text-sm leading-relaxed text-zinc-600">
             {selecting &&
               t("Mode ajukan perubahan. Data yang bisa diubah punya kotak centang di sebelah kirinya; ikuti tiga langkah di bilah bawah.")}
-            {!selecting && data.open_request?.status === "pending" &&
-              t("Permintaan perubahan Anda sedang menunggu keputusan tim JNE. Anda akan menerima email begitu ada hasilnya.")}
             {!selecting && status === "approved" && openCount === 0 && !data.open_request &&
               t("Semua data Anda sudah diverifikasi dan disetujui. Bila ada yang perlu diperbarui, ajukan permintaan perubahan.")}
             {!selecting && status === "submitted" &&
@@ -865,13 +880,11 @@ export default function VendorRegistrationDetailPage() {
               t("Registrasi ini belum dikirim. Lengkapi data lalu kirim untuk diverifikasi.")}
           </p>
 
-          {data.open_request?.reason && !selecting && (
-            <p className="mt-3 rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-600">
-              <span className="font-semibold">{t("Alasan yang Anda tulis:")} </span>
-              {data.open_request.reason}
-            </p>
-          )}
         </div>
+
+        {data.edit_track && !selecting && (
+          <EditRequestTracker track={data.edit_track} vendorStatus={status} approvedAt={v.reviewed_at} />
+        )}
 
         {notice && (
           <div className="mb-4 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-sm font-medium text-success-800">
@@ -928,7 +941,7 @@ export default function VendorRegistrationDetailPage() {
                   onConfirm={confirmField}
                   onTogglePick={togglePick}
                   onRemoveDraft={removeDraftRow}
-                  onDocumentReplaced={load}
+                  onDocumentReplaced={() => load(true)}
                   opened={openedFields.includes(f.key)}
                   onOpenField={openField}
                   taxRefs={taxRefs}

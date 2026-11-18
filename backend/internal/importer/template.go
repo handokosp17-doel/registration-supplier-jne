@@ -100,6 +100,10 @@ func susunLembar() []lembarTpl {
 				{judul: "Nama Supplier", rule: "vendor.vendor_name", contoh: "PT Contoh Sejahtera",
 					ket: "Ditulis lengkap dengan jenis usahanya tanpa titik, mis. PT Maju Jaya. Jenis usaha bisa " +
 						"dicek di sheet " + SheetDropdown + "."},
+				{judul: KolomHubungan, wajib: Wajib, contoh: vendor.RelationshipSpendAuthorized,
+					ket: "Pilihan: " + strings.Join(vendor.RelationshipValues(), " · ") + ". " +
+						vendor.RelationshipProspective + " = sudah terdaftar tetapi belum boleh ditransaksikan; " +
+						vendor.RelationshipSpendAuthorized + " = boleh menerima PO dan pembayaran."},
 				{judul: "Tipe Supplier", rule: "vendor.record_type", contoh: "Corporate"},
 				{judul: "Jenis Alamat", rule: "vendor.address_type", contoh: "Kantor Pusat",
 					ket: pilihanPortal("address_type")},
@@ -112,6 +116,10 @@ func susunLembar() []lembarTpl {
 				{judul: "Alamat Lengkap", rule: "vendor.address", contoh: "Jl. Contoh No. 1", ket: "Alamat Lengkap"},
 				{judul: "Fax", rule: "vendor.fax", ket: " "},
 				{judul: "Email", rule: "vendor.email", contoh: "finance@contoh.co.id", ket: "Sesuai format email."},
+				{judul: KolomPaymentTerms, wajib: Opsional, contoh: vendor.DefaultPaymentTerms,
+					format: "D + 3 digit jumlah hari",
+					ket: "Kosongkan untuk default " + vendor.DefaultPaymentTerms + " (30 hari). Boleh ditulis jumlah " +
+						"harinya saja, mis. 45 menjadi D045."},
 				{judul: "Nama Sesuai NPWP", rule: "vendor.npwp_name", contoh: "PT Contoh Sejahtera", ket: " "},
 				{judul: "NPWP 16 Digit/TIN", rule: "vendor.npwp_16", contoh: "0912345678901234",
 					format: "16 digit untuk NPWP",
@@ -154,7 +162,7 @@ func susunLembar() []lembarTpl {
 				{judul: KolomSertifikatTpl, wajib: Opsional,
 					ket: "Wajib jika supplier memiliki sertifikat keringanan pajak/special treatment. Tulis persis " +
 						"seperti di tabel Special Treatment pada sheet " + SheetMappingTax + "."},
-				{judul: "Kode Bukti Potong Pajak / Kode Pajak BOQ", rule: "mapping.kode_boq", contoh: "24-104-03",
+				{judul: KolomKodeBoqTpl, rule: "mapping.kode_boq", contoh: "24-104-03",
 					ket: "Sesuai dengan kode bukti potong yang dimiliki supplier. Contoh kode per objek pajak ada " +
 						"di sheet " + SheetMappingTax + " — hanya contoh, tidak diisikan sistem. Kosongkan untuk " +
 						"Pembelian Barang / Material (tidak dipotong PPh)."},
@@ -215,7 +223,8 @@ func BuildTemplate() ([]byte, error) {
 	if err := tulisPetunjuk(wb, lembar, g); err != nil {
 		return nil, err
 	}
-	if err := tulisDropdown(wb, g); err != nil {
+	rentang, err := tulisDropdown(wb, g)
+	if err != nil {
 		return nil, err
 	}
 	if err := tulisMappingTax(wb, g); err != nil {
@@ -229,7 +238,12 @@ func BuildTemplate() ([]byte, error) {
 			contoh[i] = k.contoh
 		}
 		rows := append([][]string{contoh}, l.contohLain...)
-		if err := tulisLembar(wb, l.sheet, []string{l.catatan, catatanContoh}, header, rows, g); err != nil {
+		catatan := []string{l.catatan, catatanContoh}
+		if err := tulisLembar(wb, l.sheet, catatan, header, rows, g); err != nil {
+			return nil, err
+		}
+		// Baris contoh ikut berdropdown: ia ada di baris pertama di bawah judul.
+		if err := pasangDropdown(wb, l.sheet, header, len(catatan)+2, rentang); err != nil {
 			return nil, err
 		}
 	}
@@ -298,7 +312,7 @@ func TulisLembarBergaya(wb *excelize.File, nama string, catatan, header []string
 // tebal di atas, judul kolom tebal berlatar abu-abu dan berbingkai, baris
 // contoh berbingkai. Seluruh isinya berformat Teks (lihat tulisLembar).
 type gayaTpl struct {
-	judulBesar, catatan, header, isi, isiTengah int
+	judulBesar, catatan, header, isi, isiTengah, isiPolos int
 }
 
 func buatGaya(wb *excelize.File) (gayaTpl, error) {
@@ -319,6 +333,7 @@ func buatGaya(wb *excelize.File) (gayaTpl, error) {
 		},
 		{Border: bingkai, NumFmt: teks},
 		{Border: bingkai, NumFmt: teks, Alignment: &excelize.Alignment{Horizontal: "center"}},
+		{Font: &excelize.Font{Size: 11, Family: "Calibri"}, Alignment: &excelize.Alignment{Vertical: "center"}},
 	}
 	id := make([]int, len(gaya))
 	for i, s := range gaya {
@@ -327,7 +342,7 @@ func buatGaya(wb *excelize.File) (gayaTpl, error) {
 			return gayaTpl{}, err
 		}
 	}
-	return gayaTpl{id[0], id[1], id[2], id[3], id[4]}, nil
+	return gayaTpl{id[0], id[1], id[2], id[3], id[4], id[5]}, nil
 }
 
 // tataLembar = ukuran tiap sheet, disalin dari templat tim Procurement
@@ -352,10 +367,10 @@ var tata = map[string]tataLembar{
 	SheetVendor: {
 		lebar: map[string]float64{
 			KolomKunci: 7.90625, "Supplier ID": 9.90625, "Supplier Group": 17.81640625,
-			"Nama Supplier": 13.453125, "Tipe Supplier": 11.6328125, "Jenis Alamat": 19,
+			"Nama Supplier": 13.453125, KolomHubungan: 21, "Tipe Supplier": 11.6328125, "Jenis Alamat": 19,
 			"Negara": 17.81640625, "Provinsi": 17, "Kota/Kabupaten": 23.08984375,
 			"Kecamatan": 26.36328125, "Kelurahan/Desa": 20, "Kode Pos": 14.08984375,
-			"Alamat Lengkap": 19.08984375, "Fax": 7.54296875, "Email": 17.1796875,
+			"Alamat Lengkap": 19.08984375, "Fax": 7.54296875, "Email": 17.1796875, KolomPaymentTerms: 15,
 			"Nama Sesuai NPWP": 24.26953125, "NPWP 16 Digit/TIN": 21.26953125, "NITKU": 12.26953125,
 			"Alamat NPWP": 16.1796875, "Status PKP": 12.7265625,
 		},
@@ -376,7 +391,7 @@ var tata = map[string]tataLembar{
 			KolomKunci: 11.453125, "Nama Supplier": 17.81640625, "No": 3.1796875,
 			"Subjek Pajak Supplier": 19, "Jenis Transaksi Pajak": 18.453125,
 			"Objek Pajak Supplier": 18.36328125, KolomKualifikasiTpl: 16.26953125,
-			"Keterangan": 10.453125, KolomSertifikatTpl: 15, "Kode Bukti Potong Pajak / Kode Pajak BOQ": 20.26953125,
+			"Keterangan": 10.453125, KolomSertifikatTpl: 15, KolomKodeBoqTpl: 20.26953125,
 			"Tarif PPh & Kategori PPh": 22.1796875,
 		},
 		tinggi: [2]float64{18.5, 18.5},

@@ -14,9 +14,9 @@ import { Vendor } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import styles from "./RegistrationTimeline.module.css";
 
-type StepState = "done" | "active" | "alert" | "todo";
+export type StepState = "done" | "active" | "alert" | "todo";
 
-interface Step {
+export interface Step {
   label: string;
   caption: string;
   state: StepState;
@@ -166,7 +166,15 @@ function ClockIcon({ className }: { className?: string }) {
 
 export default function RegistrationTimeline({ vendor }: { vendor: Vendor }) {
   const { t, tf } = useI18n();
-  const steps = buildSteps(vendor, t, tf);
+  return <TimelineRail steps={buildSteps(vendor, t, tf)} />;
+}
+
+/**
+ * Rel langkah-langkahnya saja. Dipakai linimasa registrasi dan tracker
+ * permintaan ubah data (EditRequestTracker), supaya keduanya terbaca sebagai
+ * satu bahasa visual.
+ */
+export function TimelineRail({ steps }: { steps: Step[] }) {
   const doneCount = steps.filter((s) => s.state === "done").length;
   // The track spans from dot 1 to dot N. If only the first dot is done,
   // the fill is 0% (just the starting point). All done = 100%.

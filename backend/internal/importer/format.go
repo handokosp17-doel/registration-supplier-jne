@@ -112,6 +112,15 @@ func kanonik(sheet, judul string) string {
 	return judul
 }
 
+// KolomKanonik = judul kanonik sebuah kolom (mis. "Status PKP" → "PKP Status").
+// Dipakai alat di luar paket ini (cmd/inject-uat) yang merapikan berkas
+// sebelum menyerahkannya ke Read.
+func KolomKanonik(sheet, judul string) string { return kanonik(sheet, judul) }
+
+// BarisJudul = indeks baris judul sebuah sheet (0 untuk Export, 2 untuk
+// templat dengan dua baris catatan). -1 bila kolom kunci tidak ditemukan.
+func BarisJudul(raw [][]string) int { return cariBarisJudul(raw) }
+
 // cariBarisJudul mengembalikan indeks baris judul: baris pertama yang memuat
 // kolom kunci. -1 bila tidak ada sama sekali.
 func cariBarisJudul(raw [][]string) int {

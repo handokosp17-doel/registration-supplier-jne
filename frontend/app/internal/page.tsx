@@ -54,6 +54,7 @@ import CorrectionRequestsPanel from "./CorrectionRequestsPanel";
 import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
 import ValidityDialog from "./ValidityDialog";
 import RelationshipDialog, { RelationshipBadge } from "./RelationshipDialog";
+import { paymentTermsValue } from "@/lib/paymentTerms";
 
 /** Tim yang dipegang pembaca layar ini. Lihat catatan di kepala berkas. */
 const MY_TEAM_KEY = "jne_my_team";
@@ -480,7 +481,7 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
         <div className="overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[1000px] text-left text-sm">
+            <table className="w-full min-w-[1100px] text-left text-sm">
               {/* Kepala tabel abu terang, bukan navy pekat: barisnya sendiri yang
                   perlu perhatian, bukan judul kolomnya. */}
               <thead className="border-b border-jne-border bg-jne-bg/70 text-[10.5px] uppercase tracking-wide text-zinc-500">
@@ -491,6 +492,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <th className="px-4 py-3 font-bold" title={t("Apakah vendor sudah boleh ditransaksikan")}>
                     {t("Hubungan Bisnis")}
                   </th>
+                  <th className="px-4 py-3 font-bold" title={t("Syarat bayar: D + jumlah hari")}>
+                    Payment Terms
+                  </th>
                   <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku supplier")}>
                     {t("Aging")}
                   </th>
@@ -500,13 +504,13 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
               <tbody className="divide-y divide-jne-border/60">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400">
+                    <td colSpan={7} className="px-5 py-10 text-center text-zinc-400">
                       {t("Memuat…")}
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400">
+                    <td colSpan={7} className="px-5 py-10 text-center text-zinc-400">
                       {view === "mine_done"
                         ? t("Belum ada registrasi yang sudah diverifikasi tim Anda.")
                         : view === "queue"
@@ -1355,6 +1359,10 @@ function VendorRow({
         <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} />
       </td>
 
+      <td className="px-4 py-3.5">
+        <PaymentTermsCell value={v.payment_terms} />
+      </td>
+
       <td className="px-4 py-3.5" onClick={(e) => onSetValidity && e.stopPropagation()}>
         <AgingCell aging={aging} validUntil={v.valid_until} onSet={onSetValidity} />
       </td>
@@ -1446,6 +1454,7 @@ function VendorCard({
             <div onClick={(e) => onSetRelationship && e.stopPropagation()}>
               <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} compact />
             </div>
+            <PaymentTermsCell value={v.payment_terms} />
           </div>
         </div>
 
@@ -1472,5 +1481,17 @@ function VendorCard({
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * Sel Payment Terms: kodenya saja (D030). Hanya untuk dilihat — mengubahnya
+ * lewat kartu Payment Terms di halaman detail.
+ */
+function PaymentTermsCell({ value }: { value: string }) {
+  return (
+    <span className="rounded-full bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-bold text-jne-navy">
+      {paymentTermsValue(value)}
+    </span>
   );
 }

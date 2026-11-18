@@ -228,10 +228,11 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_relationship TEXT NOT NULL
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS sales_tax_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS payment_terms TEXT NOT NULL DEFAULT '';
--- Payment Terms tidak diisi vendor: semua mulai dari D014 (14 hari), lalu
--- Procurement/Treasury boleh menimpanya (vendor.SetPaymentTerms).
-ALTER TABLE vendors ALTER COLUMN payment_terms SET DEFAULT 'D014';
-UPDATE vendors SET payment_terms = 'D014' WHERE payment_terms = '';
+-- Payment Terms tidak diisi vendor: semua mulai dari D030 (30 hari), lalu
+-- Procurement boleh menimpanya (vendor.SetPaymentTerms). Default lamanya D014;
+-- vendor yang masih D014 dipindah sekali ke D030 (lihat fixOnce di backfill).
+ALTER TABLE vendors ALTER COLUMN payment_terms SET DEFAULT 'D030';
+UPDATE vendors SET payment_terms = 'D030' WHERE payment_terms = '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS pay_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_group TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_description TEXT NOT NULL DEFAULT '';
@@ -531,6 +532,11 @@ CREATE TABLE IF NOT EXISTS vendor_edit_requests (
 CREATE INDEX IF NOT EXISTS idx_edit_requests_vendor ON vendor_edit_requests(vendor_id, status);
 CREATE INDEX IF NOT EXISTS idx_edit_requests_status ON vendor_edit_requests(status);
 
+-- reverify = setelah disetujui, perubahannya masih diverifikasi ulang tim lain
+-- (Tax/Treasury). FALSE = perubahan data Procurement yang langsung berlaku.
+-- Dibaca tracker permintaan ubah data di portal supplier.
+ALTER TABLE vendor_edit_requests ADD COLUMN IF NOT EXISTS reverify BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Field yang diminta pada satu permintaan, beserta nilai usulannya.
 --
 -- requested = false berarti field ini ikut karena satu blok dengan yang diminta.
@@ -753,6 +759,31 @@ UPDATE vendors v SET first_submitted_at = COALESCE(
 	  WHERE l.vendor_id = v.id AND l.kind = 'event' AND l.label = 'Registrasi dikirim untuk diverifikasi'),
 	v.submitted_at)
 WHERE v.first_submitted_at IS NULL AND v.submitted_at IS NOT NULL;
+
+-- first_approved_at = kapan registrasi PERTAMA KALI disetujui penuh, dasar
+-- "Aging Supplier" di export. reviewed_at tidak bisa dipakai: ia dikosongkan
+-- setiap kali registrasi kembali masuk verifikasi (permintaan ubah data), jadi
+-- umur suppliernya akan kembali ke nol setiap kali datanya diperbarui.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS first_approved_at TIMESTAMPTZ;
+
+CREATE OR REPLACE FUNCTION vendors_first_approved() RETURNS trigger AS $$
+BEGIN
+	IF NEW.first_approved_at IS NULL AND NEW.status = 'approved' THEN
+		NEW.first_approved_at := COALESCE(NEW.reviewed_at, now());
+	END IF;
+	RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS vendors_first_approved ON vendors;
+CREATE TRIGGER vendors_first_approved BEFORE INSERT OR UPDATE OF status, reviewed_at ON vendors
+	FOR EACH ROW EXECUTE FUNCTION vendors_first_approved();
+
+-- Data lama: dibaca dari riwayat ("Registrasi disetujui"), dan bila riwayatnya
+-- tidak ada, dari reviewed_at.
+UPDATE vendors v SET first_approved_at = COALESCE(
+	(SELECT min(l.created_at) FROM vendor_change_log l
+	  WHERE l.vendor_id = v.id AND l.kind = 'event' AND l.label = 'Registrasi disetujui'),
+	v.reviewed_at)
+WHERE v.first_approved_at IS NULL AND v.status = 'approved';
 `
 
 // ---------- Riwayat & kunci keputusan verifikasi ----------
@@ -1017,6 +1048,55 @@ func backfill() {
 			log.Printf("database: backfill %q dilewati: %v", s.desc, err)
 		}
 	}
+
+	// Default Payment Terms naik dari D014 ke D030 (catatan UAT 11/11/2026).
+	// Semua vendor yang masih D014 ikut dipindah — SEKALI saja, supaya vendor
+	// yang sesudahnya sengaja di-setup Procurement ke D014 tidak ikut tertimpa
+	// di setiap startup.
+	// Sebelum aturan satu langkah Procurement, SETIAP permintaan yang disetujui
+	// diverifikasi ulang.
+	fixOnce("edit request lama: reverify (UAT 2026-11-18)",
+		`UPDATE vendor_edit_requests SET reverify = TRUE WHERE status IN ('approved', 'applied')`)
+
+	fixOnce("payment_terms D014 -> D030 (UAT 2026-11-11)",
+		`UPDATE vendors SET payment_terms = 'D030' WHERE payment_terms = 'D014'`)
+}
+
+// fixOnce menjalankan perbaikan data satu kali seumur database. Namanya
+// dicatat di data_fixes (tabel yang sama dengan roles.revokeOnce); perbaikan
+// yang gagal tidak dicatat, jadi dicoba lagi pada startup berikutnya.
+func fixOnce(name, sql string) {
+	if _, err := DB.Exec(`CREATE TABLE IF NOT EXISTS data_fixes (
+		name TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		log.Printf("database: data_fixes tidak bisa dibuat, %q ditunda: %v", name, err)
+		return
+	}
+	tx, err := DB.Begin()
+	if err != nil {
+		log.Printf("database: %q ditunda: %v", name, err)
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, name)
+	if err != nil {
+		log.Printf("database: %q ditunda: %v", name, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return // sudah pernah
+	}
+	out, err := tx.Exec(sql)
+	if err != nil {
+		log.Printf("database: %q gagal: %v", name, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("database: %q gagal disimpan: %v", name, err)
+		return
+	}
+	n, _ := out.RowsAffected()
+	log.Printf("database: %s — %d baris", name, n)
 }
 
 const (

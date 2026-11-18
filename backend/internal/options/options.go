@@ -250,6 +250,39 @@ func Seed() {
 		}
 		log.Printf("database: seed dropdown %s — %d baris", l.Key, count)
 	}
+
+	// Pilihan yang ditambahkan ke berkas seed SETELAH database berjalan. Seed
+	// di atas hanya mengisi daftar yang masih kosong, jadi pilihan baru perlu
+	// dimasukkan sendiri — sekali saja (data_fixes), supaya pilihan yang
+	// kemudian dihapus superadmin tidak muncul lagi setiap restart.
+	tambahSekali("dropdown contact_type + Marketing (2026-11-10)", "contact_type", "Marketing", "Marketing")
+}
+
+// tambahSekali menambahkan satu pilihan ke daftar yang sudah terisi, sekali
+// per database.
+func tambahSekali(fix, list, code, name string) {
+	if _, err := database.DB.Exec(`CREATE TABLE IF NOT EXISTS data_fixes (
+		name TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		log.Printf("options: data_fixes tidak bisa dibuat, %s dilewati: %v", fix, err)
+		return
+	}
+	res, err := database.DB.Exec(`INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, fix)
+	if err != nil {
+		log.Printf("options: %s dilewati: %v", fix, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return // sudah pernah
+	}
+	if _, err := database.DB.Exec(`
+		INSERT INTO dropdown_options (list, code, parent_code, name, sort_order)
+		VALUES ($1, $2, '', $3,
+			(SELECT COALESCE(max(sort_order), -1) + 1 FROM dropdown_options WHERE list = $1 AND parent_code = ''))
+		ON CONFLICT (list, code) DO NOTHING`, list, code, name); err != nil {
+		log.Printf("options: %s gagal: %v", fix, err)
+		_, _ = database.DB.Exec(`DELETE FROM data_fixes WHERE name = $1`, fix)
+	}
 }
 
 func seedList(l List) (int, error) {

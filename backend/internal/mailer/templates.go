@@ -220,6 +220,66 @@ Data yang sudah disetujui tidak perlu diubah.%s`,
 	SendAsync(to, fmt.Sprintf("[JNE] Registrasi %s Perlu Diperbaiki", v.RegistrationNo), body)
 }
 
+// RegistrationResubmitted = konfirmasi ke supplier bahwa perbaikannya sudah
+// diterima. Dulu kiriman ulang memakai email RegistrationSubmitted yang sama
+// persis dengan kiriman pertama, sehingga supplier tidak bisa membedakan
+// "perbaikan saya sudah masuk" dari email lama di kotak masuknya.
+func RegistrationResubmitted(to string, v *model.Vendor, perluDicek bool) {
+	lanjut := "Yang diperiksa ulang hanya data yang Anda perbaiki. Data yang sudah disetujui\n" +
+		"sebelumnya tetap berlaku dan tidak diperiksa lagi."
+	if !perluDicek {
+		lanjut = "Seluruh data Anda sudah pernah disetujui, jadi registrasi tinggal diselesaikan."
+	}
+	body := fmt.Sprintf(`Halo %s,
+
+Perbaikan registrasi supplier Anda sudah kami terima dan kembali masuk proses
+verifikasi.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+%s
+
+Anda akan menerima email berikutnya setelah verifikasi selesai. Status
+registrasi bisa dipantau kapan saja di:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, lanjut, portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perbaikan Registrasi %s Diterima", v.RegistrationNo), body)
+}
+
+// ResubmissionReviewNeeded mengabari satu tim bahwa supplier sudah mengirim
+// ulang perbaikannya dan ada data bagian tim itu yang menunggu diperiksa.
+func ResubmissionReviewNeeded(to string, v *model.Vendor, roleLabel string, labels []string) {
+	daftar := ""
+	for _, l := range labels {
+		daftar += "  - " + l + "\n"
+	}
+	if daftar == "" {
+		daftar = "  (lihat dashboard)\n"
+	}
+	body := fmt.Sprintf(`Halo tim %s,
+
+Supplier sudah MENGIRIM ULANG perbaikan registrasinya. Ada data bagian Anda
+yang menunggu diverifikasi.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang perlu Anda periksa (%d):
+
+%s
+Data yang sudah Anda setujui sebelumnya dan tidak diubah supplier tetap
+berlaku — tidak perlu diperiksa lagi.
+
+Buka dashboard untuk memverifikasi:
+%s%s`,
+		roleLabel, v.RegistrationNo, v.VendorName, len(labels), daftar, staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perbaikan %s masuk — menunggu verifikasi %s",
+		v.RegistrationNo, roleLabel), body)
+}
+
 // ================= Permintaan ubah data setelah disetujui =================
 
 // changeList menyusun daftar "sebelum → sesudah", dikelompokkan per cluster.
@@ -350,7 +410,16 @@ baru kapan saja.%s`,
 }
 
 // EditRequestApplied dikirim ke supplier setelah perubahannya diterapkan.
-func EditRequestApplied(to string, v *model.Vendor, fields []model.EditRequestField) {
+//
+// perluVerifikasi=false: seluruh perubahannya data Procurement, yang sudah
+// diverifikasi lewat keputusan permintaan itu sendiri — registrasi tetap
+// disetujui.
+func EditRequestApplied(to string, v *model.Vendor, fields []model.EditRequestField, perluVerifikasi bool) {
+	lanjut := `Registrasi Anda sekarang kembali menunggu verifikasi tim JNE untuk bagian yang
+berubah saja. Data yang tidak Anda ubah tidak perlu diverifikasi ulang.`
+	if !perluVerifikasi {
+		lanjut = `Perubahan ini langsung berlaku dan registrasi Anda tetap berstatus Disetujui.`
+	}
 	body := fmt.Sprintf(`Halo %s,
 
 Permintaan perubahan data Anda DISETUJUI dan sudah diterapkan.
@@ -361,13 +430,12 @@ Nama Supplier    : %s
 Perubahan yang diterapkan (%d data):
 
 %s
-Registrasi Anda sekarang kembali menunggu verifikasi tim JNE untuk bagian yang
-berubah saja. Data yang tidak Anda ubah tidak perlu diverifikasi ulang.
+%s
 
 Pantau statusnya di:
 %s%s`,
 		greeting(v.VendorName), v.RegistrationNo, v.VendorName, len(fields),
-		changeList(fields), portalURL(), signature)
+		changeList(fields), lanjut, portalURL(), signature)
 
 	SendAsync(to, fmt.Sprintf("[JNE] Perubahan Data %s Disetujui", v.RegistrationNo), body)
 }

@@ -2,12 +2,12 @@ package export
 
 // Ekspor registrasi yang sudah disetujui ke Excel.
 //
-// Bentuknya mengikuti templat impor (importer/template.go): nama sheet, judul
-// kolom, urutan, lebar, dan gayanya sama — dua baris catatan di atas, judul
-// abu-abu berbingkai. Yang membaca hasil export dan yang mengisi templat impor
-// adalah orang yang sama, dan dua berkas yang menyebut satu kolom dengan dua
-// nama ("Vendor Name" di sini, "Nama Supplier" di sana) memaksanya
-// menerjemahkan bolak-balik.
+// Bentuknya mengikuti template-export-supplier.xlsx dari tim Procurement
+// (2026-11-18), yang sendirinya diturunkan dari templat impor
+// (importer/template.go): nama sheet, judul kolom, dan urutannya sama, dan
+// gayanya sama — judul abu-abu berbingkai. Yang membaca hasil export dan yang
+// mengisi templat impor adalah orang yang sama, dan dua berkas yang menyebut
+// satu kolom dengan dua nama memaksanya menerjemahkan bolak-balik.
 //
 //	Vendor Master   — satu baris per supplier
 //	Contact Person  — satu baris per kontak
@@ -15,14 +15,16 @@ package export
 //	Bank Account    — satu baris per rekening (pembayaran tunai: satu baris tanpa rekening)
 //	Dokumen         — satu baris per dokumen, dengan tautan berkasnya
 //
-// Bedanya dengan templat hanya tiga:
+// Bedanya dengan templat:
 //
+//   - Judul kolom di baris 1, tanpa baris catatan di atasnya.
 //   - Kolom kunci berisi nomor registrasi ("Nomor Registrasi"), bukan Row Key.
 //   - Kolom yang di templat dihitung sistem kini terisi (Tarif PPh, Kategori
-//     PPh, Nama Bank), dan kolom yang hanya ada di master data — Business
-//     Relationship, Payment Terms, dan seterusnya — ditambahkan di kanan.
-//   - Empat kolom tanggal di Vendor Master, masing-masing dengan nama yang
-//     menyebut tanggal APA isinya (lihat filter.go).
+//     PPh, Nama Bank), dan beberapa kolom tambahan di kanan: Aging Supplier
+//     dan empat tanggal di Vendor Master, Kontak Utama, Rekening Utama.
+//
+// Kapan datanya ditarik tertulis di NAMA BERKAS (…_ditarik-2026-11-18_1504),
+// karena kolom tanggalnya adalah perjalanan datanya, bukan waktu penarikan.
 //
 // Berkasnya tetap bisa dibaca pembaca impor: judulnya judul templat, dan
 // "Nomor Registrasi" dikenal sebagai kolom kunci.
@@ -53,11 +55,14 @@ const (
 	KolomTglDisetujui        = "Tanggal Disetujui"
 )
 
-// keteranganTanggal ditulis di baris catatan Vendor Master.
-const keteranganTanggal = "- " + KolomTglDibuat + ": supplier mulai mengisi formulir (draft) · " +
-	KolomTglPengajuanPertama + ": pertama kali menekan Kirim · " +
-	KolomTglPengajuanAkhir + ": terakhir masuk verifikasi (kirim ulang perbaikan / perubahan data) · " +
-	KolomTglDisetujui + ": tim terakhir selesai memverifikasi. Semua jam WIB."
+// KolomAging = umur supplier dalam hari sejak PERTAMA KALI disetujui penuh.
+// Dihitung dari first_approved_at, bukan Tanggal Disetujui: yang kedua
+// diperbarui setiap kali perubahan data disetujui ulang, dan umur supplier
+// tidak kembali ke nol hanya karena alamatnya pindah.
+const KolomAging = "Aging Supplier"
+
+// wib = zona waktu nama berkas; server bisa berjalan dalam UTC.
+var wib = time.FixedZone("WIB", 7*60*60)
 
 // GET /api/export?by=submitted|approved&from=YYYY-MM-DD&to=YYYY-MM-DD
 //
@@ -83,12 +88,12 @@ func Excel(c *gin.Context) {
 	f := excelize.NewFile()
 	defer f.Close()
 
+	ditarik := time.Now().In(wib)
 	w := &workbook{
 		file:    f,
 		baseURL: baseURLOf(c),
-		judul: fmt.Sprintf("Data Supplier Disetujui — %s · diekspor %s WIB",
-			filter.Describe(), time.Now().Format("2006-01-02 15:04")),
-		nama: namaTampil(),
+		nama:    namaTampil(),
+		hariIni: ditarik,
 	}
 	for _, tulis := range []func([]model.Vendor) error{
 		w.writeVendorMaster, w.writeContacts, w.writeTaxMapping, w.writeBankAccounts, w.writeDocuments,
@@ -103,13 +108,18 @@ func Excel(c *gin.Context) {
 	f.DeleteSheet("Sheet1")
 	f.SetActiveSheet(0)
 
-	filename := fmt.Sprintf("vendor_approved_%s_%s_%s.xlsx",
-		filter.Basis, filter.FilenameSuffix(), time.Now().Format("150405"))
-	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("Content-Disposition", `attachment; filename="`+NamaBerkas(filter, ditarik)+`"`)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	if err := f.Write(c.Writer); err != nil {
 		httpx.Internal(c, "export.Excel/write", err)
 	}
+}
+
+// NamaBerkas = nama unduhan, memuat saringan dan TANGGAL PENARIKAN datanya,
+// mis. data-supplier_approved_20261101_20261130_ditarik-2026-11-18_1504.xlsx.
+func NamaBerkas(filter Filter, ditarik time.Time) string {
+	return fmt.Sprintf("data-supplier_%s_%s_ditarik-%s.xlsx",
+		filter.Basis, filter.FilenameSuffix(), ditarik.Format("2006-01-02_1504"))
 }
 
 // GET /api/export/preview?by=&from=&to=
@@ -160,17 +170,17 @@ const lebarKolomTambahan = 22
 type workbook struct {
 	file    *excelize.File
 	baseURL string
-	// judul = baris catatan pertama setiap sheet: saringan dan waktu export.
-	judul string
-	nama  namaPilihan
+	nama    namaPilihan
+	// hariIni = saat penarikan, dasar Aging Supplier.
+	hariIni time.Time
 }
 
 // baris = isi satu baris, dikunci judul kolom. Kolom yang tidak diisi kosong.
 type baris map[string]string
 
-// tulis menulis satu sheet: judul kolomnya diurutkan menurut header, lalu
-// kolom yang berisi tautan diubah menjadi hyperlink.
-func (w *workbook) tulis(sheet, catatan string, header []string, rows []baris, kolomTautan ...string) error {
+// tulis menulis satu sheet: judul kolom di baris 1, isinya diurutkan menurut
+// header, lalu kolom yang berisi tautan diubah menjadi hyperlink.
+func (w *workbook) tulis(sheet string, header []string, rows []baris, kolomTautan ...string) error {
 	isi := make([][]string, len(rows))
 	for i, r := range rows {
 		isi[i] = make([]string, len(header))
@@ -178,7 +188,7 @@ func (w *workbook) tulis(sheet, catatan string, header []string, rows []baris, k
 			isi[i][j] = r[h]
 		}
 	}
-	judulDi, err := importer.TulisLembarBergaya(w.file, sheet, []string{w.judul, catatan}, header, isi, lebarKolomTambahan)
+	judulDi, err := importer.TulisLembarBergaya(w.file, sheet, nil, header, isi, lebarKolomTambahan)
 	if err != nil {
 		return err
 	}
@@ -230,70 +240,75 @@ func judulEkspor(sheet string, ganti map[string][]string, tambahan ...string) []
 	return append(out, tambahan...)
 }
 
+// agingHari = jumlah hari sejak first_approved_at sampai hari penarikan.
+// Kosong bila tanggalnya tidak diketahui.
+func (w *workbook) agingHari(v model.Vendor) string {
+	if v.FirstApprovedAt == nil || *v.FirstApprovedAt == "" {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04", *v.FirstApprovedAt, wib)
+	if err != nil {
+		return ""
+	}
+	awal := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, wib)
+	kini := time.Date(w.hariIni.Year(), w.hariIni.Month(), w.hariIni.Day(), 0, 0, 0, 0, wib)
+	hari := int(kini.Sub(awal).Hours() / 24)
+	if hari < 0 {
+		hari = 0
+	}
+	return strconv.Itoa(hari)
+}
+
 // ================= Sheet 1: Vendor Master =================
 
 func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 	header := judulEkspor(importer.SheetVendor, nil,
-		"Business Relationship", "Business Unit / Operating Unit", "Sales Tax Group",
-		"Payment Terms", "Pay Group", "Bank Description", "Bank Code",
-		"Masa Berlaku Data", "Sumber Data",
-		KolomTglDibuat, KolomTglPengajuanPertama, KolomTglPengajuanAkhir, KolomTglDisetujui,
+		KolomAging, KolomTglDibuat, KolomTglPengajuanPertama, KolomTglPengajuanAkhir, KolomTglDisetujui,
 	)
 	rows := make([]baris, 0, len(vendors))
 	for _, v := range vendors {
-		sumber := "Registrasi supplier"
-		if v.ImportedBy != "" {
-			sumber = "Dibuat tim internal (" + v.ImportedBy + ")"
-		}
 		rows = append(rows, baris{
-			importer.KolomKunciEkspor: v.RegistrationNo,
-			"Supplier ID":             v.VendorCode,
-			"Supplier Group":          v.VendorGroup,
-			"Nama Supplier":           v.VendorName,
-			"Tipe Supplier":           v.RecordType,
-			"Jenis Alamat":            w.nama.jenisAlamat(v.AddressType),
-			"Negara":                  w.nama.negara(v.Country),
-			"Provinsi":                v.Province,
-			"Kota/Kabupaten":          v.City,
-			"Kecamatan":               v.District,
-			"Kelurahan/Desa":          v.Village,
-			"Kode Pos":                v.PostalCode,
-			"Alamat Lengkap":          v.Address,
-			"Fax":                     v.Fax,
-			"Email":                   v.Email,
-			"Nama Sesuai NPWP":        v.NpwpName,
-			"NPWP 16 Digit/TIN":       v.Npwp16,
-			"NITKU":                   v.NpwpNitku,
-			"Alamat NPWP":             v.NpwpAddress,
-			"Status PKP":              v.PkpStatus,
+			importer.KolomKunciEkspor:  v.RegistrationNo,
+			"Supplier ID":              v.VendorCode,
+			"Supplier Group":           v.VendorGroup,
+			"Nama Supplier":            v.VendorName,
+			importer.KolomHubungan:     v.BusinessRelationship,
+			"Tipe Supplier":            v.RecordType,
+			"Jenis Alamat":             w.nama.jenisAlamat(v.AddressType),
+			"Negara":                   w.nama.negara(v.Country),
+			"Provinsi":                 v.Province,
+			"Kota/Kabupaten":           v.City,
+			"Kecamatan":                v.District,
+			"Kelurahan/Desa":           v.Village,
+			"Kode Pos":                 v.PostalCode,
+			"Alamat Lengkap":           v.Address,
+			"Fax":                      v.Fax,
+			"Email":                    v.Email,
+			importer.KolomPaymentTerms: v.PaymentTerms,
+			"Nama Sesuai NPWP":         v.NpwpName,
+			"NPWP 16 Digit/TIN":        v.Npwp16,
+			"NITKU":                    v.NpwpNitku,
+			"Alamat NPWP":              v.NpwpAddress,
+			"Status PKP":               v.PkpStatus,
 
-			"Business Relationship":          v.BusinessRelationship,
-			"Business Unit / Operating Unit": v.BusinessUnit,
-			"Sales Tax Group":                v.SalesTaxGroup,
-			"Payment Terms":                  v.PaymentTerms,
-			"Pay Group":                      v.PayGroup,
-			"Bank Description":               v.BankDescription,
-			"Bank Code":                      v.BankCode,
-			"Masa Berlaku Data":              derefString(v.ValidUntil),
-			"Sumber Data":                    sumber,
-
+			KolomAging:               w.agingHari(v),
 			KolomTglDibuat:           v.CreatedAt,
 			KolomTglPengajuanPertama: derefString(v.FirstSubmittedAt),
 			KolomTglPengajuanAkhir:   derefString(v.SubmittedAt),
 			KolomTglDisetujui:        derefString(v.ReviewedAt),
 		})
 	}
-	return w.tulis(importer.SheetVendor, keteranganTanggal, header, rows)
+	return w.tulis(importer.SheetVendor, header, rows)
 }
 
 // ================= Sheet 2: Contact Person =================
 
 func (w *workbook) writeContacts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetContact, nil)
+	header := judulEkspor(importer.SheetContact, nil, "Kontak Utama")
 	rows := []baris{}
 	for _, v := range vendors {
 		for i, ct := range v.Contacts {
-			rows = append(rows, baris{
+			r := baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
 				"Nama Supplier":           v.VendorName,
 				"No":                      strconv.Itoa(i + 1),
@@ -302,11 +317,15 @@ func (w *workbook) writeContacts(vendors []model.Vendor) error {
 				"Nama Belakang":           ct.LastName,
 				"Nomor Handphone 1":       ct.Phone,
 				"Nomor Handphone 2":       ct.Phone2,
-			})
+			}
+			// Kontak pertama adalah kontak utama, sama seperti di formulir.
+			if i == 0 {
+				r["Kontak Utama"] = "Ya"
+			}
+			rows = append(rows, r)
 		}
 	}
-	return w.tulis(importer.SheetContact,
-		"- Satu baris per kontak; No 1 adalah kontak utama. Email ada di sheet Vendor Master.", header, rows)
+	return w.tulis(importer.SheetContact, header, rows)
 }
 
 // ================= Sheet 3: Vendor Tax =================
@@ -316,62 +335,38 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 	// dihitung sistem. Di sini nilainya ada, dan dua nilai dalam satu sel
 	// tidak bisa disaring atau dirumuskan — jadi dipecah.
 	header := judulEkspor(importer.SheetTax,
-		map[string][]string{"Tarif PPh & Kategori PPh": {"Tarif PPh", "Kategori PPh"}},
-		"Dokumen PKS / Penawaran", "Nomor Surat", "Tautan Dokumen")
+		map[string][]string{"Tarif PPh & Kategori PPh": {"Tarif PPh", "Kategori PPh"}})
 	rows := []baris{}
 	for _, v := range vendors {
-		byMapping := documentsByMapping(v)
 		for i, m := range v.Mappings {
-			r := baris{
-				importer.KolomKunciEkspor:                  v.RegistrationNo,
-				"Nama Supplier":                            v.VendorName,
-				"No":                                       strconv.Itoa(i + 1),
-				"Subjek Pajak Supplier":                    m.TaxCategory,
-				"Jenis Transaksi Pajak":                    m.ObjectCategory,
-				"Objek Pajak Supplier":                     m.ObjectType,
-				importer.KolomKualifikasiTpl:               m.Qualification,
-				"Keterangan":                               m.Note,
-				importer.KolomSertifikatTpl:                m.ProvisionLabel,
-				"Kode Bukti Potong Pajak / Kode Pajak BOQ": m.KodeBoq,
-				"Tarif PPh":                                review.FormatRate(m.EffectiveRate(), m.RateNote),
-				"Kategori PPh":                             m.EffectivePphCategory(),
-			}
-			if d, ok := byMapping[m.ID]; ok {
-				r["Dokumen PKS / Penawaran"] = d.DocType + " — " + d.FileName
-				r["Nomor Surat"] = d.DocNumber
-				r["Tautan Dokumen"] = w.fileURL(d.StoredName)
-			}
-			rows = append(rows, r)
+			rows = append(rows, baris{
+				importer.KolomKunciEkspor:    v.RegistrationNo,
+				"Nama Supplier":              v.VendorName,
+				"No":                         strconv.Itoa(i + 1),
+				"Subjek Pajak Supplier":      m.TaxCategory,
+				"Jenis Transaksi Pajak":      m.ObjectCategory,
+				"Objek Pajak Supplier":       m.ObjectType,
+				importer.KolomKualifikasiTpl: m.Qualification,
+				"Keterangan":                 m.Note,
+				importer.KolomSertifikatTpl:  m.ProvisionLabel,
+				importer.KolomKodeBoqTpl:     m.KodeBoq,
+				"Tarif PPh":                  review.FormatRate(m.EffectiveRate(), m.RateNote),
+				"Kategori PPh":               m.EffectivePphCategory(),
+			})
 		}
 	}
-	return w.tulis(importer.SheetTax,
-		"- Satu baris per objek pajak. Tarif PPh dan Kategori PPh adalah yang berlaku (sudah termasuk Sertifikat Khusus).",
-		header, rows, "Tautan Dokumen")
-}
-
-// documentsByMapping mengindeks dokumen yang terikat ke objek pajak
-// (Surat PKS / Surat Penawaran Harga per Kode BOQ).
-func documentsByMapping(v model.Vendor) map[int]model.VendorDocument {
-	out := map[int]model.VendorDocument{}
-	for _, d := range v.Documents {
-		if d.MappingID != nil {
-			out[*d.MappingID] = d
-		}
-	}
-	return out
+	return w.tulis(importer.SheetTax, header, rows)
 }
 
 // ================= Sheet 4: Bank Account =================
 
-// Satu baris per rekening, lengkap dengan tautan buku rekeningnya — yang
-// diperiksa Treasury adalah pasangan rekening–buktinya.
+// Satu baris per rekening. Buku rekeningnya ada di sheet Dokumen.
 //
 // Supplier yang dibayar tunai tidak punya rekening, tetapi tetap mendapat satu
 // baris berisi metode pembayarannya. Tanpa itu ia tidak muncul sama sekali di
 // sheet ini, dan "tidak ada barisnya" terbaca sebagai data yang tertinggal.
 func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetBank, nil,
-		"Rekening Utama", "Buku Rekening", "Tanggal Unggah Buku Rekening", "Tautan Buku Rekening")
+	header := judulEkspor(importer.SheetBank, nil, "Rekening Utama")
 	rows := []baris{}
 	for _, v := range vendors {
 		if len(v.BankAccounts) == 0 {
@@ -382,7 +377,6 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 			})
 			continue
 		}
-		byAccount := documentsByBankAccount(v)
 		for i, acc := range v.BankAccounts {
 			r := baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
@@ -400,61 +394,45 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 			if i == 0 {
 				r["Rekening Utama"] = "Ya"
 			}
-			if d, ok := byAccount[acc.ID]; ok {
-				r["Buku Rekening"] = d.FileName
-				r["Tanggal Unggah Buku Rekening"] = d.UploadedAt
-				r["Tautan Buku Rekening"] = w.fileURL(d.StoredName)
-			}
 			rows = append(rows, r)
 		}
 	}
-	return w.tulis(importer.SheetBank,
-		"- Satu baris per rekening; No 1 adalah rekening utama. Supplier yang dibayar tunai tampil satu baris tanpa rekening.",
-		header, rows, "Tautan Buku Rekening")
-}
-
-// documentsByBankAccount mengindeks buku rekening menurut rekeningnya.
-func documentsByBankAccount(v model.Vendor) map[int]model.VendorDocument {
-	out := map[int]model.VendorDocument{}
-	for _, d := range v.Documents {
-		if d.BankAccountID != nil {
-			out[*d.BankAccountID] = d
-		}
-	}
-	return out
+	return w.tulis(importer.SheetBank, header, rows)
 }
 
 // ================= Sheet 5: Dokumen =================
 
 // SheetDokumen tidak ada di templat impor — dokumen diunggah lewat portal,
-// bukan lewat berkas — jadi judul kolomnya mengikuti kartu Dokumen di portal.
+// bukan lewat berkas — jadi judul kolomnya mengikuti templat export Procurement.
 const SheetDokumen = "Dokumen"
 
+// Kolom "No" = urutan dokumen di dalam jenis yang sama untuk satu supplier:
+// NPWP 1, KTP 1, Buku Rekening 1, Buku Rekening 2 (rekening kedua), dst.
 func (w *workbook) writeDocuments(vendors []model.Vendor) error {
 	header := []string{
-		importer.KolomKunciEkspor, "Nama Supplier", "Jenis Dokumen", "Nomor Dokumen", "Nama Berkas",
-		"Kode Bukti Potong Pajak / Kode Pajak BOQ", "Rekening", "Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas",
+		importer.KolomKunciEkspor, "No", "Nama Supplier", "Jenis Dokumen", "Nomor Dokumen", "Nama Berkas",
+		"Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas",
 	}
 	rows := []baris{}
 	for _, v := range vendors {
+		urut := map[string]int{}
 		for _, d := range v.Documents {
+			urut[d.DocType]++
 			rows = append(rows, baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
+				"No":                      strconv.Itoa(urut[d.DocType]),
 				"Nama Supplier":           v.VendorName,
 				"Jenis Dokumen":           d.DocType,
 				"Nomor Dokumen":           d.DocNumber,
 				"Nama Berkas":             d.FileName,
-				"Kode Bukti Potong Pajak / Kode Pajak BOQ": d.KodeBoq,
-				"Rekening":       d.BankLabel,
-				"Berlaku Dari":   derefString(d.ValidFrom),
-				"Berlaku Sampai": derefString(d.ValidTo),
-				"Tanggal Unggah": d.UploadedAt,
-				"Tautan Berkas":  w.fileURL(d.StoredName),
+				"Berlaku Dari":            derefString(d.ValidFrom),
+				"Berlaku Sampai":          derefString(d.ValidTo),
+				"Tanggal Unggah":          d.UploadedAt,
+				"Tautan Berkas":           w.fileURL(d.StoredName),
 			})
 		}
 	}
-	return w.tulis(SheetDokumen, "- Satu baris per dokumen. Tautan Berkas membuka berkasnya (perlu login staf).",
-		header, rows, "Tautan Berkas")
+	return w.tulis(SheetDokumen, header, rows, "Tautan Berkas")
 }
 
 // ================= Nama tampil dropdown =================

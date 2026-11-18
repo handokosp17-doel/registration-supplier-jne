@@ -25,6 +25,11 @@ import (
 
 const maxDocumentSize = 10 << 20 // 10 MB
 
+// maxDocTypeLen = batas panjang jenis dokumen. Jenisnya biasanya dari daftar
+// sistem, tetapi "Dokumen Pendukung Lainnya" di formulir membiarkan supplier
+// mengetik namanya sendiri. Sama dengan OTHER_DOC_NAME_MAX di formulir.
+const maxDocTypeLen = 120
+
 // allowedExtensions harus selalu sama dengan atribut accept= di form frontend.
 var allowedExtensions = map[string]bool{
 	".pdf": true, ".doc": true, ".docx": true,
@@ -37,7 +42,7 @@ var allowedExtensions = map[string]bool{
 //
 //	doc_type            (wajib)  jenis dokumen, mis. "NPWP"
 //	file                (wajib)  berkasnya
-//	doc_number          (opsional) nomor dokumen
+//	doc_number          nomor dokumen (wajib — lihat DocNumberRequired)
 //	valid_from/valid_to (opsional) masa berlaku, format YYYY-MM-DD
 //	mapping_id          (opsional) mengikat dokumen ke satu objek pajak/BOQ
 //	bank_account_id     (opsional) mengikat dokumen ke satu rekening bank
@@ -77,6 +82,10 @@ func UploadDocument(c *gin.Context) {
 	docType := strings.TrimSpace(c.PostForm("doc_type"))
 	if docType == "" {
 		httpx.BadRequest(c, "Jenis dokumen wajib diisi")
+		return
+	}
+	if len([]rune(docType)) > maxDocTypeLen {
+		httpx.BadRequest(c, fmt.Sprintf("Nama dokumen maksimal %d karakter", maxDocTypeLen))
 		return
 	}
 
@@ -151,7 +160,7 @@ func UploadDocument(c *gin.Context) {
 	}
 
 	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
-	if err := ValidateDocNumber(docType, docNumber); err != nil {
+	if err := RequireDocNumber(docType, docNumber); err != nil {
 		httpx.BadRequest(c, err.Error())
 		return
 	}

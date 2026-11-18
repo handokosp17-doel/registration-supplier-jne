@@ -5,7 +5,7 @@ package model
 type ContactInput struct {
 	FirstName   string `json:"first_name"`
 	LastName    string `json:"last_name"`
-	ContactType string `json:"contact_type"` // Finance / Sales / Legal / Operational / Director
+	ContactType string `json:"contact_type"` // Owner / Finance / Sales / Marketing / Legal / Operational / Director
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
