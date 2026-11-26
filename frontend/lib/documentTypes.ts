@@ -85,15 +85,43 @@ export function issuedDateRequired(docType: string): boolean {
 }
 
 /**
- * Keputusan UAT 2026-11-18: untuk sementara SETIAP dokumen wajib menyebut
- * nomornya. Masih akan diputuskan apakah cukup NPWP saja — bila ya, ubah ke
- * false. Cerminan docNumberWajibSemua di server (vendor/rules.go); keduanya
- * harus diubah bersama.
+ * Dokumen urusan Tax dan Treasury — cerminan taxDocumentTypes dan
+ * bankDocumentTypes di server (review/fields.go). Sisanya milik Procurement.
  */
-export const DOC_NUMBER_WAJIB_SEMUA = true;
+export const TAX_DOC_TYPES = [
+  "NPWP",
+  "Surat Keterangan Non PKP",
+  "SKET Legalisir KPP",
+  "SKB PPh 23 (Legalisir KPP)",
+  "Bukti Setor PPh 0,5%",
+  "Surat Pernyataan Software License",
+  "Form DGT",
+  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
+];
+export const BANK_DOC_TYPES = ["Surat Pernyataan Rekening dari Bank (Bermaterai)", "Buku Rekening / Rekening Koran"];
 
-/** Apakah dokumen berjenis ini wajib bernomor? */
+/**
+ * Apakah dokumen ini milik Procurement menurut pembagian bawaan?
+ * Cerminan DefaultScopeOfDocument (review/fields.go), termasuk kata kuncinya.
+ * Pemindahan Field Ownership oleh superadmin tidak terlihat di sini — server
+ * yang memutuskan akhirnya.
+ */
+export function isProcurementDoc(docType: string): boolean {
+  const t = docType.trim();
+  if (TAX_DOC_TYPES.includes(t) || BANK_DOC_TYPES.includes(t)) return false;
+  const lower = t.toLowerCase();
+  return !["rekening", "bank", "npwp", "pph", "pkp", "pajak", "skb", "suket", "kpp"].some((k) => lower.includes(k));
+}
+
+/**
+ * Apakah dokumen berjenis ini wajib bernomor?
+ *
+ * Keputusan UAT 2026-11-26: untuk dokumen milik Procurement hanya nomor NPWP
+ * yang wajib — KTP, NIB, Akta, SBU, Surat PKS, Penawaran Harga, dan dokumen
+ * lain-lain nomornya boleh dikosongkan. Dokumen milik Tax dan Treasury tetap
+ * wajib bernomor. Cerminan DocNumberRequired di server (vendor/rules.go).
+ */
 export function docNumberRequired(docType: string): boolean {
-  if (DOC_NUMBER_WAJIB_SEMUA) return true;
-  return docType.trim().toLowerCase() === "npwp";
+  if (docType.trim().toLowerCase() === "npwp") return true;
+  return !isProcurementDoc(docType);
 }

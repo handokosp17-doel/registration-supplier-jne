@@ -250,6 +250,33 @@ registrasi bisa dipantau kapan saja di:
 
 // ResubmissionReviewNeeded mengabari satu tim bahwa supplier sudah mengirim
 // ulang perbaikannya dan ada data bagian tim itu yang menunggu diperiksa.
+// ResubmissionFixedForReviewer mengabari PIC yang menolak sebuah data bahwa
+// supplier sudah memperbaikinya. Dikirim ke email akun PIC itu sendiri,
+// hanya menyebut data yang ia tolak (UAT 2026-11-26).
+func ResubmissionFixedForReviewer(to string, v *model.Vendor, roleLabel, reviewer string, labels []string) {
+	daftar := ""
+	for _, l := range labels {
+		daftar += "  - " + l + "\n"
+	}
+	body := fmt.Sprintf(`Halo %s (tim %s),
+
+Supplier sudah MEMPERBAIKI data yang Anda tolak dan mengirim ulang
+registrasinya.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang Anda tolak dan kini menunggu Anda periksa ulang (%d):
+
+%s
+Buka dashboard untuk memverifikasi:
+%s%s`,
+		reviewer, roleLabel, v.RegistrationNo, v.VendorName, len(labels), daftar, staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perbaikan %s masuk — data yang Anda tolak sudah diperbaiki",
+		v.RegistrationNo), body)
+}
+
 func ResubmissionReviewNeeded(to string, v *model.Vendor, roleLabel string, labels []string) {
 	daftar := ""
 	for _, l := range labels {

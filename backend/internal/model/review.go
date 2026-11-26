@@ -91,6 +91,8 @@ type VendorFixInput struct {
 type FieldDetail struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
+	// Masked: tampilkan tersamar sampai pengguna menekan tombol lihat.
+	Masked bool `json:"masked,omitempty"`
 }
 
 // Tingkat peringatan otomatis pada sebuah field.

@@ -263,6 +263,8 @@ export const SCOPE_LABEL: Record<Scope, string> = {
 export interface FieldDetail {
   label: string;
   value: string;
+  /** true = tampilkan tersamar (nomor kontak) sampai tombol lihat ditekan. */
+  masked?: boolean;
 }
 
 /** Tingkat peringatan otomatis dari server. */

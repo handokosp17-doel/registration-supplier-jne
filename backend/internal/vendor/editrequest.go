@@ -355,9 +355,10 @@ func CreateEditRequest(c *gin.Context) {
 	LogEvent(database.DB, id, v.Revision, "Permintaan ubah data diajukan",
 		fmt.Sprintf("%d data diusulkan berubah. Alasan: %s", len(proposals), reason), ActorSupplier)
 
-	// Seluruh tim internal dikabari, bukan hanya Procurement: tim lain perlu
-	// tahu ada perubahan yang mungkin menyentuh bagiannya sebentar lagi.
-	notifyInternal(func(to string) {
+	// Hanya Procurement yang dikabari (UAT 2026-11-26): tim lain baru
+	// mendapat email setelah Procurement menyetujui, dan hanya tim yang
+	// datanya berubah (notifyReviewers).
+	notifyProcurement(func(to string) {
 		mailer.EditRequestSubmitted(to, v, summary, workflow.RoleLabel(RoleProcurement))
 	})
 
@@ -1134,17 +1135,16 @@ func rejectEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor, 
 
 	LogEvent(database.DB, req.VendorID, v.Revision, "Permintaan ubah data ditolak", note, reviewer)
 	mailer.EditRequestRejected(NotifyEmail(v), v, note)
-	notifyInternal(func(to string) {
+	notifyProcurement(func(to string) {
 		mailer.EditRequestCancelled(to, v, note, reviewer)
 	})
 
 	log.Printf("permintaan ubah data: request=%d vendor=%d ditolak oleh %s", req.ID, req.VendorID, reviewer)
 
 	httpx.OK(c, gin.H{
-		"ok":     true,
-		"status": model.EditRequestRejected,
-		"message": "Permintaan ditolak. Data supplier tidak berubah, dan tim internal sudah dikabari " +
-			"bahwa tidak ada yang perlu ditinjau.",
+		"ok":      true,
+		"status":  model.EditRequestRejected,
+		"message": "Permintaan ditolak. Data supplier tidak berubah, dan supplier sudah dikabari alasannya.",
 	})
 }
 
@@ -1284,22 +1284,21 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		httpx.Internal(c, "vendor.DecideEditRequest/reload", err)
 		return
 	}
-	// Procurement yang memutuskan permintaan ini. Untuk data milik
-	// Procurement, keputusan itu sudah verifikasinya — tidak perlu dicek ulang
-	// oleh Procurement lagi (lihat internalapprove.go). Data milik tim lain
-	// tetap kembali ke timnya.
-	if _, err := AutoApproveProcurement(fresh, reviewer, noteAutoEditRequest); err != nil {
-		httpx.Internal(c, "vendor.DecideEditRequest/auto", err)
-		return
-	}
-	signoffsKept, rolesToRedo, err := resetReviewForResubmission(fresh)
+	// Dua langkah untuk SEMUA tim, termasuk Procurement (UAT 2026-11-26):
+	// menyetujui permintaan (langkah 1) belum memverifikasi datanya. Data
+	// milik Procurement tetap diperiksa Procurement di panel verifikasi
+	// (langkah 2), sama seperti data tim lain diperiksa timnya — jadi tidak
+	// ada persetujuan otomatis di sini, juga untuk registrasi hasil input
+	// internal.
+	reset, err := resetReview(fresh, false)
 	if err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/reset", err)
 		return
 	}
+	signoffsKept, rolesToRedo := reset.kept, reset.redo
 
-	// Seluruh perubahannya data Procurement: satu langkah, registrasi tetap
-	// disetujui dan perubahannya langsung berlaku.
+	// Tidak ada data terverifikasi yang berubah (mis. hanya isian yang tidak
+	// diverifikasi): registrasi tetap disetujui, perubahan langsung berlaku.
 	if len(rolesToRedo) == 0 {
 		if _, err := database.DB.Exec(`UPDATE vendors
 			SET review_stage = $1, revision = revision + 1, reviewed_at = now()
@@ -1319,7 +1318,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 			"applied": len(list),
 			"message": fmt.Sprintf(
 				"Permintaan disetujui. %d data langsung diperbarui dan registrasi tetap Disetujui — "+
-					"perubahannya data Procurement, jadi tidak perlu verifikasi ulang.",
+					"tidak ada data yang perlu diverifikasi ulang.",
 				len(list)),
 		})
 		return
@@ -1358,8 +1357,8 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 		"status":  model.EditRequestApproved,
 		"applied": len(list),
 		"message": fmt.Sprintf(
-			"Permintaan disetujui. %d data langsung diperbarui. Data milik Procurement tidak perlu dicek ulang; "+
-				"registrasi kembali menunggu verifikasi %s untuk bagiannya.",
+			"Langkah 1 selesai: permintaan disetujui dan %d data diperbarui. Langkah 2: registrasi kembali "+
+				"menunggu verifikasi %s untuk bagiannya — periksa data bagian Anda di panel verifikasi di bawah.",
 			len(list), teams),
 	})
 }
@@ -1460,18 +1459,35 @@ func roleLabelsOf(roles []string) []string {
 
 // ================= Pemberitahuan ke tim internal =================
 
-// notifyInternal mengirim satu pesan ke seluruh tim internal.
+// InEditReverify menjawab apakah registrasi ini sedang diverifikasi ulang
+// karena permintaan ubah data yang sudah disetujui (langkah 2). Dipakai panel
+// verifikasi untuk mengingatkan sebelum keluar halaman. Gagal membaca = false:
+// yang hilang hanya pengingatnya.
+func InEditReverify(v *model.Vendor) bool {
+	if v == nil || v.Status != workflow.StatusSubmitted {
+		return false
+	}
+	var reverify bool
+	err := database.DB.QueryRow(`
+		SELECT reverify FROM vendor_edit_requests
+		WHERE vendor_id = $1 AND status IN ($2, 'applied')
+		ORDER BY id DESC LIMIT 1`, v.ID, model.EditRequestApproved).Scan(&reverify)
+	return err == nil && reverify
+}
+
+// notifyProcurement mengirim satu pesan ke tim Procurement — pemutus
+// permintaan ubah data.
 //
 // Ini pengecualian dari kebiasaan "satu ringkasan per hari": permintaan ubah
 // data jarang terjadi tetapi menahan pekerjaan orang lain, jadi menunggu esok
 // pagi terlalu lambat.
-func notifyInternal(send func(to string)) {
+func notifyProcurement(send func(to string)) {
 	emails, err := auth.StaffEmailsByRole()
 	if err != nil {
-		log.Printf("permintaan ubah data: gagal membaca alamat tim internal: %v", err)
+		log.Printf("permintaan ubah data: gagal membaca alamat Procurement: %v", err)
 		return
 	}
-	for _, to := range uniqueEmails(emails) {
+	if to := emails[RoleProcurement]; to != "" {
 		send(to)
 	}
 }
@@ -1487,18 +1503,4 @@ func notifyReviewers(v *model.Vendor, roles []string, fields []model.EditRequest
 			mailer.EditRequestReviewNeeded(to, v, workflow.RoleLabel(role), fields, decidedBy)
 		}
 	}
-}
-
-func uniqueEmails(byRole map[string]string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, role := range workflow.Roles() {
-		to := byRole[role]
-		if to == "" || seen[to] {
-			continue
-		}
-		seen[to] = true
-		out = append(out, to)
-	}
-	return out
 }

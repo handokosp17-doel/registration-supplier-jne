@@ -15,6 +15,12 @@ package export
 //	Bank Account    — satu baris per rekening (pembayaran tunai: satu baris tanpa rekening)
 //	Dokumen         — satu baris per dokumen, dengan tautan berkasnya
 //
+// Supplier ID ada di SEMUA sheet, tepat di kanan Nomor Registrasi (templat
+// export Procurement 2026-11-25): sheet anak yang disaring sendiri — mis.
+// hanya Bank Account — tetap bisa dicocokkan ke kode vendor ERP tanpa VLOOKUP
+// ke Vendor Master. Sheet Dokumen juga menyebut Ownership Data: tim yang
+// memegang jenis dokumen itu.
+//
 // Bedanya dengan templat:
 //
 //   - Judul kolom di baris 1, tanpa baris catatan di atasnya.
@@ -44,7 +50,30 @@ import (
 	"backend/internal/options"
 	"backend/internal/review"
 	"backend/internal/vendor"
+	"backend/internal/workflow"
 )
+
+// KolomSupplierID = kode vendor ERP; judulnya sama dengan di Vendor Master.
+const KolomSupplierID = "Supplier ID"
+
+// KolomOwnership = tim pemegang sebuah jenis dokumen (Procurement/Tax/Treasury).
+const KolomOwnership = "Ownership Data"
+
+// denganSupplierID = penggantian judul untuk sheet anak: Supplier ID disisipkan
+// tepat setelah Nomor Registrasi.
+var denganSupplierID = map[string][]string{
+	importer.KolomKunciEkspor: {importer.KolomKunciEkspor, KolomSupplierID},
+}
+
+// OwnershipDokumen = nama tim pemegang sebuah jenis dokumen, mengikuti
+// pembagian yang sama dengan halaman verifikasi (termasuk pemindahan
+// superadmin di Field Ownership).
+func OwnershipDokumen(docType string) string {
+	if dept := workflow.DepartmentOfScope(review.ScopeOfDocument(docType)); dept != "" {
+		return workflow.DepartmentLabel(dept)
+	}
+	return ""
+}
 
 // Judul kolom tanggal. Namanya sengaja panjang: "Submitted At" dulu terbaca
 // sebagai tanggal pengajuan pertama, padahal isinya pengajuan TERAKHIR.
@@ -304,19 +333,20 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 // ================= Sheet 2: Contact Person =================
 
 func (w *workbook) writeContacts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetContact, nil, "Kontak Utama")
+	header := judulEkspor(importer.SheetContact, denganSupplierID, "Kontak Utama")
 	rows := []baris{}
 	for _, v := range vendors {
 		for i, ct := range v.Contacts {
 			r := baris{
-				importer.KolomKunciEkspor: v.RegistrationNo,
-				"Nama Supplier":           v.VendorName,
-				"No":                      strconv.Itoa(i + 1),
-				"Tipe Kontak":             ct.ContactType,
-				"Nama Depan":              ct.FirstName,
-				"Nama Belakang":           ct.LastName,
-				"Nomor Handphone 1":       ct.Phone,
-				"Nomor Handphone 2":       ct.Phone2,
+				importer.KolomKunciEkspor:  v.RegistrationNo,
+				KolomSupplierID:            v.VendorCode,
+				"Nama Supplier":            v.VendorName,
+				"No":                       strconv.Itoa(i + 1),
+				"Tipe Kontak":              ct.ContactType,
+				"Nama Depan":               ct.FirstName,
+				"Nama Belakang":            ct.LastName,
+				importer.KolomNomorKontak1: ct.Phone,
+				importer.KolomNomorKontak2: ct.Phone2,
 			}
 			// Kontak pertama adalah kontak utama, sama seperti di formulir.
 			if i == 0 {
@@ -334,13 +364,16 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 	// Di templat, tarif dan kategori satu kolom yang diabaikan karena
 	// dihitung sistem. Di sini nilainya ada, dan dua nilai dalam satu sel
 	// tidak bisa disaring atau dirumuskan — jadi dipecah.
-	header := judulEkspor(importer.SheetTax,
-		map[string][]string{"Tarif PPh & Kategori PPh": {"Tarif PPh", "Kategori PPh"}})
+	header := judulEkspor(importer.SheetTax, map[string][]string{
+		importer.KolomKunciEkspor:  denganSupplierID[importer.KolomKunciEkspor],
+		"Tarif PPh & Kategori PPh": {"Tarif PPh", "Kategori PPh"},
+	})
 	rows := []baris{}
 	for _, v := range vendors {
 		for i, m := range v.Mappings {
 			rows = append(rows, baris{
 				importer.KolomKunciEkspor:    v.RegistrationNo,
+				KolomSupplierID:              v.VendorCode,
 				"Nama Supplier":              v.VendorName,
 				"No":                         strconv.Itoa(i + 1),
 				"Subjek Pajak Supplier":      m.TaxCategory,
@@ -366,12 +399,13 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 // baris berisi metode pembayarannya. Tanpa itu ia tidak muncul sama sekali di
 // sheet ini, dan "tidak ada barisnya" terbaca sebagai data yang tertinggal.
 func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetBank, nil, "Rekening Utama")
+	header := judulEkspor(importer.SheetBank, denganSupplierID, "Rekening Utama")
 	rows := []baris{}
 	for _, v := range vendors {
 		if len(v.BankAccounts) == 0 {
 			rows = append(rows, baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
+				KolomSupplierID:           v.VendorCode,
 				"Nama Supplier":           v.VendorName,
 				"Metode Pembayaran":       v.PaymentMethod,
 			})
@@ -380,6 +414,7 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 		for i, acc := range v.BankAccounts {
 			r := baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
+				KolomSupplierID:           v.VendorCode,
 				"Nama Supplier":           v.VendorName,
 				"No":                      strconv.Itoa(i + 1),
 				"Negara Bank":             w.nama.negara(acc.Country),
@@ -409,8 +444,10 @@ const SheetDokumen = "Dokumen"
 // Kolom "No" = urutan dokumen di dalam jenis yang sama untuk satu supplier:
 // NPWP 1, KTP 1, Buku Rekening 1, Buku Rekening 2 (rekening kedua), dst.
 func (w *workbook) writeDocuments(vendors []model.Vendor) error {
+	// Urutannya mengikuti templat export Procurement 2026-11-25.
 	header := []string{
-		importer.KolomKunciEkspor, "No", "Nama Supplier", "Jenis Dokumen", "Nomor Dokumen", "Nama Berkas",
+		importer.KolomKunciEkspor, KolomOwnership, KolomSupplierID, "Nama Supplier", "No",
+		"Jenis Dokumen", "Nomor Dokumen", "Nama Berkas",
 		"Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas",
 	}
 	rows := []baris{}
@@ -420,6 +457,8 @@ func (w *workbook) writeDocuments(vendors []model.Vendor) error {
 			urut[d.DocType]++
 			rows = append(rows, baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
+				KolomOwnership:            OwnershipDokumen(d.DocType),
+				KolomSupplierID:           v.VendorCode,
 				"No":                      strconv.Itoa(urut[d.DocType]),
 				"Nama Supplier":           v.VendorName,
 				"Jenis Dokumen":           d.DocType,

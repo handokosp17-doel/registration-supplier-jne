@@ -66,6 +66,8 @@ export interface ReviewResponse {
   /** Tanggung jawab akun ini (Pengaturan → Role & Akses). */
   my_permissions?: Permission[];
 
+  /** Sedang langkah 2 permintaan ubah data (verifikasi ulang setelah disetujui). */
+  edit_reverify?: boolean;
   /** true bila role ini sudah mengunci bagiannya untuk registrasi ini. */
   signed_off: boolean;
   /** Jumlah role yang sudah mengunci. */

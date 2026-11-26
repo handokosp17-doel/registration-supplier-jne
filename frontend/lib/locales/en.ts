@@ -379,8 +379,13 @@ export const en: Record<string, string> = {
   "Nama Kontak": "Contact Name",
   "Tipe Kontak": "Contact Type",
   "Email Kontak": "Contact Email",
-  "Nomor Handphone 1": "Mobile Number 1",
-  "Nomor Handphone 2": "Mobile Number 2",
+  "Nomor Kontak 1": "Contact Number 1",
+  // Label lama — masih ada di riwayat perubahan yang tercatat sebelum 2026-11-25.
+  "Nomor Handphone 1": "Contact Number 1",
+  "Nomor Handphone 2": "Contact Number 2",
+  "Nomor Kontak 2": "Contact Number 2",
+  "Tampilkan nomor": "Show number",
+  "Sembunyikan nomor": "Hide number",
   "Nama sesuai NPWP": "Name as on the NPWP",
   "Alamat NPWP": "NPWP Address",
   "NPWP 16 / NITKU": "NPWP 16 / NITKU",
@@ -629,7 +634,7 @@ export const en: Record<string, string> = {
   "{label} wajib diisi.": "{label} is required.",
   "Jenis Usaha Supplier wajib dipilih.": "Business Type must be selected.",
   "Tipe{suffix} wajib dipilih.": "Type{suffix} must be selected.",
-  "Nomor Handphone 1{suffix} wajib diisi.": "Mobile Number 1{suffix} is required.",
+  "Nomor Kontak 1{suffix} wajib diisi.": "Contact Number 1{suffix} is required.",
   "kontak utama": "primary contact",
   "kontak #{n}": "contact #{n}",
   "Objek Pajak #{n} belum lengkap (pilih kategori & objek pajak).":
@@ -720,8 +725,6 @@ export const en: Record<string, string> = {
   "Kontak #{n} (utama)": "Contact #{n} (primary)",
   "Objek Pajak #{n}": "Tax Object #{n}",
   "Objek Pajak #{n} · BOQ {boq}": "Tax Object #{n} · BOQ {boq}",
-  "No. HP 1": "Mobile 1",
-  "No. HP 2": "Mobile 2",
   "Tarif": "Rate",
   "Dirangkum otomatis dari objek pajak yang dipilih supplier.":
     "Summarised automatically from the tax objects the supplier selected.",

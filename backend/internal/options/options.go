@@ -189,6 +189,18 @@ func Active(list, parent string) ([]Option, error) {
 	return out, nil
 }
 
+// Prime mengisi cache satu daftar datar tanpa database.
+//
+// Untuk uji unit yang menjalankan aturan isian berdropdown (Tipe Kontak, Jenis
+// Alamat) tanpa Postgres: tanpa daftarnya, aturan itu menerima isian apa pun,
+// dan kasus "pilihan di luar daftar" tidak bisa diuji. Isinya kedaluwarsa
+// setelah cacheTTL seperti cache biasa.
+func Prime(list string, opts []Option) {
+	mu.Lock()
+	cache[cacheKey(list, "")] = cached{at: time.Now(), opts: opts}
+	mu.Unlock()
+}
+
 // Codes = kode pilihan aktif sebuah daftar datar. Gagal membaca database
 // dijawab daftar kosong, dan pemanggil memperlakukan kosong sebagai "tidak
 // ada daftar untuk dicocokkan" — database yang mati sudah menghentikan

@@ -382,9 +382,10 @@ func SubmitMine(c *gin.Context) {
 	// jadi reviewer tidak memeriksa ulang data yang sama (lihat resubmit.go).
 	isResubmission := v.Status == workflow.StatusRejected || v.Status == workflow.StatusApproved
 	signoffsKept, rolesToRedo := 0, []string{}
+	rejectedBy := map[string]string{}
 	if isResubmission {
-		var err error
-		signoffsKept, rolesToRedo, err = resetReviewForResubmission(v)
+		reset, err := resetReview(v, true)
+		signoffsKept, rolesToRedo, rejectedBy = reset.kept, reset.redo, reset.rejectedBy
 		if err != nil {
 			httpx.Internal(c, "vendor.SubmitMine/reset", err)
 			return
@@ -424,7 +425,7 @@ func SubmitMine(c *gin.Context) {
 		// yang masih punya pekerjaan dikabari data apa yang menunggu mereka.
 		// Tanpa email ini tim baru tahu dari ringkasan harian keesokan harinya.
 		mailer.RegistrationResubmitted(NotifyEmail(v), v, len(rolesToRedo) > 0)
-		notifyResubmission(v, rolesToRedo)
+		notifyResubmission(v, rolesToRedo, rejectedBy)
 	} else {
 		mailer.RegistrationSubmitted(NotifyEmail(v), v)
 	}
@@ -518,9 +519,13 @@ func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[st
 // bukan janji kepada suppliernya. Yang bisa ia tindaklanjuti cuma satu hal:
 // apakah ia masih perlu mengerjakan sesuatu. Daftar tim tetap ada di log
 // server dan di email ke verifikatornya.
-// notifyResubmission mengirim email ke setiap tim yang harus memeriksa ulang,
-// berisi data bagiannya yang belum berkeputusan.
-func notifyResubmission(v *model.Vendor, roles []string) {
+// notifyResubmission mengabari siapa saja yang harus memeriksa ulang.
+//
+// Data yang tadinya DITOLAK dikabarkan ke PIC yang menolaknya, ke alamat email
+// akunnya sendiri (UAT 2026-11-26): dialah yang tahu apa yang ia minta
+// diperbaiki. Sisanya — data baru, atau yang penolaknya tidak beremail / sudah
+// nonaktif — tetap dikabarkan ke alamat tim seperti sebelumnya.
+func notifyResubmission(v *model.Vendor, roles []string, rejectedBy map[string]string) {
 	if len(roles) == 0 {
 		return
 	}
@@ -529,6 +534,14 @@ func notifyResubmission(v *model.Vendor, roles []string) {
 		log.Printf("kirim ulang vendor=%d: email tim tidak terbaca: %v", v.ID, err)
 		return
 	}
+	accounts, err := auth.StaffAccountsWithEmail()
+	if err != nil {
+		log.Printf("kirim ulang vendor=%d: email PIC tidak terbaca: %v", v.ID, err)
+	}
+	emailOf := map[string]string{}
+	for _, a := range accounts {
+		emailOf[a.Username] = a.Email
+	}
 	decided, err := decidedFieldKeys(v.ID)
 	if err != nil {
 		log.Printf("kirim ulang vendor=%d: keputusan tidak terbaca: %v", v.ID, err)
@@ -536,21 +549,37 @@ func notifyResubmission(v *model.Vendor, roles []string) {
 	}
 	fields := model.DecidableFields(listFields(v))
 	for _, role := range roles {
-		to := emails[role]
-		if to == "" {
-			continue
-		}
 		inScope := map[string]bool{}
 		for _, sc := range workflow.ScopesOf(role) {
 			inScope[sc] = true
 		}
-		labels := []string{}
+		// PIC penolak → data yang ia tolak; urutan PIC mengikuti urutan field.
+		perPIC := map[string][]string{}
+		pics := []string{}
+		teamLabels := []string{}
 		for _, f := range fields {
-			if inScope[f.Scope] && !decided[f.Key] {
-				labels = append(labels, f.Label)
+			if !inScope[f.Scope] || decided[f.Key] {
+				continue
 			}
+			if who := rejectedBy[f.Key]; who != "" && emailOf[who] != "" {
+				if _, ok := perPIC[who]; !ok {
+					pics = append(pics, who)
+				}
+				perPIC[who] = append(perPIC[who], f.Label)
+				continue
+			}
+			teamLabels = append(teamLabels, f.Label)
 		}
-		mailer.ResubmissionReviewNeeded(to, v, workflow.RoleLabel(role), labels)
+		for _, who := range pics {
+			mailer.ResubmissionFixedForReviewer(emailOf[who], v, workflow.RoleLabel(role), who, perPIC[who])
+		}
+		// Alamat tim hanya bila masih ada yang belum dikabarkan ke PIC mana pun
+		// — atau tidak ada PIC sama sekali (mis. sign-off dicabut tanpa field
+		// yang tertinggal, kasus lama).
+		if to := emails[role]; to != "" && (len(teamLabels) > 0 || len(pics) == 0) {
+			mailer.ResubmissionReviewNeeded(to, v, workflow.RoleLabel(role), teamLabels)
+		}
+		log.Printf("kirim ulang vendor=%d: %s dikabari — PIC %v, alamat tim %d data", v.ID, role, pics, len(teamLabels))
 	}
 }
 

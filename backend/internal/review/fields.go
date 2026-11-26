@@ -148,8 +148,9 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("Nama Depan", ct.FirstName)
 	details.add("Nama Belakang", ct.LastName)
 	details.add("Tipe Kontak", ct.ContactType)
-	details.add("Nomor Handphone 1", ct.Phone)
-	details.add("Nomor Handphone 2", ct.Phone2)
+	// Nomor kontak tampil tersamar (0812•••••789) sampai tombol lihat ditekan.
+	details.addMasked("Nomor Kontak 1", ct.Phone)
+	details.addMasked("Nomor Kontak 2", ct.Phone2)
 
 	return model.FieldRef{
 		Key:   fmt.Sprintf("contact.%d", ct.ID),
@@ -413,12 +414,12 @@ func documentWarning(d model.VendorDocument) (level, text string) {
 
 // taxDocumentTypes adalah dokumen yang menjadi urusan Tax.
 var taxDocumentTypes = map[string]bool{
-	"NPWP":                                true,
-	"Surat Keterangan Non PKP":            true,
-	"SKET Legalisir KPP": true,
-	"SKB PPh 23 (Legalisir KPP)":          true,
-	"Bukti Setor PPh 0,5%":                true,
-	"Surat Pernyataan Software License":   true,
+	"NPWP":                              true,
+	"Surat Keterangan Non PKP":          true,
+	"SKET Legalisir KPP":                true,
+	"SKB PPh 23 (Legalisir KPP)":        true,
+	"Bukti Setor PPh 0,5%":              true,
+	"Surat Pernyataan Software License": true,
 	// Dokumen vendor luar negeri. Keduanya menentukan tarif potong: tanpa DGT
 	// dan SKD/COR yang sah, PPh Pasal 26 dipotong penuh 20%.
 	"Form DGT": true,
@@ -428,8 +429,12 @@ var taxDocumentTypes = map[string]bool{
 // bankDocumentTypes adalah dokumen yang menjadi urusan Treasury.
 var bankDocumentTypes = map[string]bool{
 	"Surat Pernyataan Rekening dari Bank (Bermaterai)": true,
-	"Buku Rekening / Rekening Koran": true,
+	"Buku Rekening / Rekening Koran":                   true,
 }
+
+// Aturan nomor dokumen (vendor.DocNumberRequired) bergantung pada pemilik
+// dokumennya, tetapi paket vendor tidak boleh mengimpor review.
+func init() { vendor.DocScopeOf = ScopeOfDocument }
 
 // ScopeOfDocument menentukan bidang sebuah dokumen dari jenisnya: pemindahan
 // superadmin (field ownership) bila ada, selain itu pembagian bawaan.
@@ -551,6 +556,15 @@ func (d *detailList) add(label, value string) {
 		return
 	}
 	*d = append(*d, model.FieldDetail{Label: label, Value: value})
+}
+
+// addMasked = add untuk nilai yang ditampilkan tersamar di layar (nomor
+// kontak). Nilainya tetap dikirim utuh; yang menyamarkan tampilannya.
+func (d *detailList) addMasked(label, value string) {
+	if value = strings.TrimSpace(value); value == "" || value == "-" {
+		return
+	}
+	*d = append(*d, model.FieldDetail{Label: label, Value: value, Masked: true})
 }
 
 // fieldBuilder menghemat pengulangan saat menyusun daftar field.

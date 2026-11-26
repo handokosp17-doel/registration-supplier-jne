@@ -28,8 +28,7 @@ import (
 )
 
 const (
-	noteAutoInternal    = "Otomatis: supplier diinput tim internal (Procurement), tidak perlu diverifikasi ulang Procurement."
-	noteAutoEditRequest = "Otomatis: perubahan sudah disetujui Procurement lewat permintaan ubah data."
+	noteAutoInternal = "Otomatis: supplier diinput tim internal (Procurement), tidak perlu diverifikasi ulang Procurement."
 )
 
 // IsInternalCreated menjawab apakah registrasi ini diinput tim internal.

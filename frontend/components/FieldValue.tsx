@@ -10,6 +10,7 @@
 import { FieldRef } from "../lib/types";
 import { displayCountry } from "@/lib/countries";
 import { serverLabel, useI18n } from "@/lib/i18n";
+import MaskedNumber from "./MaskedNumber";
 
 export function FieldValue({ field }: { field: FieldRef }) {
   const i18n = useI18n();
@@ -37,7 +38,7 @@ export function FieldValue({ field }: { field: FieldRef }) {
             {serverLabel(d.label, i18n)}
           </dt>
           <dd className="mb-1 break-words text-sm text-jne-navy sm:mb-0">
-            {t(displayCountry(d.label, d.value))}
+            {d.masked ? <MaskedNumber value={d.value} /> : t(displayCountry(d.label, d.value))}
           </dd>
         </div>
       ))}

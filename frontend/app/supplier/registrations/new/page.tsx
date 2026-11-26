@@ -135,8 +135,8 @@ interface Contact {
   type: string;
   firstName: string;
   lastName: string;
-  phone: string; // No. HP 1 (wajib, numerik)
-  phone2: string; // No. HP 2 (opsional, numerik)
+  phone: string; // Nomor Kontak 1 (wajib, numerik)
+  phone2: string; // Nomor Kontak 2 (opsional, numerik)
 }
 const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "" });
 
@@ -309,34 +309,34 @@ const OTHER_DOC_NAME_MAX = 120;
 
 // Label, placeholder & kewajiban field "Nomor Dokumen" per jenis dokumen — mengikuti
 // identitas/nomor resmi yang melekat pada tiap dokumen (NPWP, NIK, NIB, Nomor Akta, dst.).
-// Kewajibannya sendiri tidak lagi ditulis per jenis: sejak UAT 2026-11-18 SEMUA
-// dokumen wajib bernomor, dan aturannya satu tempat — docNumberRequired
-// (lib/documentTypes.ts), cerminan vendor/rules.go. `required` di tabel ini
-// hanya kewajiban LAMA, disimpan untuk bila keputusannya dikembalikan.
+// Kewajibannya tidak ditulis per jenis: aturannya satu tempat — docNumberRequired
+// (lib/documentTypes.ts), cerminan vendor/rules.go. Sejak UAT 2026-11-26 dokumen
+// milik Procurement selain NPWP nomornya boleh dikosongkan; dokumen Tax dan
+// Treasury tetap wajib bernomor.
 // `digits` = panjang persis nomornya, bila nomor itu memang punya panjang baku.
 // NIK selalu 16 angka dan NIB selalu 13; nomor surat dan nomor akta tidak punya
 // bentuk baku sama sekali, jadi keduanya dibiarkan bebas.
 const DOC_NUMBER_INFO: Record<
   string,
-  { label: string; placeholder: string; required: boolean; digits?: number }
+  { label: string; placeholder: string; digits?: number }
 > = {
-  "NPWP": { label: "Nomor NPWP", placeholder: "16 digit", required: true },
-  "KTP": { label: "NIK sesuai KTP yang diunggah", placeholder: "16 digit", required: true, digits: 16 },
-  "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", required: true, digits: 13 },
-  "Akta Pendirian": { label: "Nomor Akta / SK Kemenkumham", placeholder: "mis. No. Akta ... / AHU-XXXXX...", required: true },
-  "Surat Keterangan Non PKP": { label: "Nomor Surat", placeholder: "Nomor surat keterangan Non PKP", required: true },
-  "Surat Pengukuhan PKP (SPPKP)": { label: "Nomor Surat", placeholder: "Nomor surat pengukuhan PKP", required: true },
-  "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)": { label: "Nomor Sertifikat / Nomor Registrasi", placeholder: "Nomor sertifikat SBU", required: true },
-  "SKET Legalisir KPP": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP...", required: true },
-  "Bukti Setor PPh 0,5%": { label: "NTPN / NTPB", placeholder: "16 digit alfanumerik", required: true },
-  "SKB PPh 23 (Legalisir KPP)": { label: "Nomor SKB", placeholder: "SKB-xxx/...", required: true },
-  "Surat Pernyataan Software License": { label: "Nomor Surat", placeholder: "Nomor surat pernyataan", required: false },
-  "Form DGT": { label: "Nomor Referensi", placeholder: "Nomor referensi Form DGT", required: false },
-  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": { label: "Nomor Referensi", placeholder: "Nomor referensi SKD / COR", required: false },
+  "NPWP": { label: "Nomor NPWP", placeholder: "16 digit" },
+  "KTP": { label: "NIK sesuai KTP yang diunggah", placeholder: "16 digit", digits: 16 },
+  "NIB": { label: "Nomor Induk Berusaha (NIB)", placeholder: "13 digit", digits: 13 },
+  "Akta Pendirian": { label: "Nomor Akta / SK Kemenkumham", placeholder: "mis. No. Akta ... / AHU-XXXXX..." },
+  "Surat Keterangan Non PKP": { label: "Nomor Surat", placeholder: "Nomor surat keterangan Non PKP" },
+  "Surat Pengukuhan PKP (SPPKP)": { label: "Nomor Surat", placeholder: "Nomor surat pengukuhan PKP" },
+  "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)": { label: "Nomor Sertifikat / Nomor Registrasi", placeholder: "Nomor sertifikat SBU" },
+  "SKET Legalisir KPP": { label: "Nomor Surat Keterangan", placeholder: "KET-xxx/KPP..." },
+  "Bukti Setor PPh 0,5%": { label: "NTPN / NTPB", placeholder: "16 digit alfanumerik" },
+  "SKB PPh 23 (Legalisir KPP)": { label: "Nomor SKB", placeholder: "SKB-xxx/..." },
+  "Surat Pernyataan Software License": { label: "Nomor Surat", placeholder: "Nomor surat pernyataan" },
+  "Form DGT": { label: "Nomor Referensi", placeholder: "Nomor referensi Form DGT" },
+  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)": { label: "Nomor Referensi", placeholder: "Nomor referensi SKD / COR" },
 };
 const docNumberInfo = (t: string) => {
-  const info = DOC_NUMBER_INFO[t] ?? { label: "Nomor Dokumen", placeholder: "", required: true };
-  return { ...info, required: info.required || docNumberRequired(t) };
+  const info = DOC_NUMBER_INFO[t] ?? { label: "Nomor Dokumen", placeholder: "" };
+  return { ...info, required: docNumberRequired(t) };
 };
 
 const inputBase =
@@ -636,7 +636,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   // Batasi jumlah kontak (untuk "Tidak").
   const truncateContacts = (count: number) => setContacts((cs) => cs.slice(0, Math.max(1, count)));
 
-  // Blok field untuk satu kontak (Tipe Kontak, Nama, Nomor Handphone).
+  // Blok field untuk satu kontak (Tipe Kontak, Nama, Nomor Kontak).
   const contactFields = (i: number, primary: boolean) => (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Field label={primary ? t("Tipe Kontak Utama") : t("Tipe Kontak")} required>
@@ -655,10 +655,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         <input className={inputCls} value={contacts[i]?.lastName ?? ""} onChange={(e) => setContact(i, { lastName: e.target.value })} placeholder={t("Santoso")} />
         <p className="mt-1 text-xs text-zinc-500">{t("Kosongkan bila hanya punya satu nama")}</p>
       </Field>
-      <Field label={t("Nomor Handphone 1")} required>
+      <Field label={t("Nomor Kontak 1")} required>
         <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone ?? ""} onChange={(e) => setContact(i, { phone: digitsOnly(e.target.value, 15) })} placeholder={t("mis. 081234567890")} />
       </Field>
-      <Field label={t("Nomor Handphone 2")}>
+      <Field label={t("Nomor Kontak 2")}>
         <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone2 ?? ""} onChange={(e) => setContact(i, { phone2: digitsOnly(e.target.value, 15) })} placeholder={t("Opsional")} />
       </Field>
     </div>
@@ -1644,7 +1644,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         const lbl = i === 0 ? " " + t("kontak utama") : " " + tf("kontak #{n}", { n: i + 1 });
         if (!c.type) return tf("Tipe{suffix} wajib dipilih.", { suffix: lbl });
         if (!c.firstName.trim()) return tf("Nama depan{suffix} wajib diisi.", { suffix: lbl });
-        if (!c.phone.trim()) return tf("Nomor Handphone 1{suffix} wajib diisi.", { suffix: lbl });
+        if (!c.phone.trim()) return tf("Nomor Kontak 1{suffix} wajib diisi.", { suffix: lbl });
       }
       if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email") });
     }

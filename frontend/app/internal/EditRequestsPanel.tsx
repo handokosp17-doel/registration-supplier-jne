@@ -24,6 +24,7 @@ import { displayCountry } from "@/lib/countries";
 import { EDIT_REQUEST_CLASS, EDIT_REQUEST_LABEL, EditRequest } from "@/lib/types";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
 
 interface ListResponse {
   requests: EditRequest[];
@@ -170,13 +171,21 @@ export default function EditRequestsPanel({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                             <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
-                              {displayCountry(f.label, f.old_value) || "(kosong)"}
+                              {isPhoneField(f.field_key, f.label) && f.old_value ? (
+                                <MaskedNumber value={f.old_value} />
+                              ) : (
+                                displayCountry(f.label, f.old_value) || "(kosong)"
+                              )}
                             </span>
                             <span className="text-zinc-300">→</span>
                             <span className="rounded bg-success-50 px-1.5 py-0.5 font-medium text-success-800">
-                              {f.new_file_name
-                                ? `berkas baru: ${f.new_file_name}`
-                                : displayCountry(f.label, f.new_value) || "(kosong)"}
+                              {f.new_file_name ? (
+                                `berkas baru: ${f.new_file_name}`
+                              ) : isPhoneField(f.field_key, f.label) && f.new_value ? (
+                                <MaskedNumber value={f.new_value} />
+                              ) : (
+                                displayCountry(f.label, f.new_value) || "(kosong)"
+                              )}
                             </span>
                             {f.new_doc_meta && (
                               <span className="rounded bg-success-50 px-1.5 py-0.5 text-success-800">{f.new_doc_meta}</span>
@@ -245,10 +254,10 @@ export default function EditRequestsPanel({
         description={
           confirm?.action === "approve" ? (
             <>
-              <strong>{confirm?.req.fields.length} data</strong> akan langsung diperbarui dengan isi
-              usulan di atas. Data milik Procurement langsung berlaku tanpa verifikasi ulang —
-              persetujuan Anda sudah menjadi verifikasinya. Data milik Tax atau Treasury
-              kembali diperiksa tim tersebut.
+              Ini <strong>langkah 1 dari 2</strong>. <strong>{confirm?.req.fields.length} data</strong> akan
+              diperbarui dengan isi usulan di atas, lalu registrasi kembali menunggu verifikasi.
+              Langkah 2: periksa data bagian Procurement di panel verifikasi di bawah — data milik
+              Tax atau Treasury diperiksa tim tersebut.
             </>
           ) : (
             <>

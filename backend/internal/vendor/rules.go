@@ -301,12 +301,12 @@ var rules = map[string]*FieldRule{
 		Source: "contact_type", list: "contact_type",
 	},
 	"contact.phone": {
-		Label: "Nomor Handphone 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
-		pattern: reDigits, patErr: "Nomor handphone hanya boleh berisi angka",
+		Label: "Nomor Kontak 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
+		pattern: reDigits, patErr: "Nomor kontak hanya boleh berisi angka",
 	},
 	"contact.phone2": {
-		Label: "Nomor Handphone 2", Input: InputDigits, MaxLen: 15,
-		pattern: reDigits, patErr: "Nomor handphone hanya boleh berisi angka",
+		Label: "Nomor Kontak 2", Input: InputDigits, MaxLen: 15,
+		pattern: reDigits, patErr: "Nomor kontak hanya boleh berisi angka",
 	},
 
 	// ---------- Objek pajak ----------
@@ -610,19 +610,25 @@ var docNumberDigits = map[string]int{
 
 var reDocDigits = regexp.MustCompile(`^[0-9]+$`)
 
-// docNumberWajibSemua = keputusan UAT 2026-11-18: untuk sementara SETIAP
-// dokumen yang diunggah wajib menyebut nomornya. Masih akan diputuskan apakah
-// cukup NPWP saja — bila ya, ubah ke false dan DocNumberRequired hanya
-// menuntut NPWP. Cerminannya di frontend: DOC_NUMBER_WAJIB_SEMUA
-// (frontend/lib/documentTypes.ts); keduanya harus diubah bersama.
-const docNumberWajibSemua = true
+// DocScopeOf = bidang (scope) pemilik sebuah jenis dokumen, termasuk
+// pemindahan Field Ownership oleh superadmin. Diisi paket review saat program
+// mulai (review.ScopeOfDocument) — paket vendor tidak boleh mengimpor review.
+// Bawaannya "" = dianggap bukan milik Procurement, jadi nomor tetap dituntut.
+var DocScopeOf = func(docType string) string { return "" }
 
 // DocNumberRequired menjawab apakah dokumen berjenis docType wajib bernomor.
+//
+// Keputusan UAT 2026-11-26: untuk dokumen milik Procurement yang wajib hanya
+// nomor NPWP — dokumen Procurement lainnya (KTP, NIB, Akta, SBU, Surat PKS,
+// Penawaran Harga, dokumen lain-lain) nomornya boleh dikosongkan. Dokumen
+// milik tim lain (Tax, Treasury) tetap wajib bernomor. Cerminannya di
+// frontend: docNumberRequired (frontend/lib/documentTypes.ts).
 func DocNumberRequired(docType string) bool {
-	if docNumberWajibSemua {
+	t := strings.TrimSpace(docType)
+	if strings.EqualFold(t, DocNPWP) {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(docType), DocNPWP)
+	return DocScopeOf(t) != workflow.ScopeIdentity
 }
 
 // RequireDocNumber = ValidateDocNumber ditambah kewajiban mengisinya

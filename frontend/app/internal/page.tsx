@@ -54,7 +54,6 @@ import CorrectionRequestsPanel from "./CorrectionRequestsPanel";
 import DateRangeFilter, { DateRange, EMPTY_RANGE, inRange } from "./DateRangeFilter";
 import ValidityDialog from "./ValidityDialog";
 import RelationshipDialog, { RelationshipBadge } from "./RelationshipDialog";
-import { paymentTermsValue } from "@/lib/paymentTerms";
 
 /** Tim yang dipegang pembaca layar ini. Lihat catatan di kepala berkas. */
 const MY_TEAM_KEY = "jne_my_team";
@@ -489,11 +488,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
                   <th className="px-5 py-3 font-bold">{t("Vendor")}</th>
                   <th className="px-4 py-3 font-bold">{t("Posisi verifikasi")}</th>
                   <th className="px-4 py-3 font-bold">{t("Jenis Transaksi")}</th>
+                  <th className="px-4 py-3 font-bold">{t("Objek Pajak")}</th>
                   <th className="px-4 py-3 font-bold" title={t("Apakah vendor sudah boleh ditransaksikan")}>
                     {t("Hubungan Bisnis")}
-                  </th>
-                  <th className="px-4 py-3 font-bold" title={t("Syarat bayar: D + jumlah hari")}>
-                    Payment Terms
                   </th>
                   <th className="px-4 py-3 font-bold" title={t("Umur antrean, atau sisa masa berlaku supplier")}>
                     {t("Aging")}
@@ -982,39 +979,22 @@ function RefreshIcon({ spinning }: { spinning?: boolean }) {
 // ================= Isi baris =================
 
 /**
- * Lencana kelompok objek pajak satu registrasi.
- *
- * Warnanya berbeda per kelompok supaya kolom ini bisa dipindai tanpa dibaca.
- * Registrasi tanpa objek pajak (draf yang belum diisi) menampilkan tanda
- * hubung, bukan lencana kosong.
+ * Jenis Transaksi atau Objek Pajak seluruh objek pajak vendor (UAT
+ * 2026-11-26) — isinya sama dengan sheet Vendor Tax di export. Satu baris per
+ * nilai; nama panjang dipotong, lengkapnya di tooltip.
  */
-function TaxGroupBadges({ vendor, compact }: { vendor: Vendor; compact?: boolean }) {
+function TaxMappingList({ vendor, field }: { vendor: Vendor; field: "object_category" | "object_type" }) {
   const { t } = useI18n();
-  const groups = TAX_GROUPS.filter((g) =>
-    (vendor.mappings ?? []).some((m) => taxObjectGroup(m.object_category) === g)
-  );
-
-  if (groups.length === 0) return <span className="text-xs text-zinc-400">-</span>;
-
-  const tone: Record<string, string> = {
-    Barang: "bg-info-100 text-info-900",
-    Jasa: "bg-success-100 text-success-900",
-    "Penghasilan Lain": "bg-warning-100 text-warning-900",
-  };
-
+  const values = Array.from(new Set((vendor.mappings ?? []).map((m) => m[field].trim()).filter(Boolean)));
+  if (values.length === 0) return <span className="text-xs text-zinc-400">-</span>;
   return (
-    <span className="flex flex-wrap gap-1">
-      {groups.map((g) => (
-        <span
-          key={g}
-          className={`rounded-full font-semibold ${tone[g]} ${
-            compact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[11px]"
-          }`}
-        >
-          {t(g)}
-        </span>
+    <ul className="space-y-0.5">
+      {values.map((x) => (
+        <li key={x} title={t(x)} className="truncate text-xs text-zinc-700">
+          {t(x)}
+        </li>
       ))}
-    </span>
+    </ul>
   );
 }
 
@@ -1349,18 +1329,17 @@ function VendorRow({
         )}
       </td>
 
-      <td className="px-4 py-3.5">
-        <TaxGroupBadges vendor={v} />
+      <td className="max-w-[220px] px-4 py-3.5">
+        <TaxMappingList vendor={v} field="object_category" />
+      </td>
+      <td className="max-w-[220px] px-4 py-3.5">
+        <TaxMappingList vendor={v} field="object_type" />
       </td>
 
       {/* Klik pada dua sel ini TIDAK boleh ikut membuka registrasinya —
           stopPropagation ada karena seluruh barisnya sendiri sudah bisa diklik. */}
       <td className="px-4 py-3.5" onClick={(e) => onSetRelationship && e.stopPropagation()}>
         <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} />
-      </td>
-
-      <td className="px-4 py-3.5">
-        <PaymentTermsCell value={v.payment_terms} />
       </td>
 
       <td className="px-4 py-3.5" onClick={(e) => onSetValidity && e.stopPropagation()}>
@@ -1454,7 +1433,6 @@ function VendorCard({
             <div onClick={(e) => onSetRelationship && e.stopPropagation()}>
               <RelationshipCell value={v.business_relationship} onSet={onSetRelationship} compact />
             </div>
-            <PaymentTermsCell value={v.payment_terms} />
           </div>
         </div>
 
@@ -1473,8 +1451,18 @@ function VendorCard({
           </span>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-          <TaxGroupBadges vendor={v} compact />
+        <div className="grid grid-cols-2 gap-x-3 text-[11px]">
+          <div className="min-w-0">
+            <p className="font-bold uppercase tracking-wide text-zinc-400">{t("Jenis Transaksi")}</p>
+            <TaxMappingList vendor={v} field="object_category" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-bold uppercase tracking-wide text-zinc-400">{t("Objek Pajak")}</p>
+            <TaxMappingList vendor={v} field="object_type" />
+          </div>
+        </div>
+
+        <div className="flex items-center text-[11px]">
           <span className="ml-auto font-bold text-jne-navy">
             {actionable ? t("Review") : t("Detail")} →
           </span>
@@ -1484,14 +1472,3 @@ function VendorCard({
   );
 }
 
-/**
- * Sel Payment Terms: kodenya saja (D030). Hanya untuk dilihat — mengubahnya
- * lewat kartu Payment Terms di halaman detail.
- */
-function PaymentTermsCell({ value }: { value: string }) {
-  return (
-    <span className="rounded-full bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-bold text-jne-navy">
-      {paymentTermsValue(value)}
-    </span>
-  );
-}

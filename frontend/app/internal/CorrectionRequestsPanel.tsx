@@ -23,6 +23,7 @@ import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import { staffUrl } from "@/lib/staffPath";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
 
 interface ListResponse {
   requests: CorrectionRequest[];
@@ -191,11 +192,21 @@ export default function CorrectionRequestsPanel({
                       <span className="text-[11px] font-bold text-jne-navy">{f.label}</span>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                         <span className="rounded bg-white px-1.5 py-0.5 text-zinc-500 line-through decoration-zinc-300">
-                          {displayCountry(f.label, f.old_value) || "(kosong)"}
+                          {isPhoneField(f.field_key, f.label) && f.old_value ? (
+                            <MaskedNumber value={f.old_value} />
+                          ) : (
+                            displayCountry(f.label, f.old_value) || "(kosong)"
+                          )}
                         </span>
                         <span className="text-zinc-300">→</span>
                         <span className="rounded bg-success-50 px-1.5 py-0.5 font-medium text-success-800">
-                          {berkas ? `berkas baru: ${f.new_value}` : displayCountry(f.label, f.new_value) || "(kosong)"}
+                          {berkas ? (
+                            `berkas baru: ${f.new_value}`
+                          ) : isPhoneField(f.field_key, f.label) && f.new_value ? (
+                            <MaskedNumber value={f.new_value} />
+                          ) : (
+                            displayCountry(f.label, f.new_value) || "(kosong)"
+                          )}
                         </span>
                         {tautan && (
                           <a

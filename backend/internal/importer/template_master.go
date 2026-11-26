@@ -70,7 +70,7 @@ var urutanPetunjuk = func() []struct{ sheet, judul string } {
 	}
 	tambah(SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier", KolomHubungan, "Tipe Supplier", "Jenis Alamat",
 		"Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa", "Kode Pos", "Alamat Lengkap")
-	tambah(SheetContact, "Tipe Kontak", "Nama Depan", "Nama Belakang", "Nomor Handphone 1", "Nomor Handphone 2")
+	tambah(SheetContact, "Tipe Kontak", "Nama Depan", "Nama Belakang", KolomNomorKontak1, KolomNomorKontak2)
 	tambah(SheetVendor, "Fax", "Email", KolomPaymentTerms, "Nama Sesuai NPWP", "NPWP 16 Digit/TIN", "NITKU", "Alamat NPWP", "Status PKP")
 	tambah(SheetTax, "Subjek Pajak Supplier", "Jenis Transaksi Pajak", "Objek Pajak Supplier",
 		KolomKualifikasiTpl, "Keterangan", KolomSertifikatTpl, KolomKodeBoqTpl,

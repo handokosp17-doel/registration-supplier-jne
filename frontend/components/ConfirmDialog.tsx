@@ -8,7 +8,7 @@
 
 import { useEffect, useRef } from "react";
 
-export type ConfirmTone = "danger" | "primary";
+export type ConfirmTone = "danger" | "primary" | "success";
 
 export default function ConfirmDialog({
   open,
@@ -19,6 +19,7 @@ export default function ConfirmDialog({
   confirmLabel,
   cancelLabel = "Batal",
   busy = false,
+  hideCancel = false,
   onConfirm,
   onCancel,
 }: {
@@ -32,6 +33,8 @@ export default function ConfirmDialog({
   confirmLabel: string;
   cancelLabel?: string;
   busy?: boolean;
+  /** Pemberitahuan satu tombol (mis. "berhasil tersimpan"), tanpa Batal. */
+  hideCancel?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -60,6 +63,7 @@ export default function ConfirmDialog({
   if (!open) return null;
 
   const danger = tone === "danger";
+  const success = tone === "success";
 
   return (
     <div
@@ -76,11 +80,11 @@ export default function ConfirmDialog({
         <div className="flex gap-4 p-6">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
-              danger ? "bg-danger-100" : "bg-jne-navy/10"
+              danger ? "bg-danger-100" : success ? "bg-success-100" : "bg-jne-navy/10"
             }`}
             aria-hidden
           >
-            {danger ? <TrashIcon /> : <QuestionIcon />}
+            {danger ? <TrashIcon /> : success ? <CheckIcon /> : <QuestionIcon />}
           </div>
 
           <div className="min-w-0 flex-1">
@@ -96,13 +100,15 @@ export default function ConfirmDialog({
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-jne-border bg-jne-bg/40 px-4 py-3.5 sm:px-6">
-          <button
-            onClick={onCancel}
-            disabled={busy}
-            className="rounded-lg border border-jne-border bg-white px-4 py-2.5 text-sm font-semibold text-zinc-600 transition-all hover:bg-jne-bg disabled:opacity-50"
-          >
-            {cancelLabel}
-          </button>
+          {!hideCancel && (
+            <button
+              onClick={onCancel}
+              disabled={busy}
+              className="rounded-lg border border-jne-border bg-white px-4 py-2.5 text-sm font-semibold text-zinc-600 transition-all hover:bg-jne-bg disabled:opacity-50"
+            >
+              {cancelLabel}
+            </button>
+          )}
           <button
             ref={confirmRef}
             onClick={onConfirm}
@@ -127,6 +133,14 @@ function TrashIcon() {
         strokeLinejoin="round"
         d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m1 0v12a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z"
       />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="h-5 w-5 text-success-800" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
     </svg>
   );
 }

@@ -150,6 +150,10 @@ func Get(c *gin.Context) {
 		// mencocokkan sendiri daftar usulan di atas dengan daftar field di
 		// bawah untuk tahu mana yang sedang ditunggu keputusannya.
 		"pending_edit_keys": pendingEditKeys(v.ID),
+
+		// Sedang langkah 2 permintaan ubah data: panel mengingatkan sebelum
+		// keluar halaman selama bagian akun ini belum selesai.
+		"edit_reverify": vendor.InEditReverify(v),
 	})
 }
 

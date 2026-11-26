@@ -50,11 +50,15 @@ var aliasKolom = map[string]map[string]string{
 		"Status PKP":        "PKP Status",
 	},
 	SheetContact: {
-		KolomKunciEkspor:    KolomKunciLama,
-		"Nama Supplier":     "Vendor Name",
-		"Tipe Kontak":       "Contact Type",
-		"Nama Depan":        "First Name",
-		"Nama Belakang":     "Last Name",
+		KolomKunciEkspor:  KolomKunciLama,
+		"Nama Supplier":   "Vendor Name",
+		"Tipe Kontak":     "Contact Type",
+		"Nama Depan":      "First Name",
+		"Nama Belakang":   "Last Name",
+		KolomNomorKontak1: "Phone",
+		KolomNomorKontak2: "Phone 2",
+		// Judul sebelum 2026-11-25. Berkas yang sudah diisi dengan judul lama
+		// tetap harus bisa diunggah.
 		"Nomor Handphone 1": "Phone",
 		"Nomor Handphone 2": "Phone 2",
 	},
@@ -85,6 +89,14 @@ var aliasKolom = map[string]map[string]string{
 		"Nama Bank":             "Bank Name",
 	},
 }
+
+// Judul kolom nomor kontak di templat, export, dan layar — satu istilah
+// "Nomor Kontak" di mana-mana (UAT 2026-11-25). Sebelumnya "Nomor Handphone",
+// padahal yang diisi kerap nomor kantor.
+const (
+	KolomNomorKontak1 = "Nomor Kontak 1"
+	KolomNomorKontak2 = "Nomor Kontak 2"
+)
 
 // KolomKunciEkspor = judul kolom kunci pada berkas hasil Export, yang judulnya
 // mengikuti templat. Isinya nomor registrasi, jadi ia dibaca sebagai

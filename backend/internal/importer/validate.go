@@ -350,6 +350,20 @@ func Check(f *File, ref Reference) Result {
 			if err := periksaKolom(data, "NITKU", "vendor.npwp_nitku", "NITKU"); err != "" {
 				row.Errors = append(row.Errors, err)
 			}
+			// NPWP Indonesia baku 16 angka — formulir menuntut hal yang sama
+			// (NPWP_LEN). Aturan vendor.npwp_16 sengaja longgar karena kolomnya
+			// juga menampung TIN luar negeri; panjang bakunya dituntut di sini.
+			if npwp := strings.TrimSpace(data["NPWP 16 / TIN"]); npwp != "" && !npwpIndonesiaSah(npwp) {
+				pesan := fmt.Sprintf("%s: NPWP supplier Indonesia harus tepat 16 digit angka, tanpa titik/strip (terisi %q)",
+					nama(SheetVendor, "NPWP 16 / TIN"), npwp)
+				// NPWP lama 15 digit: aturan DJP menjadikannya 16 digit dengan 0
+				// di depan. Disebutkan, bukan diubah diam-diam — yang mengisi
+				// perlu tahu nomor mana yang akhirnya tersimpan.
+				if len(npwp) == 15 && semuaAngka(npwp) {
+					pesan += fmt.Sprintf(" — NPWP lama 15 digit: tulis 0 di depannya, yaitu 0%s", npwp)
+				}
+				row.Errors = append(row.Errors, pesan)
+			}
 		}
 	}
 
@@ -419,6 +433,7 @@ func periksaBank(r *Row, p *Pilihan, nama func(sheet, kolom string) string) {
 		}
 	}
 
+	dipakai := map[string]int{}
 	for i, b := range banks {
 		for _, salah := range terjemahkanBank(b, p) {
 			r.Errors = append(r.Errors, fmt.Sprintf("Rekening #%d · %s", i+1, salah))
@@ -428,7 +443,43 @@ func periksaBank(r *Row, p *Pilihan, nama func(sheet, kolom string) string) {
 				r.Errors = append(r.Errors, fmt.Sprintf("Rekening #%d · %s", i+1, err))
 			}
 		}
+
+		no := strings.TrimSpace(b["Bank Account Number"])
+		if no == "" {
+			continue
+		}
+		// Rekening bank Indonesia murni angka — formulir menyaringnya begitu.
+		// Huruf hanya sah untuk IBAN bank luar negeri.
+		if !model.IsForeign(countryOr(b["Bank Country"])) && !semuaAngka(no) {
+			r.Errors = append(r.Errors, fmt.Sprintf(
+				"Rekening #%d · %s: nomor rekening bank Indonesia hanya boleh berisi angka (terisi %q)",
+				i+1, nama(SheetBank, "Bank Account Number"), no))
+		}
+		// Rekening yang sama ditulis dua kali hampir selalu salah salin baris:
+		// tersimpan dua rekening identik, dan rekening yang dimaksud hilang.
+		if lain, ada := dipakai[strings.ToUpper(no)]; ada {
+			r.Errors = append(r.Errors, fmt.Sprintf(
+				"Rekening #%d · %s %q tercantum dua kali (sama dengan rekening #%d)",
+				i+1, nama(SheetBank, "Bank Account Number"), no, lain))
+		} else {
+			dipakai[strings.ToUpper(no)] = i + 1
+		}
 	}
+}
+
+// npwpIndonesiaSah: tepat 16 angka.
+func npwpIndonesiaSah(v string) bool { return len(v) == 16 && semuaAngka(v) }
+
+func semuaAngka(v string) bool {
+	if v == "" {
+		return false
+	}
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // periksaPajak memeriksa objek pajak: ada, cocok dengan tipe suppliernya, dan

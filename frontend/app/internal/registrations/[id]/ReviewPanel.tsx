@@ -21,6 +21,9 @@ import { Decision, ReviewResponse } from "./reviewTypes";
 // Daftar kolom dipakai bersama sisi supplier. Menyalinnya ke sini akan
 // membuat keduanya bisa berbeda diam-diam — persis cara bug lama lahir.
 import { columnsOf, fixKeysOf } from "@/lib/fieldColumns";
+import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { useLeaveGuard } from "@/components/useLeaveGuard";
 // Koreksi tim internal duduk di baris yang sama dengan Setuju/Tolak, karena di
 // situlah salah ketik ditemukan. Kontrolnya sendiri ada di komponen terpisah
 // supaya panel ini tidak ikut memikul aturan pengisian tiap kolom.
@@ -48,6 +51,11 @@ export default function ReviewPanel({
   const [err, setErr] = useState("");
   const [info, setInfo] = useState("");
   const [token, setToken] = useState("");
+  // Isi keputusan yang terakhir tersimpan di server — pembanding "ada yang
+  // belum disimpan" untuk pengingat keluar halaman.
+  const [baseline, setBaseline] = useState("[]");
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [result, setResult] = useState<null | { kind: "save" | "submit"; approved: number; rejected: number }>(null);
 
   useEffect(() => {
     // Hanya penanda "sudah masuk"; tautan dokumen membawa sesinya lewat cookie.
@@ -66,6 +74,7 @@ export default function ReviewPanel({
     });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDecisions(saved);
+    setBaseline(serializeDecisions(saved));
   }, [data]);
 
   const myKeys = useMemo(() => new Set(data.my_field_keys), [data.my_field_keys]);
@@ -118,6 +127,13 @@ export default function ReviewPanel({
   const warningCount = reviewableFields.filter((f) => f.warning_level === "danger").length;
 
   const editable = data.can_review;
+
+  // Pengingat keluar halaman (UAT 2026-11-26): masih ada centang yang belum
+  // disimpan, atau langkah 2 permintaan ubah data belum diselesaikan.
+  const approvedCount = Object.values(decisions).filter((d) => d.status === "approved").length;
+  const dirty = editable && serializeDecisions(decisions) !== baseline;
+  const step2Pending = editable && !!data.edit_reverify && !data.signed_off && result?.kind !== "submit";
+  const leaveGuard = useLeaveGuard(dirty || step2Pending);
 
   // Kunci field yang sedang diajukan perubahannya. Dipakai menandai barisnya
   // supaya approver tahu mana yang sedang ditunggu keputusannya, dan mana yang
@@ -225,12 +241,11 @@ export default function ReviewPanel({
         );
       }
 
-      if (action === "save") {
-        setInfo("Tersimpan sebagai draf. Belum dilaporkan ke bagian lain, dan masih bisa Anda ubah.");
-        return;
-      }
-      // Setelah dikunci, muat ulang supaya progres seluruh role ikut ter-update.
-      onDecided();
+      setBaseline(serializeDecisions(decisions));
+      // Hasilnya diumumkan lewat pop-up. Untuk Selesaikan, data baru dimuat
+      // ulang setelah pop-up ditutup (onDecided) supaya progres seluruh role
+      // ikut ter-update tanpa memotong pemberitahuannya.
+      setResult({ kind: action, approved: approvedCount, rejected: rejectedCount });
     } catch (e) {
       if (isSessionExpired(e)) return;
       setErr(e instanceof Error ? e.message : "Gagal mengirim keputusan");
@@ -259,6 +274,15 @@ export default function ReviewPanel({
         {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_team || data.my_role} />}
 
         <StatusBanner data={data} />
+
+        {step2Pending && (
+          <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-900">
+            <span className="font-bold">Permintaan ubah data — langkah 2 dari 2.</span> Permintaannya sudah
+            disetujui dan datanya sudah diperbarui. Periksa data bagian Anda di bawah, lalu tekan{" "}
+            <span className="font-bold">Selesaikan Bagian Saya</span>. Sampai itu, registrasi tetap menunggu
+            verifikasi.
+          </div>
+        )}
 
         {editable && isRevision && (
           <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-900">
@@ -408,7 +432,7 @@ export default function ReviewPanel({
               Simpan Sementara
             </button>
             <button
-              onClick={() => send("submit")}
+              onClick={() => setConfirmSubmit(true)}
               disabled={busy || decidedCount < total || blocked}
               className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-jne-red-dark disabled:opacity-50"
             >
@@ -422,8 +446,104 @@ export default function ReviewPanel({
             </button>
           </div>
         )}
+
+        <ConfirmDialog
+          open={confirmSubmit}
+          title="Selesaikan bagian Anda?"
+          description={
+            <>
+              Keputusan bagian Anda dikunci dan dilaporkan ke tim lain. Selama registrasi belum final,
+              keputusan masih bisa diperbarui.
+            </>
+          }
+          highlight={
+            <>
+              <span className="font-bold text-success-800">{approvedCount} data disetujui</span>
+              {" · "}
+              <span className={`font-bold ${rejectedCount > 0 ? "text-jne-red" : "text-zinc-500"}`}>
+                {rejectedCount} data ditolak
+              </span>
+            </>
+          }
+          confirmLabel="Ya, Selesaikan"
+          busy={busy}
+          onConfirm={() => {
+            setConfirmSubmit(false);
+            void send("submit");
+          }}
+          onCancel={() => setConfirmSubmit(false)}
+        />
+
+        <ConfirmDialog
+          open={result !== null}
+          tone="success"
+          hideCancel
+          title={result?.kind === "save" ? "Tersimpan sebagai draf" : "Bagian Anda selesai"}
+          description={
+            result?.kind === "save" ? (
+              <>
+                Keputusan Anda tersimpan, tetapi <strong>belum dikirim</strong> ke tim lain maupun supplier.
+                Lanjutkan kapan saja, lalu tekan <strong>Selesaikan Bagian Saya</strong>.
+              </>
+            ) : (
+              <>
+                Keputusan bagian Anda sudah dikirim: {result?.approved} data disetujui, {result?.rejected} data
+                ditolak.
+              </>
+            )
+          }
+          confirmLabel="OK"
+          onConfirm={() => {
+            const kind = result?.kind;
+            setResult(null);
+            if (kind === "submit") onDecided();
+          }}
+          onCancel={() => {
+            const kind = result?.kind;
+            setResult(null);
+            if (kind === "submit") onDecided();
+          }}
+        />
+
+        <ConfirmDialog
+          open={leaveGuard.pendingHref !== null}
+          tone="danger"
+          title="Apakah Anda yakin ingin keluar?"
+          description={
+            <>
+              {step2Pending && (
+                <span className="block">
+                  Verifikasi data bagian Anda untuk permintaan ubah data ini <strong>belum selesai</strong>{" "}
+                  (langkah 2). Registrasi tetap menunggu verifikasi sampai Anda menekan Selesaikan Bagian Saya.
+                </span>
+              )}
+              {dirty && (
+                <span className={`block ${step2Pending ? "mt-2" : ""}`}>
+                  Ada keputusan yang <strong>belum disimpan</strong> dan akan hilang bila Anda keluar sekarang.
+                  Tekan Simpan Sementara dulu untuk menyimpannya.
+                </span>
+              )}
+            </>
+          }
+          confirmLabel="Keluar"
+          cancelLabel="Tetap di Sini"
+          onConfirm={leaveGuard.leave}
+          onCancel={leaveGuard.stay}
+        />
       </section>
     </div>
+  );
+}
+
+/**
+ * Bentuk pembanding keputusan: urut per key, alasan tanpa spasi tepi, kolom
+ * diurutkan — supaya urutan centang tidak terbaca sebagai perubahan.
+ */
+function serializeDecisions(d: Record<string, Decision>): string {
+  return JSON.stringify(
+    Object.keys(d)
+      .sort()
+      .map((k) => [k, d[k].status, d[k].note.trim(), [...(d[k].columns ?? [])].sort()])
   );
 }
 
@@ -951,9 +1071,13 @@ function ChangedValues({ changes }: { changes: FieldChange[] }) {
         {changes.map((c, i) => (
           <li key={i} className="text-zinc-700">
             {c.label && <span className="font-semibold">{c.label}: </span>}
-            <span className="text-zinc-500 line-through decoration-zinc-400">{c.old_value || "(kosong)"}</span>
+            <span className="text-zinc-500 line-through decoration-zinc-400">
+              {isPhoneField(undefined, c.label) && c.old_value ? <MaskedNumber value={c.old_value} /> : c.old_value || "(kosong)"}
+            </span>
             {" → "}
-            <span className="font-semibold text-zinc-900">{c.new_value || "(kosong)"}</span>
+            <span className="font-semibold text-zinc-900">
+              {isPhoneField(undefined, c.label) && c.new_value ? <MaskedNumber value={c.new_value} /> : c.new_value || "(kosong)"}
+            </span>
             <span className="ml-1 text-zinc-400">
               · {c.actor} · {c.changed_at}
             </span>

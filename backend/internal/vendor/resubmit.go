@@ -71,35 +71,53 @@ func invalidateDocumentReview(vendorID, documentID int) error {
 	return err
 }
 
-// resetReviewForResubmission membersihkan keputusan yang sudah tidak berlaku,
-// lalu mencabut sign-off role yang masih punya pekerjaan.
+// reviewReset = hasil resetReview.
+type reviewReset struct {
+	kept int      // sign-off yang masih bertahan
+	redo []string // role yang harus memeriksa lagi
+	// rejectedBy = key field yang tadinya ditolak → username yang menolaknya.
+	// Dicatat sebelum penolakannya dibuang, supaya perbaikannya bisa
+	// dikabarkan ke PIC yang menolak (UAT 2026-11-26).
+	rejectedBy map[string]string
+}
+
+// resetReview membersihkan keputusan yang sudah tidak berlaku, lalu mencabut
+// sign-off role yang masih punya pekerjaan.
 //
-// Mengembalikan jumlah sign-off yang masih bertahan (dipakai sebagai penanda
-// progres) dan daftar role yang harus bekerja lagi.
-func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesToRedo []string, err error) {
+// autoInternal: registrasi hasil input internal, bagian Procurement disetujui
+// otomatis. false untuk permintaan ubah data — Procurement tetap
+// memverifikasi datanya sebagai langkah 2 (UAT 2026-11-26).
+func resetReview(v *model.Vendor, autoInternal bool) (out reviewReset, err error) {
 	// Registrasi hasil input internal: bagian Procurement tidak perlu dicek
 	// ulang Procurement. Dijalankan SEBELUM penolakan dibuang, supaya
 	// penolakan yang dibuat Procurement sendiri tetap kembali ke Procurement.
-	AutoApproveInternal(v)
+	if autoInternal {
+		AutoApproveInternal(v)
+	}
+
+	out.rejectedBy, err = rejectedReviewers(v.ID)
+	if err != nil {
+		return out, err
+	}
 
 	// 1. Buang keputusan penolakan — inilah yang diperbaiki supplier.
 	res, err := database.DB.Exec(
 		`DELETE FROM vendor_field_reviews WHERE vendor_id = $1 AND status = $2`,
 		v.ID, workflow.DecisionRejected)
 	if err != nil {
-		return 0, nil, err
+		return out, err
 	}
 	cleared, _ := res.RowsAffected()
 
 	// Persetujuan yang tersisa adalah atas data yang tidak disentuh: terkunci.
-	if err := lockCarriedApprovals(v.ID); err != nil {
-		return 0, nil, err
+	if err = lockCarriedApprovals(v.ID); err != nil {
+		return out, err
 	}
 
 	// 2. Kumpulkan field yang masih punya keputusan.
 	decided, err := decidedFieldKeys(v.ID)
 	if err != nil {
-		return 0, nil, err
+		return out, err
 	}
 
 	// 3. Cabut sign-off role yang bagiannya belum tuntas.
@@ -110,26 +128,48 @@ func resetReviewForResubmission(v *model.Vendor) (remainingSignoffs int, rolesTo
 		if roleFullyDecided(fields, workflow.ScopesOf(role), decided) {
 			continue
 		}
-		rolesToRedo = append(rolesToRedo, role)
+		out.redo = append(out.redo, role)
 		if _, err = database.DB.Exec(
 			`DELETE FROM vendor_review_signoffs WHERE vendor_id = $1 AND role = $2`,
 			v.ID, role); err != nil {
-			return 0, nil, err
+			return out, err
 		}
 	}
 
 	if err = database.DB.QueryRow(
 		`SELECT COUNT(*) FROM vendor_review_signoffs WHERE vendor_id = $1`,
-		v.ID).Scan(&remainingSignoffs); err != nil {
-		return 0, nil, err
+		v.ID).Scan(&out.kept); err != nil {
+		return out, err
 	}
 
 	// Log ini penting saat menelusuri keluhan "kenapa harus dicek ulang semua":
 	// kalau yang berjalan binary lama, baris ini tidak akan pernah muncul.
 	log.Printf("kirim ulang vendor=%d: %d keputusan ditolak dibuang, %d bagian tetap disetujui, perlu dicek ulang: %v",
-		v.ID, cleared, remainingSignoffs, rolesToRedo)
+		v.ID, cleared, out.kept, out.redo)
 
-	return remainingSignoffs, rolesToRedo, nil
+	return out, nil
+}
+
+// rejectedReviewers = key field yang berstatus ditolak → username penolaknya.
+func rejectedReviewers(vendorID int) (map[string]string, error) {
+	rows, err := database.DB.Query(
+		`SELECT field_key, reviewer FROM vendor_field_reviews WHERE vendor_id = $1 AND status = $2`,
+		vendorID, workflow.DecisionRejected)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var key, who string
+		if err := rows.Scan(&key, &who); err != nil {
+			return nil, err
+		}
+		if who = strings.TrimSpace(who); who != "" {
+			out[key] = who
+		}
+	}
+	return out, rows.Err()
 }
 
 // lockCarriedApprovals mengunci persetujuan yang dibawa ke putaran verifikasi
