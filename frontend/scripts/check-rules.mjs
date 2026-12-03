@@ -3400,7 +3400,8 @@ cek("portalURL menunjuk halaman supplier",
 // dulu menaut ke akar situs.
 const tautanStaf = (tplMail.match(/staffURL\(\)/g) ?? []).length;
 // +1 (UAT 2026-11-26): perbaikan dikabarkan ke PIC yang menolak.
-cek(`sembilan email tim menaut ke konsol (${tautanStaf})`, tautanStaf === 9, true);
+// +1 (UAT 2026-11-26): vendor input internal lengkap dokumennya.
+cek(`sepuluh email tim menaut ke konsol (${tautanStaf})`, tautanStaf === 10, true);
 cek("tidak ada lagi yang menaut ke akar situs",
     /Server\.FrontendURL, signature\)|Server\.FrontendURL,\n\t\tsignature\)/.test(tplMail), false);
 // Kecuali reset password: itu memang jalur supplier dengan token di query.
@@ -4809,7 +4810,9 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   cek("tracker: detail supplier mengirim edit_track", /"edit_track": lastChange,/.test(rg), true);
   cek("tracker: alasan penolakan tampil di portal", /track\.decision_note/.test(tr), true);
   cek("tracker: verifikasi ulang hanya bila memang terjadi", /if \(track\.reverify\) \{/.test(tr), true);
-  cek("tolak permintaan: tombol mati tanpa alasan", /disabled=\{busyId === req\.id \|\| !\(notes\[req\.id\] \?\? ""\)\.trim\(\)\}/.test(ep), true);
+  cek("tolak permintaan: tombol mati tanpa alasan",
+      /<RejectReasonDialog/.test(ep) &&
+      /confirmDisabled=\{missingNote\}/.test(fs.readFileSync("components/RejectReasonDialog.tsx", "utf8")), true);
 
   // Bug nilai kembali ke yang salah
   cek("ganti dokumen tidak menghapus isian perbaikan", /onDocumentReplaced=\{\(\) => load\(true\)\}/.test(sd) &&
@@ -4918,6 +4921,57 @@ console.log("\nCatatan UAT 26/11 — request to edit 2 langkah, email bertahap, 
   cek("PIC tanpa email: tetap ke alamat tim", /if who := rejectedBy\[f\.Key\]; who != "" && emailOf\[who\] != "" \{/.test(rg), true);
   cek("tanpa CC ke alamat tim untuk data yang sudah ke PIC", /len\(teamLabels\) > 0 \|\| len\(pics\) == 0/.test(rg), true);
   cek("email PIC hanya menyebut data yang ia tolak", /Data yang Anda tolak dan kini menunggu Anda periksa ulang/.test(ml), true);
+}
+
+// ─── Catatan UAT 26/11 (2) — daftar email a–n & pop-up tolak ──────────────
+console.log("\nCatatan UAT 26/11 (2) — daftar email a–n & pop-up tolak:");
+{
+  const ml = fs.readFileSync("../backend/internal/mailer/templates.go", "utf8");
+  const er = fs.readFileSync("../backend/internal/vendor/editrequest.go", "utf8");
+  const co = fs.readFileSync("../backend/internal/vendor/correction.go", "utf8");
+  const rh = fs.readFileSync("../backend/internal/review/handler.go", "utf8");
+  const ds = fs.readFileSync("../backend/internal/digest/scheduler.go", "utf8");
+  const dst = fs.readFileSync("../backend/internal/digest/store.go", "utf8");
+  const au = fs.readFileSync("../backend/internal/auth/store.go", "utf8");
+  const dr = fs.readFileSync("../backend/internal/vendor/docsready.go", "utf8");
+  const sd = fs.readFileSync("../backend/internal/vendor/staffdoc.go", "utf8");
+  const mg = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const ep = fs.readFileSync("app/internal/EditRequestsPanel.tsx", "utf8");
+  const cp = fs.readFileSync("app/internal/CorrectionRequestsPanel.tsx", "utf8");
+  const rp = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+  const rjd = fs.readFileSync("components/RejectReasonDialog.tsx", "utf8");
+
+  // a. Input internal: tim selain Procurement dikabari setelah dokumen lengkap
+  cek("a: dokumen wajib dihitung tanpa slot opsional", /if !s\.Optional && \(d == nil \|\| d\.StoredName == ""\)/.test(dr), true);
+  cek("a: hanya peralihan belum lengkap → lengkap", /sudahLengkap := docsComplete\(vendorID\)/.test(sd) && (sd.match(/if !sudahLengkap \{\n\t*NotifyDocsReady\(vendorID\)/g) ?? []).length === 2, true);
+  cek("a: sekali per vendor", /WHERE id = \$1 AND docs_ready_notified_at IS NULL/.test(dr) && /ADD COLUMN IF NOT EXISTS docs_ready_notified_at TIMESTAMPTZ/.test(mg), true);
+  cek("a: Procurement tidak dikabari", /if role == RoleProcurement \|\| roleSignedOff\(vendorID, role\)/.test(dr), true);
+  cek("a: vendor input internal tidak masuk ringkasan harian", /AND imported_by = ''/.test(dst), true);
+
+  // d. Ringkasan harian ke semua PIC
+  cek("d: ringkasan ke setiap PIC", /emails, err := auth\.PICEmailsByDepartment\(\)/.test(ds) && /for _, to := range emails\[role\] \{/.test(ds), true);
+  cek("d: hanya tingkat PIC, Head tidak", /return d\.Level == workflow\.LevelPIC/.test(au), true);
+  cek("d: tim tanpa PIC beralamat jatuh ke alamat tim", /if len\(out\[dept\]\) == 0 && to != ""/.test(au), true);
+
+  // h. Konfirmasi ke vendor
+  cek("h: vendor dapat konfirmasi pengajuan", /mailer\.EditRequestReceived\(to, v, summary\)/.test(er) && /Pengajuan perubahan data Anda BERHASIL TERKIRIM/.test(ml), true);
+
+  // i. Tim selain Procurement
+  cek("i: Procurement tidak dikirimi ajakan tinjau", /for _, role := range roles \{\n\t\tif role == RoleProcurement \{\n\t\t\tcontinue/.test(er), true);
+
+  // k & l. Kalimat hasil verifikasi ulang permintaan ubah data
+  cek("k/l: email hasil akhir memilih kalimat ubah data", /if vendor\.InEditReverify\(v\) \{/.test(rh) && /mailer\.EditReverifyApproved\(to, v\)/.test(rh) && /mailer\.EditReverifyRejected\(to, v, rejected\)/.test(rh), true);
+  cek("k: kalimat diminta revisi sesuai catatan", /ADA DATA YANG DITOLAK\. Silakan revisi sesuai catatan berikut\./.test(ml), true);
+  cek("l: kalimat sudah sesuai dan tersimpan", /dinyatakan SESUAI, dan\nsudah TERSIMPAN/.test(ml), true);
+  cek("k/l: asal verifikasi ulang ditandai", /reverify_source = 'edit_request'/.test(er) && /reverify_source = ''/.test(co), true);
+
+  // 13. Penolakan PERMINTAAN (ubah data supplier, edit internal): Tolak → pop-up alasan → kirim
+  cek("13: ubah data supplier memakai pop-up tolak", /<RejectReasonDialog/.test(ep) && !/<textarea/.test(ep), true);
+  cek("13: edit internal memakai pop-up tolak", /<RejectReasonDialog/.test(cp) && !/Catatan \(wajib bila menolak\)/.test(cp), true);
+  // Penolakan DATA saat verifikasi tetap seperti semula (centang Tolak, alasan
+  // langsung di barisnya) — pop-up hanya untuk penolakan permintaan.
+  cek("13: penolakan data per field tidak memakai pop-up", !/RejectReasonDialog/.test(rp) && /placeholder="Alasan penolakan \(wajib\)/.test(rp), true);
+  cek("13: tombol Tolak di pop-up mati tanpa alasan", /const missingNote = !note\.trim\(\);/.test(rjd), true);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

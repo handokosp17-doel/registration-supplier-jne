@@ -20,6 +20,9 @@ export default function ConfirmDialog({
   cancelLabel = "Batal",
   busy = false,
   hideCancel = false,
+  confirmDisabled = false,
+  focusConfirm = true,
+  children,
   onConfirm,
   onCancel,
 }: {
@@ -35,6 +38,12 @@ export default function ConfirmDialog({
   busy?: boolean;
   /** Pemberitahuan satu tombol (mis. "berhasil tersimpan"), tanpa Batal. */
   hideCancel?: boolean;
+  /** Tombol utama dimatikan, mis. selama alasan penolakan belum diisi. */
+  confirmDisabled?: boolean;
+  /** false = fokus awal diserahkan ke isian di dalam dialog. */
+  focusConfirm?: boolean;
+  /** Isian tambahan di bawah deskripsi (mis. kolom alasan penolakan). */
+  children?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -52,13 +61,13 @@ export default function ConfirmDialog({
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    confirmRef.current?.focus();
+    if (focusConfirm) confirmRef.current?.focus();
 
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, busy, onCancel]);
+  }, [open, busy, onCancel, focusConfirm]);
 
   if (!open) return null;
 
@@ -96,6 +105,7 @@ export default function ConfirmDialog({
                 {highlight}
               </div>
             )}
+            {children}
           </div>
         </div>
 
@@ -112,7 +122,7 @@ export default function ConfirmDialog({
           <button
             ref={confirmRef}
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             className={`rounded-lg px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:shadow disabled:opacity-50 ${
               danger ? "bg-jne-red hover:bg-jne-red-dark" : "bg-jne-navy hover:bg-jne-navy/90"
             }`}

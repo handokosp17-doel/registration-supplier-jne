@@ -361,6 +361,10 @@ func CreateEditRequest(c *gin.Context) {
 	notifyProcurement(func(to string) {
 		mailer.EditRequestSubmitted(to, v, summary, workflow.RoleLabel(RoleProcurement))
 	})
+	// Supplier menerima konfirmasi bahwa pengajuannya terkirim (poin h).
+	if to := NotifyEmail(v); to != "" {
+		mailer.EditRequestReceived(to, v, summary)
+	}
 
 	log.Printf("permintaan ubah data: vendor=%d request=%d, %d data diusulkan", id, requestID, len(proposals))
 
@@ -1326,7 +1330,7 @@ func approveEditRequest(c *gin.Context, req *model.EditRequest, v *model.Vendor,
 
 	if _, err := database.DB.Exec(`UPDATE vendors
 		SET status = $1, review_stage = $2, revision = revision + 1,
-		    submitted_at = now(), reviewed_at = NULL
+		    submitted_at = now(), reviewed_at = NULL, reverify_source = 'edit_request'
 		WHERE id = $3`,
 		workflow.StatusSubmitted, signoffsKept, v.ID); err != nil {
 		httpx.Internal(c, "vendor.DecideEditRequest/status", err)
@@ -1461,19 +1465,24 @@ func roleLabelsOf(roles []string) []string {
 
 // InEditReverify menjawab apakah registrasi ini sedang diverifikasi ulang
 // karena permintaan ubah data yang sudah disetujui (langkah 2). Dipakai panel
-// verifikasi untuk mengingatkan sebelum keluar halaman. Gagal membaca = false:
-// yang hilang hanya pengingatnya.
+// verifikasi untuk mengingatkan sebelum keluar halaman, dan email hasil akhir
+// untuk memilih kalimatnya. Gagal membaca = false.
+//
+// Dibaca dari vendors.reverify_source, bukan dari permintaan terakhir:
+// koreksi tim internal sesudahnya juga membuka verifikasi ulang, dan tanpa
+// penanda itu ikut terbaca sebagai permintaan ubah data.
 func InEditReverify(v *model.Vendor) bool {
 	if v == nil || v.Status != workflow.StatusSubmitted {
 		return false
 	}
-	var reverify bool
-	err := database.DB.QueryRow(`
-		SELECT reverify FROM vendor_edit_requests
-		WHERE vendor_id = $1 AND status IN ($2, 'applied')
-		ORDER BY id DESC LIMIT 1`, v.ID, model.EditRequestApproved).Scan(&reverify)
-	return err == nil && reverify
+	var source string
+	err := database.DB.QueryRow(`SELECT reverify_source FROM vendors WHERE id = $1`, v.ID).Scan(&source)
+	return err == nil && source == reverifyEditRequest
 }
+
+// reverifyEditRequest = isi vendors.reverify_source untuk verifikasi ulang
+// yang dibuka persetujuan permintaan ubah data.
+const reverifyEditRequest = "edit_request"
 
 // notifyProcurement mengirim satu pesan ke tim Procurement — pemutus
 // permintaan ubah data.
@@ -1492,13 +1501,18 @@ func notifyProcurement(send func(to string)) {
 	}
 }
 
-// notifyReviewers mengajak tim pemilik data meninjau perubahannya.
+// notifyReviewers mengajak tim pemilik data meninjau perubahannya. Procurement
+// tidak dikirimi (poin i UAT 2026-11-26): dialah yang baru menyetujui, dan
+// langkah 2-nya sudah menunggu di layar yang sama.
 func notifyReviewers(v *model.Vendor, roles []string, fields []model.EditRequestField, decidedBy string) {
 	emails, err := auth.StaffEmailsByRole()
 	if err != nil {
 		return
 	}
 	for _, role := range roles {
+		if role == RoleProcurement {
+			continue
+		}
 		if to, ok := emails[role]; ok && to != "" {
 			mailer.EditRequestReviewNeeded(to, v, workflow.RoleLabel(role), fields, decidedBy)
 		}

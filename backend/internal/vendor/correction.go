@@ -440,7 +440,7 @@ func reopenForCorrection(v *model.Vendor) ([]string, error) {
 	// itu dari layarnya.
 	if v.Status == workflow.StatusApproved {
 		if _, err := database.DB.Exec(`UPDATE vendors
-			SET status = $1, review_stage = $2, reviewed_at = NULL
+			SET status = $1, review_stage = $2, reviewed_at = NULL, reverify_source = ''
 			WHERE id = $3`, workflow.StatusSubmitted, kept, v.ID); err != nil {
 			return nil, err
 		}

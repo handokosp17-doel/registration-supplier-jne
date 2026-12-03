@@ -18,7 +18,9 @@ type Summary struct {
 	From time.Time
 	Date time.Time
 
-	// NewToday = registrasi yang dikirim supplier dalam rentang itu.
+	// NewToday = registrasi yang dikirim supplier dalam rentang itu. Vendor
+	// input internal tidak dihitung: tim lain dikabari sendiri begitu
+	// dokumen wajibnya lengkap (vendor.NotifyDocsReady).
 	NewToday int
 	// Names = nama supplier yang mendaftar hari itu, untuk ditulis di email.
 	Names []string
@@ -39,6 +41,7 @@ func Collect(from, to time.Time) (Summary, error) {
 	rows, err := database.DB.Query(`
 		SELECT vendor_name FROM vendors
 		WHERE submitted_at >= $1 AND submitted_at < $2
+		  AND imported_by = ''
 		ORDER BY submitted_at`, from, to)
 	if err != nil {
 		return s, err

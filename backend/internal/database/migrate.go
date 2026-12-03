@@ -436,6 +436,15 @@ ALTER TABLE vendors ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ;
 
+-- Kapan PIC tim lain dikabari bahwa dokumen wajib vendor input internal sudah
+-- lengkap (UAT 2026-11-26). NULL = belum pernah; kabarnya dikirim sekali.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS docs_ready_notified_at TIMESTAMPTZ;
+
+-- Asal putaran verifikasi ulang yang sedang berjalan: 'edit_request' bila
+-- dibuka persetujuan permintaan ubah data supplier, '' bila oleh hal lain
+-- (koreksi tim internal). Menentukan kalimat email hasil akhirnya.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS reverify_source TEXT NOT NULL DEFAULT '';
+
 -- Sisa fitur nonaktifkan/hapus registrasi yang sudah dicabut: registrasi
 -- tidak bisa dinonaktifkan maupun dihapus. Kolomnya dibiarkan (tidak dibaca
 -- lagi) supaya database yang sudah berjalan tidak perlu diubah.
@@ -1057,6 +1066,15 @@ func backfill() {
 	// diverifikasi ulang.
 	fixOnce("edit request lama: reverify (UAT 2026-11-18)",
 		`UPDATE vendor_edit_requests SET reverify = TRUE WHERE status IN ('approved', 'applied')`)
+
+	// Registrasi yang SEDANG diverifikasi ulang karena permintaan ubah data
+	// saat kolom reverify_source lahir.
+	fixOnce("reverify_source permintaan ubah data yang berjalan (UAT 2026-11-26)",
+		`UPDATE vendors v SET reverify_source = 'edit_request'
+		 WHERE v.status = 'submitted' AND COALESCE((
+		     SELECT r.reverify FROM vendor_edit_requests r
+		     WHERE r.vendor_id = v.id AND r.status IN ('approved', 'applied')
+		     ORDER BY r.id DESC LIMIT 1), FALSE)`)
 
 	fixOnce("payment_terms D014 -> D030 (UAT 2026-11-11)",
 		`UPDATE vendors SET payment_terms = 'D030' WHERE payment_terms = 'D014'`)

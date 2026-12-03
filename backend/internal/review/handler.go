@@ -108,15 +108,15 @@ func Get(c *gin.Context) {
 		// Isi lama field yang berubah sejak terakhir diputuskan — yang
 		// diperbaiki supplier saat kirim ulang, atau diubah tim internal.
 		"changes_since_decision": changed,
-		"signoffs":         signoffs,
-		"progress":           buildProgress(fields, reviews, signoffs),
+		"signoffs":               signoffs,
+		"progress":               buildProgress(fields, reviews, signoffs),
 
-		"roles":          workflow.Roles(),
-		"role_count":     workflow.RoleCount(),
-		"my_role":        role,
-		"my_role_label":  workflow.AccountRoleLabel(role),
+		"roles":         workflow.Roles(),
+		"role_count":    workflow.RoleCount(),
+		"my_role":       role,
+		"my_role_label": workflow.AccountRoleLabel(role),
 		// Tim akun ini — progres dan keputusan dicatat atas nama tim.
-		"my_team": workflow.DepartmentOf(role),
+		"my_team":        workflow.DepartmentOf(role),
 		"my_permissions": workflow.PermissionsOf(role),
 		"my_scopes":      rc.Scopes,
 		"my_scope_label": scopeLabels(rc.Scopes),
@@ -731,11 +731,25 @@ func buildProgress(fields []model.FieldRef, reviews []model.FieldReview, signoff
 	return out
 }
 
-// notify mengirim email hasil akhir. Hanya dipanggil saat seluruh role selesai.
+// notify mengirim email hasil akhir. Hanya dipanggil saat seluruh role selesai,
+// dengan v yang dimuat SEBELUM statusnya berubah (masih submitted).
+//
+// Verifikasi ulang permintaan ubah data memakai kalimatnya sendiri (poin k
+// dan l UAT 2026-11-26): "perubahan data sudah sesuai dan tersimpan" /
+// "ada data perubahan yang ditolak", bukan email registrasi baru.
 func notify(v *model.Vendor, status string, rejected []model.RejectedField) {
 	to := vendor.NotifyEmail(v)
 	if to == "" {
 		log.Printf("notifikasi dilewati: registrasi %s tidak punya alamat email", v.RegistrationNo)
+		return
+	}
+	if vendor.InEditReverify(v) {
+		switch status {
+		case workflow.StatusApproved:
+			mailer.EditReverifyApproved(to, v)
+		case workflow.StatusRejected:
+			mailer.EditReverifyRejected(to, v, rejected)
+		}
 		return
 	}
 	switch status {

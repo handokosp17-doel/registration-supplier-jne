@@ -24,6 +24,7 @@ import { displayCountry } from "@/lib/countries";
 import { EDIT_REQUEST_CLASS, EDIT_REQUEST_LABEL, EditRequest } from "@/lib/types";
 import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import RejectReasonDialog from "@/components/RejectReasonDialog";
 import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
 
 interface ListResponse {
@@ -64,8 +65,8 @@ export default function EditRequestsPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [notes, setNotes] = useState<Record<number, string>>({});
-  const [confirm, setConfirm] = useState<{ req: EditRequest; action: "approve" | "reject" } | null>(null);
+  const [confirm, setConfirm] = useState<EditRequest | null>(null);
+  const [rejecting, setRejecting] = useState<EditRequest | null>(null);
 
   const load = useCallback(() => {
     adminJson<ListResponse>(`/api/edit-requests?status=pending&vendor_id=${vendorId}`)
@@ -81,15 +82,16 @@ export default function EditRequestsPanel({
 
   useEffect(load, [load]);
 
-  const decide = async (req: EditRequest, action: "approve" | "reject") => {
+  const decide = async (req: EditRequest, action: "approve" | "reject", note = "") => {
     setConfirm(null);
+    setRejecting(null);
     setBusyId(req.id);
     setError("");
     try {
       const res = await adminJson<{ message?: string }>(`/api/edit-requests/${req.id}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, note: notes[req.id] ?? "" }),
+        body: JSON.stringify({ action, note }),
       });
       setNotice(res.message ?? "Keputusan tersimpan.");
       load();
@@ -207,34 +209,21 @@ export default function EditRequestsPanel({
               )}
             </div>
 
+            {/* Setuju cukup diklik; Tolak membuka pop-up alasan dulu (UAT
+                2026-11-26, poin 13) — alasannya dibaca supplier di email DAN
+                di tracker permintaan di portalnya. */}
             {data?.can_decide && (
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-                <label className="min-w-0 flex-1">
-                  <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
-                    Alasan / catatan <span className="text-jne-red">(wajib bila menolak)</span>
-                  </span>
-                  {/* Alasannya dibaca supplier di email DAN di tracker
-                      permintaan di portalnya, jadi ditulis sebagai kalimat
-                      utuh — kolom satu baris mendorong catatan sepotong. */}
-                  <textarea
-                    rows={2}
-                    className="w-full resize-y rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
-                    value={notes[req.id] ?? ""}
-                    onChange={(e) => setNotes((s) => ({ ...s, [req.id]: e.target.value }))}
-                    placeholder="mis. Lampirkan surat keterangan pindah domisili, lalu ajukan lagi"
-                  />
-                </label>
+              <div className="mt-3 flex justify-end">
                 <div className="flex shrink-0 gap-2">
                   <button
-                    onClick={() => setConfirm({ req, action: "reject" })}
-                    disabled={busyId === req.id || !(notes[req.id] ?? "").trim()}
-                    title={!(notes[req.id] ?? "").trim() ? "Tulis alasan penolakan dulu" : undefined}
+                    onClick={() => setRejecting(req)}
+                    disabled={busyId === req.id}
                     className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-danger-50 disabled:opacity-50"
                   >
                     Tolak
                   </button>
                   <button
-                    onClick={() => setConfirm({ req, action: "approve" })}
+                    onClick={() => setConfirm(req)}
                     disabled={busyId === req.id}
                     className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
                   >
@@ -249,38 +238,32 @@ export default function EditRequestsPanel({
 
       <ConfirmDialog
         open={confirm !== null}
-        tone={confirm?.action === "reject" ? "danger" : "primary"}
-        title={confirm?.action === "approve" ? "Setujui permintaan ini?" : "Tolak permintaan ini?"}
+        title="Setujui permintaan ini?"
         description={
-          confirm?.action === "approve" ? (
-            <>
-              Ini <strong>langkah 1 dari 2</strong>. <strong>{confirm?.req.fields.length} data</strong> akan
-              diperbarui dengan isi usulan di atas, lalu registrasi kembali menunggu verifikasi.
-              Langkah 2: periksa data bagian Procurement di panel verifikasi di bawah — data milik
-              Tax atau Treasury diperiksa tim tersebut.
-            </>
-          ) : (
-            <>
-              Supplier melihat alasan ini di email dan di portalnya, dan boleh mengajukan permintaan
-              baru kapan saja.
-              {confirm && (
-                <span className="mt-2 block rounded-lg border border-jne-border bg-jne-bg/60 px-3 py-2 text-xs text-zinc-700">
-                  Alasan: “{(notes[confirm.req.id] ?? "").trim()}”
-                </span>
-              )}
-            </>
-          )
+          <>
+            Ini <strong>langkah 1 dari 2</strong>. <strong>{confirm?.fields.length} data</strong> akan
+            diperbarui dengan isi usulan di atas, lalu registrasi kembali menunggu verifikasi.
+            Langkah 2: periksa data bagian Procurement di panel verifikasi di bawah — data milik
+            Tax atau Treasury diperiksa tim tersebut.
+          </>
         }
-        highlight={
-          confirm?.action === "approve"
-            ? "Perubahan berlaku begitu Anda menyetujui. Bila ada data Tax atau Treasury, tim tersebut menerima email untuk meninjaunya."
-            : undefined
-        }
-        confirmLabel={confirm?.action === "approve" ? "Setujui Perubahan" : "Tolak Perubahan"}
+        highlight="Perubahan berlaku begitu Anda menyetujui. Bila ada data Tax atau Treasury, tim tersebut menerima email untuk meninjaunya."
+        confirmLabel="Setujui Perubahan"
         cancelLabel="Batal"
         busy={busyId !== null}
-        onConfirm={() => confirm && decide(confirm.req, confirm.action)}
+        onConfirm={() => confirm && decide(confirm, "approve")}
         onCancel={() => setConfirm(null)}
+      />
+
+      <RejectReasonDialog
+        open={rejecting !== null}
+        title="Tolak permintaan ini?"
+        description="Data supplier tidak berubah. Supplier melihat alasan ini di email dan di portalnya, dan boleh mengajukan permintaan baru kapan saja."
+        placeholder="mis. Lampirkan surat keterangan pindah domisili, lalu ajukan lagi"
+        confirmLabel="Tolak Perubahan"
+        busy={busyId !== null}
+        onConfirm={(note) => rejecting && decide(rejecting, "reject", note)}
+        onCancel={() => setRejecting(null)}
       />
     </section>
   );
