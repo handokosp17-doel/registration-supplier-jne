@@ -4974,5 +4974,38 @@ console.log("\nCatatan UAT 26/11 (2) — daftar email a–n & pop-up tolak:");
   cek("13: tombol Tolak di pop-up mati tanpa alasan", /const missingNote = !note\.trim\(\);/.test(rjd), true);
 }
 
+// ---------------------------------------------------------------------------
+// Alamat konsol staf dibaca saat BERJALAN (3 Des 2026)
+//
+// Dulu NEXT_PUBLIC_STAFF_PATH ditanam ke JavaScript browser saat build: alamat
+// konsol terkirim ke setiap supplier yang membuka formulir registrasi, dan ikut
+// terbawa di image Docker. Sekarang server membaca STAFF_PATH dari environment
+// dan browser mengambilnya dari URL yang sedang dibuka.
+console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build:");
+{
+  const sp = fs.readFileSync("lib/staffPath.ts", "utf8");
+  const px = fs.readFileSync("proxy.ts", "utf8");
+  const il = fs.readFileSync("app/internal/layout.tsx", "utf8");
+  const df = fs.readFileSync("Dockerfile", "utf8");
+  const rl = fs.readFileSync("scripts/release.sh", "utf8");
+  const wf = fs.readFileSync("../.github/workflows/ci-cd.yml", "utf8");
+  const dc = fs.readFileSync("../deploy/vps/docker-compose.yml", "utf8");
+
+  // Next.js menanam process.env.NEXT_PUBLIC_X yang ditulis harfiah ke bundel
+  // browser. Satu baris seperti itu di lib/staffPath.ts membocorkan alamatnya lagi.
+  cek("staffPath tidak menulis NEXT_PUBLIC_STAFF_PATH harfiah", /process\.env\.NEXT_PUBLIC_STAFF_PATH/.test(sp), false);
+  cek("server membaca STAFF_PATH saat berjalan", /process\.env\.STAFF_PATH/.test(sp), true);
+  cek("browser memakai segmen pertama URL", /window\.location\.pathname\.split\("\/"\)\[1\]/.test(sp), true);
+  cek("tidak ada lagi konstanta STAFF_PATH yang diekspor", /export const STAFF_PATH/.test(sp), false);
+  cek("middleware.ts sudah menjadi proxy.ts (Node.js)", fs.existsSync("middleware.ts"), false);
+  cek("proxy membaca alamat setiap permintaan", /export function proxy\(/.test(px) && /\$\{staffPathFromEnv\(\)\}/.test(px), true);
+  cek("halaman staf dirender per permintaan", /await connection\(\);/.test(il), true);
+  cek("image frontend tidak menerima alamat konsol", /STAFF_PATH/.test(df.replace(/^#.*$/gm, "")), false);
+  cek("rilis frontend tanpa alamat konsol", /build-arg/.test(rl), false);
+  cek("CI tidak lagi butuh secret alamat konsol", /secrets\.NEXT_PUBLIC_STAFF_PATH/.test(wf), false);
+  cek("frontend & backend VPS memakai STAFF_PATH yang sama",
+      (dc.match(/STAFF_PATH: \$\{STAFF_PATH:\?isi STAFF_PATH di \.env\}/g) ?? []).length === 2, true);
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) { console.log("GAGAL:", gagal); process.exit(1); }

@@ -15,7 +15,6 @@
 # Secret (Settings → Secrets and variables → Actions):
 #   DOCKERHUB_USERNAME      akun Docker Hub
 #   DOCKERHUB_TOKEN         access token Docker Hub, izin Read & Write
-#   NEXT_PUBLIC_STAFF_PATH  alamat konsol staf (sama dengan STAFF_PATH backend)
 #   VPS_HOST                IP VPS
 #   VPS_SSH_KEY             kunci privat SSH khusus CI (dibatasi ke deploy.sh)
 #   VPS_KNOWN_HOSTS         hasil ssh-keyscan VPS (mencegah server palsu)
@@ -127,8 +126,7 @@ jobs:
           context: frontend
           platforms: linux/amd64
           push: true
-          build-args: |
-            NEXT_PUBLIC_STAFF_PATH=${{ secrets.NEXT_PUBLIC_STAFF_PATH }}
+          # Tanpa build-arg rahasia: STAFF_PATH dibaca saat container berjalan.
           tags: docker.io/${{ env.DOCKER_NAMESPACE }}/jne-frontend:${{ steps.tag.outputs.tag }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend

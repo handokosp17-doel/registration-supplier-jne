@@ -21,6 +21,7 @@
 // tanpa bergantung pada urutan efek terhadap <html lang> di akar.
 
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { FixedLanguageProvider } from "@/lib/i18n";
 
 export const metadata: Metadata = {
@@ -33,7 +34,15 @@ export const metadata: Metadata = {
   },
 };
 
-export default function InternalLayout({ children }: { children: React.ReactNode }) {
+// Tugas ketiganya: memaksa halaman staf dirender per permintaan.
+//
+// Tautan di halaman staf disusun dari STAFF_PATH yang dibaca saat BERJALAN
+// (lib/staffPath.ts). Kalau halaman ini disiapkan statis saat build, HTML-nya
+// akan membawa alamat dari mesin build — kosong di image Docker — dan tautan di
+// browser tidak cocok dengan alamat yang sebenarnya. connection() menunda
+// render sampai ada permintaan sungguhan.
+export default async function InternalLayout({ children }: { children: React.ReactNode }) {
+  await connection();
   return (
     <div lang="id">
       <FixedLanguageProvider lang="id">{children}</FixedLanguageProvider>
