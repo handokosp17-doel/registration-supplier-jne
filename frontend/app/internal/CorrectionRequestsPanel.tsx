@@ -23,6 +23,7 @@ import { adminJson, isSessionExpired } from "@/lib/adminAuth";
 import { staffFileUrl } from "@/lib/documents";
 import { staffUrl } from "@/lib/staffPath";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import RejectReasonDialog from "@/components/RejectReasonDialog";
 import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
 
 interface ListResponse {
@@ -74,11 +75,8 @@ export default function CorrectionRequestsPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [notes, setNotes] = useState<Record<number, string>>({});
-  const [confirm, setConfirm] = useState<{
-    req: CorrectionRequest;
-    approve: boolean;
-  } | null>(null);
+  const [confirm, setConfirm] = useState<CorrectionRequest | null>(null);
+  const [rejecting, setRejecting] = useState<CorrectionRequest | null>(null);
 
   const scoped = vendorId !== undefined;
 
@@ -98,8 +96,9 @@ export default function CorrectionRequestsPanel({
 
   useEffect(load, [load]);
 
-  const decide = async (req: CorrectionRequest, approve: boolean) => {
+  const decide = async (req: CorrectionRequest, approve: boolean, note = "") => {
     setConfirm(null);
+    setRejecting(null);
     setBusyId(req.id);
     setError("");
     setNotice("");
@@ -107,7 +106,7 @@ export default function CorrectionRequestsPanel({
       const res = await adminJson<{ message?: string }>(`/api/corrections/${req.id}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approve, note: notes[req.id] ?? "" }),
+        body: JSON.stringify({ approve, note }),
       });
       setNotice(res.message ?? "Keputusan tersimpan.");
       load();
@@ -232,30 +231,20 @@ export default function CorrectionRequestsPanel({
                 </p>
               )}
 
+              {/* Setuju cukup diklik; Tolak membuka pop-up alasan dulu (UAT
+                  2026-11-26, poin 13). */}
               {req.can_decide && req.status === "pending" && (
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-                  <label className="min-w-0 flex-1">
-                    <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
-                      Catatan (wajib bila menolak)
-                    </span>
-                    <input
-                      className="w-full rounded-lg border border-jne-border bg-white px-3 py-2 text-sm text-zinc-800 focus:border-jne-red focus:outline-none focus:ring-2 focus:ring-jne-red/20"
-                      value={notes[req.id] ?? ""}
-                      onChange={(e) => setNotes((s) => ({ ...s, [req.id]: e.target.value }))}
-                      placeholder="mis. Nomor rekening tidak sesuai buku tabungan"
-                    />
-                  </label>
+                <div className="mt-3 flex justify-end">
                   <div className="flex shrink-0 gap-2">
                     <button
-                      onClick={() => setConfirm({ req, approve: false })}
-                      disabled={busyId === req.id || !(notes[req.id] ?? "").trim()}
-                      title={(notes[req.id] ?? "").trim() ? undefined : "Isi alasan penolakan dulu"}
+                      onClick={() => setRejecting(req)}
+                      disabled={busyId === req.id}
                       className="rounded-lg border border-jne-red/40 px-4 py-2 text-sm font-semibold text-jne-red hover:bg-danger-50 disabled:opacity-50"
                     >
                       Tolak
                     </button>
                     <button
-                      onClick={() => setConfirm({ req, approve: true })}
+                      onClick={() => setConfirm(req)}
                       disabled={busyId === req.id}
                       className="rounded-lg bg-jne-navy px-4 py-2 text-sm font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
                     >
@@ -271,24 +260,30 @@ export default function CorrectionRequestsPanel({
 
       <ConfirmDialog
         open={confirm !== null}
-        tone={confirm?.approve ? "primary" : "danger"}
-        title={confirm?.approve ? "Setujui edit ini?" : "Tolak edit ini?"}
+        title="Setujui edit ini?"
         description={
-          confirm?.approve ? (
-            <>
-              <strong>{confirm?.req.changes.length} data</strong> diperbarui dengan isi usulan{" "}
-              {confirm?.req.requested_by}. Persetujuan Anda langsung final — data yang berubah tercatat disetujui
-              atas nama Anda tanpa verifikasi ulang, dan suppliernya menerima email pemberitahuan.
-            </>
-          ) : (
-            <>Data registrasi tidak berubah. Pengusulnya menerima email berisi catatan Anda.</>
-          )
+          <>
+            <strong>{confirm?.changes.length} data</strong> diperbarui dengan isi usulan{" "}
+            {confirm?.requested_by}. Persetujuan Anda langsung final — data yang berubah tercatat disetujui
+            atas nama Anda tanpa verifikasi ulang, dan suppliernya menerima email pemberitahuan.
+          </>
         }
-        confirmLabel={confirm?.approve ? "Setujui Edit" : "Tolak Edit"}
+        confirmLabel="Setujui Edit"
         cancelLabel="Batal"
         busy={busyId !== null}
-        onConfirm={() => confirm && decide(confirm.req, confirm.approve)}
+        onConfirm={() => confirm && decide(confirm, true)}
         onCancel={() => setConfirm(null)}
+      />
+
+      <RejectReasonDialog
+        open={rejecting !== null}
+        title="Tolak edit ini?"
+        description="Data registrasi tidak berubah. Pengusulnya menerima email berisi alasan Anda."
+        placeholder="mis. Nomor rekening tidak sesuai buku tabungan"
+        confirmLabel="Tolak Edit"
+        busy={busyId !== null}
+        onConfirm={(note) => rejecting && decide(rejecting, false, note)}
+        onCancel={() => setRejecting(null)}
       />
     </section>
   );

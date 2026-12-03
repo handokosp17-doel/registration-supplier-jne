@@ -1,0 +1,105 @@
+# Seluruh aplikasi di satu VPS: database, penyimpanan dokumen, backend,
+# frontend, dan Caddy (HTTPS) — satu alamat untuk semuanya.
+#
+# Tidak ada kode sumber di server. Backend dan frontend diambil sebagai image
+# dari Docker Hub, dibuat di laptop dengan backend/scripts/release.sh dan
+# frontend/scripts/release.sh. Panduan lengkap: docs/deploy-vps-hostinger.md
+#
+# Di server, folder /opt/jne berisi:
+#   docker-compose.yml   ← berkas ini
+#   Caddyfile            ← deploy/vps/Caddyfile
+#   .env                 ← dari deploy/vps/.env.example, diisi di server
+#   backend.env          ← dari backend/.env.production.example, diisi di server
+#
+# Yang terbuka ke internet hanya Caddy (80 & 443): /api/* ke backend,
+# selebihnya ke frontend. Database dan storage tidak punya port di host sama
+# sekali; backend dan frontend hanya di 127.0.0.1 untuk pengecekan.
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?isi POSTGRES_USER di .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      POSTGRES_DB: ${POSTGRES_DB:?isi POSTGRES_DB di .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  objectstore:
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    entrypoint: weed
+    command: server -dir=/data -s3 -s3.port=8333 -volume.max=0
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?isi S3_ACCESS_KEY di .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?isi S3_SECRET_KEY di .env}
+    volumes:
+      - object_data:/data
+
+  backend:
+    image: fadhilnur/jne-backend:${BACKEND_TAG:?isi BACKEND_TAG di .env, mis. v6}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - ./backend.env
+    environment:
+      # Nilai di sini menimpa backend.env.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://objectstore:8333
+      # Kosong = dokumen diproksi backend; storage tidak perlu terbuka ke luar.
+      S3_PUBLIC_ENDPOINT: ""
+      S3_URL_STYLE: path
+      S3_BUCKET: ${S3_BUCKET:-jne-vendor-documents}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      UPLOAD_DIR: /data/uploads
+      TZ: Asia/Jakarta
+    volumes:
+      - upload_data:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      objectstore:
+        condition: service_started
+
+  frontend:
+    image: fadhilnur/jne-frontend:${FRONTEND_TAG:?isi FRONTEND_TAG di .env, mis. v1}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend
+
+  # Pintu masuk HTTPS. Sertifikat Let's Encrypt diambil dan diperpanjang
+  # otomatis untuk SITE_ADDRESS. Pindah ke domain sendiri = ganti SITE_ADDRESS
+  # di .env lalu `docker compose up -d`.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?isi SITE_ADDRESS di .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+
+volumes:
+  postgres_data:
+  object_data:
+  upload_data:
+  caddy_data:
+  caddy_config:

@@ -68,6 +68,54 @@ func StaffEmailsByRole() (map[string]string, error) {
 	return out, nil
 }
 
+// PICEmailsByDepartment mengembalikan alamat email SEMUA akun PIC per tim
+// (procurement, tax, treasury) — UAT 2026-11-26: ringkasan harian dan kabar
+// "dokumen vendor input internal sudah lengkap" dikirim ke setiap PIC, bukan
+// satu alamat per tim. Head Department dan superadmin tidak termasuk.
+//
+// Tim yang belum punya PIC beralamat email jatuh ke alamat tim dari
+// StaffEmailsByRole, supaya kabarnya tidak hilang tanpa penerima.
+func PICEmailsByDepartment() (map[string][]string, error) {
+	accounts, err := StaffAccountsWithEmail()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	seen := map[string]bool{}
+	for _, a := range accounts {
+		dept := workflow.DepartmentOf(a.Role)
+		if dept == "" || !isPICRole(a.Role) {
+			continue
+		}
+		key := dept + "|" + strings.ToLower(a.Email)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out[dept] = append(out[dept], a.Email)
+	}
+	team, err := StaffEmailsByRole()
+	if err != nil {
+		return nil, err
+	}
+	for dept, to := range team {
+		if len(out[dept]) == 0 && to != "" && workflow.RoleIndex(dept) >= 0 {
+			out[dept] = []string{to}
+		}
+	}
+	return out, nil
+}
+
+// isPICRole: role bertingkat PIC. Role lama yang tidak terdaftar tetapi
+// bernama sama dengan timnya juga dianggap PIC (akun bawaan sebelum tabel
+// role ada).
+func isPICRole(role string) bool {
+	if d, ok := workflow.RoleDefOf(role); ok {
+		return d.Level == workflow.LevelPIC
+	}
+	return workflow.RoleIndex(role) >= 0
+}
+
 // StaffAccount = akun staf aktif yang punya alamat email.
 type StaffAccount struct {
 	Username, Role, Email string

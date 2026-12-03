@@ -46,7 +46,9 @@ backend/uploads/
 *.md
 !/README.md
 !/backend/README.md
+!/docs/deploy-vps-hostinger.md
 
 # Misc
 *.log
 __pycache__/
+Harga Hostinger/

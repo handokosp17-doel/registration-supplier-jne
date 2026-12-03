@@ -119,14 +119,20 @@ func SendFor(from, to time.Time) error {
 		return nil
 	}
 
-	emails, err := auth.StaffEmailsByRole()
+	// Setiap PIC menerima ringkasannya sendiri (UAT 2026-11-26), bukan satu
+	// alamat per tim. Alamat departemen masih menunggu keputusan.
+	emails, err := auth.PICEmailsByDepartment()
 	if err != nil {
 		return err
+	}
+	recipients := 0
+	for _, role := range workflow.Roles() {
+		recipients += len(emails[role])
 	}
 
 	// Klaim dulu sebelum mengirim. Kalau proses lain sudah mengklaim hari ini,
 	// berhenti — lebih baik satu email terlewat daripada tim menerima dobel.
-	claimed, err := claimDay(day, summary.NewToday, len(emails))
+	claimed, err := claimDay(day, summary.NewToday, recipients)
 	if err != nil {
 		return err
 	}
@@ -134,31 +140,29 @@ func SendFor(from, to time.Time) error {
 		return nil
 	}
 
-	if len(emails) == 0 {
-		log.Printf("digest: %d registrasi pada %s, tetapi belum ada alamat di STAFF_EMAILS",
+	if recipients == 0 {
+		log.Printf("digest: %d registrasi pada %s, tetapi belum ada akun PIC beralamat email",
 			summary.NewToday, periodLabel(from, to))
 		return nil
 	}
 
 	for _, role := range workflow.Roles() {
-		to, ok := emails[role]
-		if !ok {
-			continue
+		for _, to := range emails[role] {
+			mailer.DailyDigest(to, mailer.DigestData{
+				RoleLabel:   workflow.RoleLabel(role),
+				ScopeLabel:  scopeSummary(role),
+				From:        summary.From,
+				Date:        summary.Date,
+				NewToday:    summary.NewToday,
+				Names:       summary.Names,
+				PendingMine: summary.PendingByRole[role],
+				MoreNames:   summary.NewToday - len(summary.Names),
+			})
 		}
-		mailer.DailyDigest(to, mailer.DigestData{
-			RoleLabel:   workflow.RoleLabel(role),
-			ScopeLabel:  scopeSummary(role),
-			From:        summary.From,
-			Date:        summary.Date,
-			NewToday:    summary.NewToday,
-			Names:       summary.Names,
-			PendingMine: summary.PendingByRole[role],
-			MoreNames:   summary.NewToday - len(summary.Names),
-		})
 	}
 
-	log.Printf("digest: ringkasan %s terkirim ke %d tim (%d registrasi)",
-		periodLabel(from, to), len(emails), summary.NewToday)
+	log.Printf("digest: ringkasan %s terkirim ke %d PIC (%d registrasi)",
+		periodLabel(from, to), recipients, summary.NewToday)
 	return nil
 }
 

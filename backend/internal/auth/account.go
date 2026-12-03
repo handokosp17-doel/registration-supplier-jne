@@ -102,7 +102,6 @@ func EnsureVendorAccount(email, name string) (int, string, error) {
 	return id, password, nil
 }
 
-
 // ================= Ganti password sendiri =================
 
 // ChangeOwnPassword mengganti password akun yang sedang masuk.

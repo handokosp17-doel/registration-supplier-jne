@@ -179,6 +179,12 @@ func StaffUploadDocument(c *gin.Context) {
 
 	staf := auth.Username(c)
 
+	// Unggahan yang melengkapi dokumen wajib mengabari tim lain (poin a UAT
+	// 2026-11-26). Dihitung sebelum menyimpan supaya hanya PERALIHAN dari
+	// belum lengkap ke lengkap yang memicu kabar — mengganti berkas vendor
+	// yang sudah lengkap tidak.
+	sudahLengkap := docsComplete(vendorID)
+
 	// Mengganti berkas dokumen yang sudah ada memperbarui barisnya, tidak
 	// membuat baris baru.
 	var isian *isianDokumen
@@ -191,6 +197,9 @@ func StaffUploadDocument(c *gin.Context) {
 	} else if id > 0 {
 		LogFieldChange(database.DB, vendorID, revision, "document."+strconv.Itoa(id),
 			"Dokumen "+docType, lama, file.Filename, staf)
+		if !sudahLengkap {
+			NotifyDocsReady(vendorID)
+		}
 		httpx.Created(c, gin.H{"id": id, "stored_name": storedName, "replaced": true})
 		return
 	}
@@ -208,6 +217,9 @@ func StaffUploadDocument(c *gin.Context) {
 
 	LogFieldChange(database.DB, vendorID, revision, "document."+strconv.Itoa(documentID),
 		"Dokumen "+docType, "", file.Filename, staf)
+	if !sudahLengkap {
+		NotifyDocsReady(vendorID)
+	}
 
 	httpx.Created(c, gin.H{"id": documentID, "stored_name": storedName})
 }

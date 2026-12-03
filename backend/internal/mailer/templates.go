@@ -822,3 +822,96 @@ func formatRejectedList(rejected []model.RejectedField) string {
 	}
 	return sb.String()
 }
+
+// ================= Catatan UAT 2026-11-26 =================
+
+// EditRequestReceived = konfirmasi ke supplier bahwa permintaan ubah datanya
+// sudah terkirim dan menunggu keputusan Procurement (poin h).
+func EditRequestReceived(to string, v *model.Vendor, fields []model.EditRequestField) {
+	body := fmt.Sprintf(`Halo %s,
+
+Pengajuan perubahan data Anda BERHASIL TERKIRIM dan sedang menunggu
+persetujuan tim JNE.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Perubahan yang Anda ajukan (%d data):
+
+%s
+Selama belum diputuskan, data Anda yang sekarang tetap berlaku. Anda akan
+menerima email berikutnya begitu ada keputusan. Status pengajuan bisa
+dipantau kapan saja di:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, len(fields),
+		changeList(fields), portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Pengajuan Perubahan Data %s Terkirim", v.RegistrationNo), body)
+}
+
+// EditReverifyApproved = verifikasi ulang permintaan ubah data selesai dan
+// seluruh perubahannya disetujui (poin l). Menggantikan email "Registrasi
+// Disetujui" yang dulu ikut terkirim, seolah-olah registrasinya baru.
+func EditReverifyApproved(to string, v *model.Vendor) {
+	body := fmt.Sprintf(`Halo %s,
+
+Perubahan data Anda sudah diverifikasi tim JNE, dinyatakan SESUAI, dan
+sudah TERSIMPAN.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data terbaru inilah yang kini berlaku, dan registrasi Anda kembali berstatus
+Disetujui. Anda bisa melihatnya kapan saja di:
+%s%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perubahan Data %s Sudah Sesuai dan Tersimpan", v.RegistrationNo), body)
+}
+
+// EditReverifyRejected = saat verifikasi ulang permintaan ubah data, ada
+// isian yang ditolak (poin k). Daftar dan catatannya sama dengan email
+// penolakan registrasi, kalimatnya bicara soal perubahan data.
+func EditReverifyRejected(to string, v *model.Vendor, rejected []model.RejectedField) {
+	body := fmt.Sprintf(`Halo %s,
+
+Perubahan data Anda sudah disetujui untuk diproses, tetapi saat diverifikasi
+ADA DATA YANG DITOLAK. Silakan revisi sesuai catatan berikut.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Data yang perlu direvisi (%d item):
+
+%s
+Masuk ke portal supplier untuk merevisinya, lalu kirim ulang:
+%s
+
+Data yang sudah disetujui tidak perlu diubah.%s`,
+		greeting(v.VendorName), v.RegistrationNo, v.VendorName, len(rejected),
+		formatRejectedList(rejected), portalURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] Perubahan Data %s Perlu Direvisi", v.RegistrationNo), body)
+}
+
+// InternalVendorReadyForReview mengabari PIC tim selain Procurement bahwa
+// vendor hasil input internal (manual atau impor massal) sudah lengkap
+// dokumen wajibnya dan siap diverifikasi (poin a). Sebelum lengkap, vendor
+// itu tidak dikabarkan — tidak ada yang bisa diperiksa tanpa dokumennya.
+func InternalVendorReadyForReview(to string, v *model.Vendor, roleLabel string) {
+	body := fmt.Sprintf(`Halo tim %s,
+
+Supplier yang diinput tim internal JNE sudah LENGKAP dokumen wajibnya dan
+siap diverifikasi.
+
+Nomor Registrasi : %s
+Nama Supplier    : %s
+
+Bagian Procurement sudah dianggap terverifikasi karena datanya diinput
+Procurement. Silakan periksa data bagian %s:
+%s%s`,
+		roleLabel, v.RegistrationNo, v.VendorName, roleLabel, staffURL(), signature)
+
+	SendAsync(to, fmt.Sprintf("[JNE] %s siap diverifikasi %s — dokumen sudah lengkap",
+		v.RegistrationNo, roleLabel), body)
+}
