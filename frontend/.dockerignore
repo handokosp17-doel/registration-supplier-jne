@@ -1,0 +1,17 @@
+# Yang TIDAK boleh masuk image frontend.
+#
+# Paling penting: berkas .env*. Next.js membaca .env.local / .env.production
+# saat build, jadi berkas lokal yang ikut tersalin akan menanam nilai laptop
+# (alamat backend lokal, alamat konsol staf) ke dalam image produksi.
+.env*
+!.env.example
+
+node_modules
+.next
+.vercel
+.claude
+.agents
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+.DS_Store

@@ -1,0 +1,17 @@
+# Alamat diambil dari SITE_ADDRESS di .env (hostname Hostinger atau domain).
+#
+# Satu asal: browser hanya mengenal satu alamat, jadi tidak ada CORS dan cookie
+# login cukup SameSite=Lax (Safari ikut jalan).
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# API & unggahan dokumen langsung ke backend, tanpa lewat Next.js.
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+
+	# Selebihnya: halaman Next.js.
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
