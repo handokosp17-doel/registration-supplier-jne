@@ -75,7 +75,7 @@ func Purge(years int) (int64, error) {
 			Action:    ActionPurge,
 			Outcome:   "ok",
 			Detail: map[string]string{
-				"dihapus":    fmt.Sprint(n),
+				"dihapus":     fmt.Sprint(n),
 				"masa_simpan": fmt.Sprintf("%d tahun", years),
 			},
 		})
