@@ -475,9 +475,19 @@ func correctionMessage(n int, roles []string) string {
 
 // labelList merangkai nama data yang berubah menjadi satu kalimat riwayat.
 func labelList(v *model.Vendor, fields map[string]string) string {
+	// Satu baris majemuk (kontak, rekening, alamat) disebut sekali saja,
+	// walau beberapa kolomnya ikut diedit — mengganti kota alamat selalu ikut
+	// mengosongkan kecamatan & kelurahan, dan riwayat tidak perlu berbunyi
+	// "Alamat #2, Alamat #2, Alamat #2".
 	labels := make([]string, 0, len(fields))
+	sudah := map[string]bool{}
 	for key := range fields {
-		labels = append(labels, labelOfFix(v, key))
+		l := labelOfFix(v, key)
+		if sudah[l] {
+			continue
+		}
+		sudah[l] = true
+		labels = append(labels, l)
 	}
 	sortStrings(labels)
 	return strings.Join(labels, ", ")

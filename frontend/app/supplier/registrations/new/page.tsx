@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { PphReference, SpecialProvision, formatRate } from "@/lib/types";
 import { fetchProvinces, fetchRegencies, fetchDistricts, fetchVillages, Wilayah } from "@/lib/wilayah";
 import { Option, useOptions } from "@/lib/options";
+import ExtraAddressCard, { ExtraAddress, emptyExtraAddress, extraAddressError } from "@/components/ExtraAddressCard";
 import { COUNTRIES, INDONESIA, countryName, isIndonesia } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/currencies";
 import { kodeBoqApplies, taxObjectHint } from "@/lib/taxObjects";
@@ -123,6 +124,19 @@ const ADDRESS_TYPES: Option[] = [
   { code: "Personal", name: "Personal" },
 ];
 
+// Peruntukan Alamat (Data Model 2026-12). Sama seperti Jenis Alamat: kodenya
+// istilah ERP/Oracle, namanya yang tampil. Daftar sebenarnya diatur admin.
+const ADDRESS_PURPOSES: Option[] = [
+  { code: "Main Office", name: "Kantor Utama" },
+  { code: "Billing Office", name: "Kantor Penagihan" },
+  { code: "Shipping Office", name: "Kantor Pengiriman" },
+  { code: "Tax Office", name: "Kantor Pajak" },
+  { code: "Remittance Office", name: "Kantor Pembayaran" },
+  { code: "Correspondence Office", name: "Kantor Korespondensi" },
+  { code: "Registered Office", name: "Kantor Terdaftar" },
+  { code: "Other", name: "Lainnya" },
+];
+
 const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Legal", "Operational", "Director"].map((v) => ({
   code: v,
   name: v,
@@ -137,8 +151,12 @@ interface Contact {
   lastName: string;
   phone: string; // Nomor Kontak 1 (wajib, numerik)
   phone2: string; // Nomor Kontak 2 (opsional, numerik)
+  email: string; // Email CP — email kerja kontak ini (wajib)
 }
-const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "" });
+const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "", email: "" });
+
+// Format email sederhana, sama dengan aturan server (reEmail di rules.go).
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // ===== Rekening bank =====
 //
@@ -380,6 +398,7 @@ const INITIAL_FORM = {
   vendor_name: "", // Nama Supplier (tanpa prefix jenis usaha)
   record_type: "Corporate",
   address_type: "Head Office",
+  address_purpose: "", // Peruntukan Alamat Utama (opsional)
   address: "",
   country: INDONESIA,
   province: "",
@@ -420,6 +439,8 @@ interface DraftData {
   step: number;
   form: FormState;
   contacts: Contact[];
+  /** Alamat tambahan (kartu #2 dst.). Draf lama belum punya ini. */
+  extraAddresses?: ExtraAddress[];
   banks: DraftBank[];
   rows: DraftRow[];
   docs: Record<string, DraftDoc>;
@@ -568,6 +589,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   // Daftar dropdown yang diatur superadmin.
   const businessTypes = useOptions("business_type", BUSINESS_TYPES);
   const addressTypes = useOptions("address_type", ADDRESS_TYPES);
+  const addressPurposes = useOptions("address_purpose", ADDRESS_PURPOSES);
+  // Alamat tambahan (kartu #2 dst.). Alamat Utama = isian address_* di form.
+  const [extraAddresses, setExtraAddresses] = useState<ExtraAddress[]>([]);
+  const setExtraAddress = (i: number, patch: Partial<ExtraAddress>) =>
+    setExtraAddresses((as) => as.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
   const countries = useOptions("country", COUNTRIES);
   const currencies = useOptions("currency", CURRENCIES);
@@ -661,6 +687,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       <Field label={t("Nomor Kontak 2")}>
         <input className={inputCls} inputMode="numeric" value={contacts[i]?.phone2 ?? ""} onChange={(e) => setContact(i, { phone2: digitsOnly(e.target.value, 15) })} placeholder={t("Opsional")} />
       </Field>
+      <div className="sm:col-span-2">
+        <Field label={t("Email CP")} required>
+          <input type="email" className={inputCls} value={contacts[i]?.email ?? ""} onChange={(e) => setContact(i, { email: e.target.value })} placeholder={t("mis. budi.santoso@supplier.co.id")} />
+          <p className="mt-1 text-xs text-zinc-500">{t("Email kerja kontak ini — bukan email perusahaan")}</p>
+        </Field>
+      </div>
     </div>
   );
 
@@ -1623,6 +1655,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       if (!form.business_type) return t("Jenis Usaha Supplier wajib dipilih.");
       if (!form.vendor_name.trim()) return tf("{label} wajib diisi.", { label: t("Nama Supplier") });
       if (!form.record_type) return tf("{label} wajib dipilih.", { label: t("Tipe Supplier") });
+      if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email Perusahaan") });
+      if (!EMAIL_RE.test(form.email.trim())) return tf("Format {label} tidak valid.", { label: t("Email Perusahaan") });
       if (!form.address_type) return tf("{label} wajib dipilih.", { label: t("Jenis Alamat") });
       if (!form.country) return tf("{label} wajib dipilih.", { label: t("Negara") });
       if (isForeign) {
@@ -1637,6 +1671,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       }
       if (!form.postal_code.trim()) return tf("{label} wajib diisi.", { label: t("Kode Pos") });
       if (!form.address.trim()) return tf("{label} wajib diisi.", { label: t("Alamat Lengkap") });
+      for (let i = 0; i < extraAddresses.length; i++) {
+        const err = extraAddressError(extraAddresses[i], i + 2, (s, v) =>
+          tf(s, { ...v, label: typeof v.label === "string" ? t(v.label) : (v.label ?? "") })
+        );
+        if (err) return err;
+      }
     }
     if (s === 2) {
       for (let i = 0; i < contacts.length; i++) {
@@ -1645,8 +1685,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         if (!c.type) return tf("Tipe{suffix} wajib dipilih.", { suffix: lbl });
         if (!c.firstName.trim()) return tf("Nama depan{suffix} wajib diisi.", { suffix: lbl });
         if (!c.phone.trim()) return tf("Nomor Kontak 1{suffix} wajib diisi.", { suffix: lbl });
+        if (!c.email.trim()) return tf("Email CP{suffix} wajib diisi.", { suffix: lbl });
+        if (!EMAIL_RE.test(c.email.trim())) return tf("Format Email CP{suffix} tidak valid.", { suffix: lbl });
       }
-      if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email") });
     }
     if (s === 3) {
       if (!form.npwp_name.trim()) {
@@ -1932,13 +1973,19 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 bank_country: b.country,
                 bank_swift_code: b.swiftCode.trim(),
               })),
+          // Alamat tambahan; Alamat Utama ikut di ...form (address_*).
+          addresses: extraAddresses.map((a) => ({
+            ...a,
+            postal_code: a.postal_code.trim(),
+            address: a.address.trim(),
+          })),
           // Email & fax adalah data supplier (satu untuk semua), dikirim dari form.
           // Kontak: mapping kontak (tipe, nama, no HP) + isi kolom legacy dari kontak utama.
           contacts: contacts.map((ct) => ({
             first_name: ct.firstName,
             last_name: ct.lastName,
             contact_type: ct.type,
-            email: "",
+            email: ct.email.trim(),
             phone: ct.phone,
             phone2: ct.phone2,
           })),
@@ -2115,6 +2162,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         step,
         form,
         contacts,
+        extraAddresses,
         banks: banks.map(stripBank),
         rows: rows.map(stripRow),
         docs: Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, stripDoc(v)])),
@@ -2209,7 +2257,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       setStep(d.step);
       // Draf lama bisa masih memilih Tunai, yang sudah tidak tersedia.
       setForm({ ...d.form, payment_method: "Bank Transfer" });
-      setContacts(d.contacts);
+      // Draf sebelum Email CP ada tidak memuat kolomnya.
+      setContacts(d.contacts.map((c) => ({ ...emptyContact(), ...c })));
+      setExtraAddresses((d.extraAddresses ?? []).map((a) => ({ ...emptyExtraAddress(), ...a })));
       // Draf lama (sebelum rekening boleh lebih dari satu) tidak punya kolom
       // ini. Dibaca sebagai satu rekening kosong, bukan dibiarkan undefined.
       setBanks((d.banks ?? [stripBank(emptyBankAccount())]).map((b) => ({ ...emptyBankAccount(), ...b, passbook: null, statement: null })));
@@ -2270,7 +2320,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // takeSnapshot menutup seluruh state di bawah ini; menambahkannya sebagai
     // dependency justru membuat efek ini berjalan tiap render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoring, done, step, form, contacts, rows, docs, otherDocs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
+  }, [restoring, done, step, form, contacts, extraAddresses, rows, docs, otherDocs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
 
   // --- Paksa simpan saat halaman ditinggalkan ---
   //
@@ -2322,7 +2372,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <LanguageToggle />
+            {/* Area staf dikunci ke Bahasa Indonesia (app/internal/layout.tsx),
+                jadi di sana tombol ini tidak berbuat apa-apa. */}
+            {!internal && <LanguageToggle />}
             {/* Penanda tersimpan. Ada supaya keluar dari halaman ini terasa
                 aman — bukan sekadar aman. */}
             {!done && savedAt && (
@@ -2553,12 +2605,36 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                     placeholder={t("Pilih Tipe Supplier")}
                   />
                 </Field>
+                {/* Email resmi perusahaan — satu untuk seluruh supplier. Email
+                    tiap PIC diisi di kartu kontaknya (langkah 2). */}
+                <Field label={t("Email Perusahaan")} required>
+                  <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder={t("mis. info@supplier.co.id")} />
+                </Field>
+              </div>
+
+              {/* Alamat: kartu berulang, sama seperti Objek Pajak (langkah 3)
+                  dan Rekening Bank (langkah 4). Kartu #1 = Alamat Utama. */}
+              <div className="mt-6 flex flex-col gap-4">
+                <div className="rounded-xl border border-jne-border bg-white shadow-sm">
+                  <div className="flex items-center gap-2 rounded-t-xl border-b border-jne-border/50 bg-jne-bg px-4 py-2.5">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-jne-navy text-xs font-bold text-white">1</span>
+                    <span className="text-sm font-semibold text-jne-navy">{t("Alamat Utama")}</span>
+                  </div>
+              <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
                 <Field label={t("Jenis Alamat")} required>
                   <SearchableSelect
                     options={addressTypes.map((x) => ({ value: x.code, label: t(x.name) }))}
                     selected={form.address_type}
                     onSelect={(v) => set("address_type", v)}
                     placeholder={t("Pilih Jenis Alamat")}
+                  />
+                </Field>
+                <Field label={t("Peruntukan Alamat")}>
+                  <SearchableSelect
+                    options={addressPurposes.map((x) => ({ value: x.code, label: t(x.name) }))}
+                    selected={form.address_purpose}
+                    onSelect={(v) => set("address_purpose", v)}
+                    placeholder={t("Opsional")}
                   />
                 </Field>
                 {/* Negara menentukan cara empat kolom di bawahnya diisi.
@@ -2678,6 +2754,37 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   </Field>
                 </div>
               </div>
+                </div>
+
+                {extraAddresses.map((a, i) => (
+                  <ExtraAddressCard
+                    key={i}
+                    nomor={i + 2}
+                    value={a}
+                    onChange={(patch) => setExtraAddress(i, patch)}
+                    onRemove={() => setExtraAddresses((as) => as.filter((_, j) => j !== i))}
+                    addressTypes={addressTypes}
+                    addressPurposes={addressPurposes}
+                    countries={countries}
+                    inputCls={inputCls}
+                    labelCls={labelCls}
+                  />
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => setExtraAddresses((as) => [...as, emptyExtraAddress()])}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-jne-navy/20 py-3 text-sm font-semibold text-jne-navy transition-all duration-200 hover:border-jne-navy/40 hover:bg-jne-navy/5"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                  </svg>
+                  {t("Tambah Alamat")}
+                </button>
+                <p className="-mt-2 text-xs text-zinc-500">
+                  {t("Tambahkan bila ada kantor lain atas nama perusahaan yang sama, mis. alamat penagihan yang berbeda dari alamat pengiriman PO.")}
+                </p>
+              </div>
             </section>
           )}
 
@@ -2723,13 +2830,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   </div>
                 )}
 
-                {/* Fax & Email (satu untuk seluruh supplier) */}
+                {/* Fax (satu untuk seluruh supplier). Email Perusahaan ada di
+                    langkah 1; email tiap kontak di kartunya masing-masing. */}
                 <div className="grid grid-cols-1 gap-4 border-t border-jne-border/50 pt-4 sm:grid-cols-2">
                   <Field label={t("Fax")}>
                     <input className={inputCls} value={form.fax} onChange={(e) => set("fax", e.target.value)} placeholder={t("Opsional")} />
-                  </Field>
-                  <Field label={t("Email")} required>
-                    <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder={t("nama@supplier.co.id")} />
                   </Field>
                 </div>
               </div>
@@ -3344,7 +3449,12 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 <SummaryGroup title={t("1. Data Supplier")}>
                   <SummaryItem label={t("Nama Supplier")} value={fullVendorName} />
                   <SummaryItem label={t("Tipe Supplier")} value={form.record_type} />
+                  <SummaryItem label={t("Email Perusahaan")} value={form.email} />
                   <SummaryItem label={t("Jenis Alamat")} value={form.address_type ? t(addressTypeLabel(form.address_type)) : ""} />
+                  <SummaryItem
+                    label={t("Peruntukan Alamat")}
+                    value={form.address_purpose ? t(addressPurposes.find((p) => p.code === form.address_purpose)?.name ?? form.address_purpose) : ""}
+                  />
                   <SummaryItem label={t("Negara")} value={countryName(form.country)} />
                   <SummaryItem label={t("Provinsi")} value={form.province} />
                   <SummaryItem label={t("Kota/Kabupaten")} value={form.city} />
@@ -3354,6 +3464,26 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   <div className="sm:col-span-2">
                     <SummaryItem label={t("Alamat Lengkap")} value={form.address} />
                   </div>
+                  {extraAddresses.map((a, i) => (
+                    <div key={i} className="sm:col-span-2">
+                      <p className="mb-1 mt-2 text-xs font-semibold uppercase tracking-wide text-jne-navy/70">
+                        {tf("Alamat #{n}", { n: i + 2 })}
+                      </p>
+                      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                        <SummaryItem label={t("Jenis Alamat")} value={a.address_type ? t(addressTypeLabel(a.address_type)) : ""} />
+                        <SummaryItem
+                          label={t("Peruntukan Alamat")}
+                          value={a.address_purpose ? t(addressPurposes.find((p) => p.code === a.address_purpose)?.name ?? a.address_purpose) : ""}
+                        />
+                        <SummaryItem label={t("Negara")} value={countryName(a.country)} />
+                        <SummaryItem label={t("Kota/Kabupaten")} value={[a.city, a.province].filter(Boolean).join(", ")} />
+                        <SummaryItem label={t("Kode Pos")} value={a.postal_code} />
+                        <div className="sm:col-span-2">
+                          <SummaryItem label={t("Alamat Lengkap")} value={[a.address, a.village, a.district].filter(Boolean).join(", ")} />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </SummaryGroup>
 
                 {/* 2. Kontak Supplier */}
@@ -3377,11 +3507,13 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                         <div className="mt-0.5 text-xs text-zinc-500">
                           {ct.phone ? (ct.phone2 ? `${ct.phone} / ${ct.phone2}` : ct.phone) : <span className="text-zinc-300">{t("Belum diisi")}</span>}
                         </div>
+                        <div className="mt-0.5 break-all text-xs text-zinc-500">
+                          {ct.email || <span className="text-zinc-300">{t("Email CP belum diisi")}</span>}
+                        </div>
                       </div>
                     ))}
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <SummaryItem label={t("Email")} value={form.email} />
                     <SummaryItem label={t("Fax")} value={form.fax} />
                   </div>
                 </div>

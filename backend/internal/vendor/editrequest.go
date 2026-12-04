@@ -812,6 +812,37 @@ func currentValueOf(v *model.Vendor, key string) string {
 			}
 		}
 
+	case len(p) == 3 && p[0] == "address":
+		id, err := strconv.Atoi(p[1])
+		if err != nil {
+			return ""
+		}
+		for _, a := range v.Addresses {
+			if a.ID != id {
+				continue
+			}
+			switch p[2] {
+			case "address_type":
+				return a.AddressType
+			case "address_purpose":
+				return a.AddressPurpose
+			case "country":
+				return a.Country
+			case "province":
+				return a.Province
+			case "city":
+				return a.City
+			case "district":
+				return a.District
+			case "village":
+				return a.Village
+			case "postal_code":
+				return a.PostalCode
+			case "address":
+				return a.Address
+			}
+		}
+
 	case len(p) == 3 && p[0] == "mapping":
 		id, err := strconv.Atoi(p[1])
 		if err != nil {

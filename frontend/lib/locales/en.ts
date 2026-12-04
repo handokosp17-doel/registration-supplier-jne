@@ -370,6 +370,15 @@ export const en: Record<string, string> = {
   // frontend, jadi pemeriksa tidak bisa membuktikan pemakaiannya dan harus
   // berhenti melaporkannya sebagai tidak terpakai.
   "Nama Supplier": "Company Name",
+  "Alamat Tambahan": "Additional Address",
+  "Alamat Baru": "New Address",
+  "Kantor Utama": "Main Office",
+  "Kantor Penagihan": "Billing Office",
+  "Kantor Pengiriman": "Shipping Office",
+  "Kantor Pajak": "Tax Office",
+  "Kantor Pembayaran": "Remittance Office",
+  "Kantor Korespondensi": "Correspondence Office",
+  "Kantor Terdaftar": "Registered Office",
   "Tipe Supplier": "Company Type",
   "Jenis Alamat": "Address Type",
   "Alamat Lengkap": "Full Address",
@@ -1083,4 +1092,38 @@ export const en: Record<string, string> = {
   "Berkas untuk \"{doc}\" belum dipilih.": "No file chosen for \"{doc}\".",
   "Dokumen \"{doc}\": Tanggal Berakhir tidak boleh sebelum Tanggal Terbit.":
     "Document \"{doc}\": Expiry Date cannot be before Issue Date.",
+  // Email Perusahaan & Email CP (Data Model 2026-12)
+  "Email Perusahaan": "Company Email",
+  "Email CP": "Contact Email",
+  "Email CP belum diisi": "Contact email not filled in yet",
+  "Email CP{suffix} wajib diisi.": "Contact email{suffix} is required.",
+  "Format Email CP{suffix} tidak valid.": "Contact email{suffix} is not a valid email address.",
+  "Format {label} tidak valid.": "{label} is not a valid email address.",
+  "Email kerja kontak ini — bukan email perusahaan": "This contact's work email — not the company email",
+  "mis. budi.santoso@supplier.co.id": "e.g. budi.santoso@supplier.co.id",
+  "mis. info@supplier.co.id": "e.g. info@supplier.co.id",
+  // Alamat lebih dari satu + Peruntukan Alamat (Data Model 2026-12)
+  "Alamat Utama": "Primary Address",
+  "Alamat #{n}": "Address #{n}",
+  "Alamat #{n}: Kode Pos harus 5 angka.": "Address #{n}: Postal Code must be 5 digits.",
+  "Alamat #{n}: {label} wajib diisi.": "Address #{n}: {label} is required.",
+  "Hapus alamat": "Remove address",
+  "Peruntukan Alamat": "Address Purpose",
+  "Tambah Alamat": "Add Address",
+  "Tambahkan bila ada kantor lain atas nama perusahaan yang sama, mis. alamat penagihan yang berbeda dari alamat pengiriman PO.":
+    "Add one if the same company has another office, e.g. a billing address that differs from the PO delivery address.",
+  // Kolom yang ikut diisi ulang & berkas wajib karena perbaikan (UAT 2026-12)
+  "Ikut diisi ulang": "Refill required",
+  "Ikut diisi ulang karena {field} ditolak — isinya bergantung pada data itu, jadi periksa dan pilih ulang bila perlu.":
+    "Reopened because {field} was rejected — its value depends on that data, so check it and choose again if needed.",
+  "Berkas wajib karena perubahan": "Documents required by your changes",
+  "Data yang Anda ubah tercetak di berkas di bawah ini, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.":
+    "The data you changed is printed on the documents below, so they must be uploaded again — even if the file is the same. Without them the registration cannot be resubmitted.",
+  "Karena {fields} diubah.": "Because {fields} was changed.",
+  "Sudah diunggah": "Uploaded",
+  "Unggah Dokumen": "Upload Document",
+  "Unggah dulu berkas wajib karena perubahan": "Upload the documents required by your changes first",
+  "{n} berkas wajib belum diunggah": "{n} required document(s) not uploaded yet",
+  "Perubahan yang Anda ajukan": "Change you requested",
+  "Ikut diperiksa": "Checked along",
 };

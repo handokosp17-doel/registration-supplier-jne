@@ -67,6 +67,9 @@ var Lists = []List{
 	{Key: "business_type", Label: "Jenis Usaha", CodeLabel: "Nilai", NameIsCode: true},
 	{Key: "address_type", Label: "Jenis Alamat", CodeLabel: "Nilai (ERP)",
 		locked: set("Head Office")},
+	// Peruntukan Alamat (Data Model 2026-12, site purpose di Oracle). Kodenya
+	// istilah Oracle, namanya yang tampil di formulir.
+	{Key: "address_purpose", Label: "Peruntukan Alamat", CodeLabel: "Nilai (ERP)"},
 	{Key: "contact_type", Label: "Tipe Kontak", CodeLabel: "Nilai", NameIsCode: true,
 		locked: set("Finance")},
 	{Key: "document_type", Label: "Jenis Dokumen", CodeLabel: "Nama", NameIsCode: true,

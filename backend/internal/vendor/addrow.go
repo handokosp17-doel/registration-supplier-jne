@@ -39,7 +39,8 @@ const newRowMarker = "baru"
 // newRowKinds membatasi jenis data yang boleh ditambah, beserta kolom yang
 // wajib ada sebelum barisnya boleh dibuat.
 var newRowKinds = map[string][]string{
-	"contact": {"first_name", "contact_type", "phone"},
+	"contact": {"first_name", "contact_type", "phone", "email"},
+	"address": {"address_type", "country", "province", "city", "postal_code", "address"},
 	"bank": {
 		"bank_group", "bank_account_name", "bank_account_number",
 		"bank_currency", "bank_country", "bank_swift_code",
@@ -152,6 +153,8 @@ func NewRowLabel(reviewKey string) string {
 		return "Kontak Baru"
 	case strings.HasPrefix(reviewKey, "bank."):
 		return "Rekening Baru"
+	case strings.HasPrefix(reviewKey, "address."):
+		return "Alamat Baru"
 	default:
 		return "Data Baru"
 	}
@@ -224,6 +227,9 @@ func insertNewRow(tx *sql.Tx, vendorID int, reviewKey string, cols map[string]st
 	case "contact":
 		ringkas, err := insertContactRow(tx, vendorID, cols)
 		return ringkas, 0, err
+	case "address":
+		ringkas, err := insertAddressRow(tx, vendorID, cols)
+		return ringkas, 0, err
 	case "bank":
 		return insertBankRow(tx, vendorID, cols)
 	default:
@@ -239,13 +245,28 @@ func insertContactRow(tx *sql.Tx, vendorID int, cols map[string]string) (string,
 	// nomor yang dipakai sistem lain.
 	if _, err := tx.Exec(`INSERT INTO vendor_contacts
 		(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
-		VALUES ($1,$2,$3,$4,$5,'',$6,$7,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
 		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_contacts WHERE vendor_id = $1), 0))`,
 		vendorID, cols["first_name"], cols["last_name"], full,
-		cols["contact_type"], cols["phone"], cols["phone2"]); err != nil {
+		cols["contact_type"], strings.TrimSpace(cols["email"]), cols["phone"], cols["phone2"]); err != nil {
 		return "", errors.New("Gagal menambahkan kontak baru")
 	}
 	return strings.TrimSpace(full + " · " + cols["contact_type"]), nil
+}
+
+func insertAddressRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, error) {
+	// Di belakang yang sudah ada: urutan kartu alamat tidak boleh bergeser.
+	if _, err := tx.Exec(`INSERT INTO vendor_addresses
+		(vendor_id, address_type, address_purpose, country, province, city, district, village,
+		 postal_code, address, sort_order)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_addresses WHERE vendor_id = $1), 0))`,
+		vendorID, cols["address_type"], cols["address_purpose"], countryOr(cols["country"]),
+		cols["province"], cols["city"], cols["district"], cols["village"],
+		strings.TrimSpace(cols["postal_code"]), strings.TrimSpace(cols["address"])); err != nil {
+		return "", errors.New("Gagal menambahkan alamat baru")
+	}
+	return strings.TrimSpace(cols["address_type"] + " · " + cols["city"]), nil
 }
 
 func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, int, error) {

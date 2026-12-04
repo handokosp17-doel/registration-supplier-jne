@@ -25,6 +25,7 @@ export type OptionList =
   | "country"
   | "business_type"
   | "address_type"
+  | "address_purpose"
   | "contact_type"
   | "document_type"
   | "province"

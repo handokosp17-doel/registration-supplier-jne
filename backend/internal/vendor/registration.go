@@ -202,6 +202,13 @@ func GetMine(c *gin.Context) {
 		return
 	}
 
+	// Berkas yang wajib diunggah ulang karena perbaikan yang sudah disimpan.
+	fixDocs, err := FixDocNeeds(v)
+	if err != nil {
+		httpx.Internal(c, "vendor.GetMine/fixdocs", err)
+		return
+	}
+
 	// Angka kemajuan per tim tidak ikut ke supplier — alasannya di ListMine.
 	v.ReviewStage = 0
 
@@ -217,6 +224,12 @@ func GetMine(c *gin.Context) {
 		"all_open": allOpen,
 		"touched":  touched,
 		"editable": allOpen || len(unlocked) > 0,
+
+		// Kolom yang ikut dibuka karena kolom lain ditolak → nama kolom yang
+		// ditolak itu, untuk kalimat "ikut diisi ulang karena ...".
+		"dependent_of": DependentReasons(v, unlocked),
+		// Berkas yang wajib diunggah karena isian yang diubah (fixdocs.go).
+		"fix_doc_needs": fixDocs,
 
 		// Blok field yang saling bergantung, dipakai untuk menjelaskan kenapa
 		// sebuah kolom ikut terbuka padahal tidak diminta.
@@ -373,6 +386,23 @@ func SubmitMine(c *gin.Context) {
 		}
 
 		if err := requireSupportingDocuments(c, v, unlocked); err != nil {
+			return
+		}
+
+		// Perbaikan yang mengubah isi berkas (nomor NPWP, Status PKP, nomor
+		// atau nama rekening, objek pajak) wajib disertai berkas barunya —
+		// aturan yang sama dengan permintaan ubah data (lihat fixdocs.go).
+		needs, err := FixDocNeeds(v)
+		if err != nil {
+			httpx.Internal(c, "vendor.SubmitMine/fixdocs", err)
+			return
+		}
+		if kurang := pendingFixDocs(needs); kurang != "" {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Perubahan yang Anda simpan mewajibkan berkas terbaru: " + kurang +
+					". Unggah berkasnya di bagian \"Berkas wajib karena perubahan\" sebelum mengirim ulang.",
+				"fix_doc_needs": needs,
+			})
 			return
 		}
 	}

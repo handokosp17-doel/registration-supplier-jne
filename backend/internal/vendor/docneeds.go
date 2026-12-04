@@ -70,10 +70,13 @@ func (n DocNeed) Name() string {
 	return n.DocType + " (rekening " + n.BankLabel + ")"
 }
 
-// bankChangeCols = kolom rekening yang membuat buku rekeningnya tidak lagi
-// membuktikan rekening yang sama. Nama pemilik dan mata uang tidak termasuk:
-// salah ketik nama tidak mengubah rekeningnya.
-var bankChangeCols = []string{"bank_account_number", "bank_group"}
+// bankChangeCols = kolom rekening yang tercetak di buku rekening, sehingga
+// mengubahnya membuat berkas yang tersimpan tidak lagi membuktikan isi barunya.
+//
+// Nama pemilik ikut sejak UAT 2026-12: namanya tercetak di halaman depan buku
+// rekening, dan yang diverifikasi Treasury justru kecocokan nama itu dengan
+// nama supplier. Mata uang tidak termasuk — ia tidak tercetak di bukunya.
+var bankChangeCols = []string{"bank_account_number", "bank_group", "bank_account_name"}
 
 // npwpCardCols = kolom yang tercetak di kartu NPWP. Mengubah salah satunya
 // berarti kartu yang tersimpan tidak lagi membuktikan isi barunya, jadi
@@ -226,6 +229,28 @@ func DocNeedsForChange(v *model.Vendor, usul map[string]string,
 		}
 	}
 
+	// Status PKP berganti: dokumen yang membuktikan status BARU wajib diunggah
+	// — juga bila berkas berjenis itu pernah ada (mis. SPPKP lama dari masa
+	// sebelum supplier dicabut status PKP-nya). Berkas lama itu membuktikan
+	// keadaan dulu, bukan keadaan yang sedang diajukan.
+	if x, ok := usul["vendor.pkp_status"]; ok && strings.TrimSpace(x) != strings.TrimSpace(v.PkpStatus) {
+		for _, s := range RequiredDocSlots(&after) {
+			if s.BankAccountID != nil || (s.DocType != DocSPPKP && s.DocType != DocNonPKP) {
+				continue
+			}
+			ada := false
+			for _, n := range out {
+				if strings.EqualFold(n.DocType, s.DocType) && n.Owner == "" {
+					ada = true
+				}
+			}
+			if d := findDoc(v, s.DocType, nil); !ada && d != nil {
+				out = append(out, DocNeed{DocType: s.DocType, ReplaceDocID: d.ID,
+					Because: []string{"vendor.pkp_status"}})
+			}
+		}
+	}
+
 	// Kartu NPWP: hanya bila kartunya sudah ada dan isinya memang berganti.
 	// Vendor yang belum punya kartu NPWP sudah ditangani slot wajib di atas.
 	if d := findDoc(v, "NPWP", nil); d != nil {
@@ -294,7 +319,16 @@ func newBankRows(usul map[string]string) []string {
 
 // findDoc mencari baris dokumen berjenis docType milik vendor (bank nil) atau
 // milik satu rekening.
+//
+// Dokumen rekening yang BELUM terikat ke rekening mana pun (data lama, hasil
+// impor) dianggap milik rekening itu bila vendornya hanya punya satu rekening
+// — tidak ada rekening lain yang mungkin memilikinya. Tanpa ini, mengganti
+// bank grup menambah buku rekening kedua di samping yang lama, dan Treasury
+// memeriksa dua berkas untuk satu rekening, salah satunya sudah tidak berlaku.
+// Dengan lebih dari satu rekening pemiliknya tidak bisa dipastikan, jadi
+// berkas lama tidak disentuh.
 func findDoc(v *model.Vendor, docType string, bank *int) *model.VendorDocument {
+	var lepas *model.VendorDocument
 	for i := range v.Documents {
 		d := &v.Documents[i]
 		if !strings.EqualFold(strings.TrimSpace(d.DocType), strings.TrimSpace(docType)) {
@@ -303,6 +337,12 @@ func findDoc(v *model.Vendor, docType string, bank *int) *model.VendorDocument {
 		if bank == nil || (d.BankAccountID != nil && *d.BankAccountID == *bank) {
 			return d
 		}
+		if d.BankAccountID == nil && lepas == nil {
+			lepas = d
+		}
+	}
+	if lepas != nil && len(v.BankAccounts) == 1 && v.BankAccounts[0].ID == *bank {
+		return lepas
 	}
 	return nil
 }

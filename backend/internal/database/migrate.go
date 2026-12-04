@@ -407,7 +407,33 @@ ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEF
 UPDATE vendor_contacts
 SET first_name = split_part(name, ' ', 1),
     last_name  = ltrim(substr(name, length(split_part(name, ' ', 1)) + 1))
-WHERE first_name = '' AND name <> '';`
+WHERE first_name = '' AND name <> '';
+
+-- Alamat lebih dari satu (Data Model 2026-12): satu supplier bisa punya kantor
+-- lain atas nama perusahaan yang sama, mis. alamat penagihan yang berbeda dari
+-- alamat kirim PO.
+--
+-- Alamat Utama TETAP di kolom vendors (address_type, address, country, ...):
+-- email, ringkasan, Vendor Master, dan seluruh jalur perbaikan membacanya dari
+-- sana. Tabel ini hanya memuat alamat tambahan — kartu #2 dan seterusnya —
+-- jadi registrasi lama tidak perlu dipindahkan sama sekali.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS address_purpose TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS vendor_addresses (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	address_type TEXT NOT NULL DEFAULT '',
+	address_purpose TEXT NOT NULL DEFAULT '',
+	country TEXT NOT NULL DEFAULT 'ID',
+	province TEXT NOT NULL DEFAULT '',
+	city TEXT NOT NULL DEFAULT '',
+	district TEXT NOT NULL DEFAULT '',
+	village TEXT NOT NULL DEFAULT '',
+	postal_code TEXT NOT NULL DEFAULT '',
+	address TEXT NOT NULL DEFAULT '',
+	sort_order INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_vendor_addresses_vendor ON vendor_addresses (vendor_id, sort_order, id);`
 
 // ---------- Alur persetujuan ----------
 

@@ -389,7 +389,7 @@ func kasusNegatif() []kasusUji {
 		{"Kode Pos berhuruf", v("Kode Pos", "1392A"), "Kode Pos harus 5 angka", false},
 		{"Alamat Lengkap terlalu pendek", v("Alamat Lengkap", "Jl"), "Alamat Lengkap minimal 5 karakter", false},
 		{"Email tanpa @", v("Email", "finance.uji.co.id"), "Format email tidak valid", false},
-		{"Email kosong", v("Email", ""), "Email wajib diisi", false},
+		{"Email kosong", v("Email", ""), "Email Perusahaan wajib diisi", false},
 		{"Business Relationship kosong", v(KolomHubungan, ""), "Business Relationship wajib diisi", false},
 		{"Business Relationship tidak dikenal", v(KolomHubungan, "Preferred"), "tidak dikenal", false},
 		{"Payment Terms bukan jumlah hari", v(KolomPaymentTerms, "30 hari kerja"), "bukan jumlah hari", false},
@@ -615,5 +615,20 @@ func TestTulisBerkasNegatifUAT(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("berkas UAT: %s (%d kasus negatif + 1 vendor sah)", out, n)
+	}
+}
+
+// Email CP: berkas lama tanpa kolom itu tetap bisa diimpor (memakai Email
+// Perusahaan), sedangkan Email CP yang diisi menang atas Email Perusahaan.
+func TestEmailKontakJatuhKeEmailPerusahaan(t *testing.T) {
+	vendor := map[string]string{"Email": " info@pt.co.id "}
+	if got := emailKontak(map[string]string{}, vendor); got != "info@pt.co.id" {
+		t.Errorf("Email CP kosong: dapat %q, mau Email Perusahaan", got)
+	}
+	if got := emailKontak(map[string]string{"Email": "budi@pt.co.id"}, vendor); got != "budi@pt.co.id" {
+		t.Errorf("Email CP terisi: dapat %q", got)
+	}
+	if kanonik(SheetContact, KolomEmailCP) != "Email" {
+		t.Errorf("judul %q harus dibaca sebagai kolom Email", KolomEmailCP)
 	}
 }

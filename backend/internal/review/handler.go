@@ -142,6 +142,10 @@ func Get(c *gin.Context) {
 		// Menolaknya membatalkan edit itu (lihat vendor/staffedit_undo.go),
 		// jadi panel menyebutnya sebelum verifikator memutuskan.
 		"staff_edit_keys": vendor.StaffEditKeys(v.ID),
+		// Kolom yang ikut dibuka untuk supplier bila sebuah field/kolom
+		// ditolak (kota → kecamatan, kelurahan, kode pos). Lihat
+		// vendor/dependents.go.
+		"field_dependents": vendor.DependentsPreview(v, fields),
 
 		// Kunci field yang sedang diajukan perubahannya dan belum diputuskan.
 		//
@@ -466,12 +470,14 @@ func settleFinal(tx *sql.Tx, v *model.Vendor, allFields []model.FieldRef,
 		return finalResult{}, err
 	}
 
-	// Field yang ditolak dibuka untuk supplier, lengkap dengan anggota bloknya.
-	// Daftar ini yang menentukan kolom mana yang bisa diisi di portal supplier —
-	// dan bertahan sampai registrasi dikirim ulang, jadi supplier boleh menyimpan
-	// perbaikannya berkali-kali tanpa kolomnya menghilang.
+	// Field yang ditolak dibuka untuk supplier, bersama kolom yang isinya
+	// bergantung padanya (kota ditolak → kecamatan, kelurahan, kode pos ikut
+	// diisi ulang; lihat vendor.DependentsOf). Daftar ini yang menentukan kolom
+	// mana yang bisa diisi di portal supplier — dan bertahan sampai registrasi
+	// dikirim ulang, jadi supplier boleh menyimpan perbaikannya berkali-kali
+	// tanpa kolomnya menghilang.
 	if finalStatus == workflow.StatusRejected {
-		opened, err := vendor.Unlock(tx, id, rejectedKeys(allFields, decisions), vendor.UnlockRejected, nil)
+		opened, err := vendor.UnlockForRejection(tx, v, rejectedKeys(allFields, decisions))
 		if err != nil {
 			return finalResult{}, err
 		}

@@ -567,7 +567,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 				(vendor_id, name, first_name, last_name, contact_type, email, phone, phone2, sort_order)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			id, penuh, strings.TrimSpace(ct["First Name"]), strings.TrimSpace(ct["Last Name"]),
-			ct["Contact Type"], d["Email"], ct["Phone"], ct["Phone 2"], i); err != nil {
+			ct["Contact Type"], emailKontak(ct, d), ct["Phone"], ct["Phone 2"], i); err != nil {
 			return 0, err
 		}
 	}
@@ -696,4 +696,14 @@ func contoh(res Result) []gin.H {
 		})
 	}
 	return out
+}
+
+// emailKontak = Email CP kontak ini, atau Email Perusahaan bila kolomnya kosong
+// (berkas lama, atau kontak dari kolom Vendor Master) — sama dengan yang
+// diperiksa periksaKontak.
+func emailKontak(ct, vendorData map[string]string) string {
+	if e := strings.TrimSpace(ct["Email"]); e != "" {
+		return e
+	}
+	return strings.TrimSpace(vendorData["Email"])
 }

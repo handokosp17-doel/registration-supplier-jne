@@ -257,6 +257,15 @@ func CanEditField(unlocked map[string]string, allOpen bool, fixKey string) bool 
 	if _, ok := unlocked[fixKey]; ok {
 		return true
 	}
+	// Kode tiga huruf bank (bank_code3) tidak pernah tampil sebagai kolom; ia
+	// dikirim layar berpasangan dengan Bank Grup (withPairedBankCode). Saat
+	// verifikator menolak kolom Bank Grup saja, yang terbuka hanya
+	// bank.4.bank_group — dan pasangannya membuat seluruh simpanan ditolak
+	// dengan "Data ini tidak sedang terbuka", padahal supplier justru sedang
+	// memperbaiki kolom yang diminta (ditemukan saat uji UAT 2026-12).
+	if strings.HasSuffix(fixKey, ".bank_code3") {
+		return CanEditField(unlocked, allOpen, strings.TrimSuffix(fixKey, ".bank_code3")+".bank_group")
+	}
 	key := reviewKeyOf(fixKey)
 	if key == "" {
 		return false

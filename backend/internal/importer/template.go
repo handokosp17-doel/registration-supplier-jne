@@ -140,8 +140,10 @@ func susunLembar() []lembarTpl {
 				{judul: "Nama Belakang", rule: "contact.last_name", contoh: "Nurdin", ket: " "},
 				{judul: KolomNomorKontak1, rule: "contact.phone", contoh: "082129384738", ket: " "},
 				{judul: KolomNomorKontak2, rule: "contact.phone2", ket: " "},
+				{judul: KolomEmailCP, rule: "contact.email", contoh: "joko@contoh.co.id",
+					ket: "Email kerja kontak ini. Kosong = memakai Email Perusahaan di sheet Vendor Master."},
 			},
-			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales", "Dedi", "Setyawan", "08352374848", ""}},
+			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales", "Dedi", "Setyawan", "08352374848", "", "dedi@contoh.co.id"}},
 		},
 		{
 			sheet: SheetTax,

@@ -45,7 +45,7 @@ import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/Do
 import { useI18n } from "@/lib/i18n";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
-import { fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
+import { ADDRESS_REGION_COLUMNS, addressRegionRole, fixKeysOf, isOverrideColumn, staffColumnsOf } from "@/lib/fieldColumns";
 import { kodeBoqApplies } from "@/lib/taxObjects";
 import { currentValue, ADDRESS_KEYS } from "../app/supplier/registrations/[id]/fieldKeys";
 import { FieldRef, Vendor } from "@/lib/types";
@@ -263,6 +263,22 @@ export default function StaffFieldFix({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {shownColumns.map(({ col, label }) => {
             const fk = `${field.key}.${col}`;
+            // Alamat tambahan di Indonesia: wilayah dipilih bertingkat.
+            const region = addressRegionRole(field.key, col, valueOf(`${field.key}.country`));
+            if (region === "follower") return null;
+            if (region === "lead") {
+              return (
+                <div key={col} className="sm:col-span-2">
+                  <AddressEditor
+                    prefix={field.key}
+                    values={Object.fromEntries(
+                      ADDRESS_REGION_COLUMNS.map((c) => [`${field.key}.${c}`, valueOf(`${field.key}.${c}`)])
+                    )}
+                    onChange={write}
+                  />
+                </div>
+              );
+            }
             const rule = ruleFor(fk);
             const err = fk in draft ? validateValue(rule, valueOf(fk)) : null;
             return (

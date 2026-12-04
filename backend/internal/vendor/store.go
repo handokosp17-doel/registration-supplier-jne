@@ -18,7 +18,7 @@ import (
 
 const selectVendors = `
 SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_category,
-       v.address_type, v.address, v.country, v.province, v.city, v.district, v.village, v.postal_code,
+       v.address_type, v.address_purpose, v.address, v.country, v.province, v.city, v.district, v.village, v.postal_code,
        v.contact_name, v.contact_type, v.email, v.phone, v.mobile, v.fax, v.primary_contact,
        v.npwp_name, v.npwp_address, v.npwp_16, v.npwp_nitku, v.pkp_status,
        v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency, v.bank_country,
@@ -122,6 +122,12 @@ SELECT vendor_id, id, first_name, last_name, name, contact_type, email, phone, p
 FROM vendor_contacts
 ORDER BY vendor_id, sort_order, id`
 
+const selectAddresses = `
+SELECT vendor_id, id, address_type, address_purpose, country, province, city, district, village,
+       postal_code, address
+FROM vendor_addresses
+ORDER BY vendor_id, sort_order, id`
+
 const selectBankAccounts = `
 SELECT vendor_id, id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
        bank_currency, bank_country, bank_swift_code
@@ -205,6 +211,9 @@ func LoadAll() ([]model.Vendor, error) {
 	if err := attachContacts(index); err != nil {
 		return nil, err
 	}
+	if err := attachAddresses(index); err != nil {
+		return nil, err
+	}
 	if err := attachBankAccounts(index); err != nil {
 		return nil, err
 	}
@@ -231,6 +240,9 @@ func LoadByID(id int) (*model.Vendor, error) {
 		return nil, err
 	}
 	if err := attachContacts(index); err != nil {
+		return nil, err
+	}
+	if err := attachAddresses(index); err != nil {
 		return nil, err
 	}
 	if err := attachBankAccounts(index); err != nil {
@@ -408,7 +420,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 	var v model.Vendor
 	err := scan(
 		&v.ID, &v.RegistrationNo, &v.VendorName, &v.RecordType, &v.VendorTaxCategory,
-		&v.AddressType, &v.Address, &v.Country, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
+		&v.AddressType, &v.AddressPurpose, &v.Address, &v.Country, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
 		&v.ContactName, &v.ContactType, &v.Email, &v.Phone, &v.Mobile, &v.Fax, &v.PrimaryContact,
 		&v.NpwpName, &v.NpwpAddress, &v.Npwp16, &v.NpwpNitku, &v.PkpStatus,
 		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency, &v.BankCountry,
@@ -422,6 +434,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 	)
 	// Slice diinisialisasi agar JSON-nya berupa [] dan bukan null.
 	v.Contacts = []model.Contact{}
+	v.Addresses = []model.VendorAddress{}
 	v.Mappings = []model.TaxMapping{}
 	v.BankAccounts = []model.BankAccount{}
 	v.Documents = []model.VendorDocument{}
@@ -480,6 +493,27 @@ func attachContacts(index map[int]*model.Vendor) error {
 		}
 		if v, ok := index[vendorID]; ok {
 			v.Contacts = append(v.Contacts, ct)
+		}
+	}
+	return rows.Err()
+}
+
+func attachAddresses(index map[int]*model.Vendor) error {
+	rows, err := database.DB.Query(selectAddresses)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var vendorID int
+		var a model.VendorAddress
+		if err := rows.Scan(&vendorID, &a.ID, &a.AddressType, &a.AddressPurpose, &a.Country, &a.Province,
+			&a.City, &a.District, &a.Village, &a.PostalCode, &a.Address); err != nil {
+			return err
+		}
+		if v, ok := index[vendorID]; ok {
+			v.Addresses = append(v.Addresses, a)
 		}
 	}
 	return rows.Err()

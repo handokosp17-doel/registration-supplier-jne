@@ -158,7 +158,7 @@ func reviewKeyOfChange(key string) string {
 	switch {
 	case len(parts) == 2 && (parts[0] == "vendor" || parts[0] == "document"):
 		return key
-	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping" || parts[0] == "bank"):
+	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping" || parts[0] == "bank" || parts[0] == "address"):
 		return parts[0] + "." + parts[1]
 	default:
 		return ""

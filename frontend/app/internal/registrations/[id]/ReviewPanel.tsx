@@ -383,6 +383,7 @@ export default function ReviewPanel({
                     fixNeedsApproval={data.correction_needs_approval ?? true}
                     pendingFix={pendingFix.has(f.key)}
                     staffEditBy={staffEdits[f.key]}
+                    dependents={data.field_dependents ?? {}}
                     onFixed={(pesan) => {
                       if (pesan) setInfo(pesan);
                       onDecided();
@@ -780,6 +781,7 @@ function FieldRow({
   fixNeedsApproval,
   pendingFix,
   staffEditBy,
+  dependents,
   onFixed,
   onSessionExpired,
 }: {
@@ -797,6 +799,8 @@ function FieldRow({
   pendingFix: boolean;
   /** Pengedit, bila data ini sedang dicek ulang karena edit tim internal. */
   staffEditBy?: string;
+  /** Field/kolom → kolom yang ikut dibuka untuk supplier bila ia ditolak. */
+  dependents: Record<string, { key: string; label: string }[]>;
   onFixed: (message: string) => void;
   onSessionExpired: () => void;
   mine: boolean;
@@ -825,6 +829,20 @@ function FieldRow({
       ? { status: otherDecision.status, note: otherDecision.note }
       : undefined;
   const rejected = shown?.status === "rejected";
+
+  // Kolom yang ikut dibuka bila penolakan ini disimpan. Baris majemuk
+  // ditolak per kolom; menolak barisnya utuh (tanpa centang) sudah membuka
+  // seluruh kolomnya, jadi tidak ada yang "ikut".
+  const dicentang = decision?.columns ?? [];
+  const sumber = columnsOf(field.key).length > 0 ? dicentang.map((c) => `${field.key}.${c}`) : [field.key];
+  const ikutDibuka = Array.from(
+    new Map(
+      sumber
+        .flatMap((k) => dependents[k] ?? [])
+        .filter((d) => !dicentang.some((c) => d.key === `${field.key}.${c}`))
+        .map((d) => [d.key, d.label] as const)
+    ).values()
+  );
   const approved = shown?.status === "approved";
   const canEdit = mine && editable && !locked;
 
@@ -1037,6 +1055,17 @@ function FieldRow({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Kolom yang IKUT dibuka untuk supplier. Menolak kota tanpa membuka
+          kecamatan dan kelurahannya menghasilkan alamat yang tidak ada, jadi
+          server membukanya sendiri — dan verifikator perlu tahu itu sebelum
+          memutuskan. */}
+      {rejected && canEdit && ikutDibuka.length > 0 && (
+        <p className="mt-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-[11px] leading-relaxed text-warning-900">
+          <span className="font-semibold">Ikut dibuka untuk supplier: </span>
+          {ikutDibuka.join(", ")} — isinya bergantung pada yang ditolak, jadi supplier akan mengisinya ulang.
+        </p>
       )}
 
       {rejected && canEdit && (

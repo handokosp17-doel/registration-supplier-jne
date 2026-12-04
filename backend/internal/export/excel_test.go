@@ -20,6 +20,8 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 
 	v := model.Vendor{RegistrationNo: "REG-2026-00096", VendorCode: "V06108", VendorName: "PT XELARO KARSA SOLUSI"}
 	v.Contacts = []model.Contact{{FirstName: "Dodi", Phone: "08159541986"}}
+	v.AddressType = "Head Office"
+	v.Addresses = []model.VendorAddress{{AddressType: "Branch Office", AddressPurpose: "Billing Office", City: "Bandung"}}
 	v.Mappings = []model.TaxMapping{{TaxCategory: "Badan"}}
 	v.BankAccounts = []model.BankAccount{{AccountNo: "5375677706"}}
 	v.Documents = []model.VendorDocument{
@@ -27,11 +29,18 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 	}
 	vs := []model.Vendor{v}
 	for _, tulis := range []func([]model.Vendor) error{
-		w.writeVendorMaster, w.writeContacts, w.writeTaxMapping, w.writeBankAccounts, w.writeDocuments,
+		w.writeVendorMaster, w.writeAddresses, w.writeContacts, w.writeTaxMapping, w.writeBankAccounts,
+		w.writeDocuments,
 	} {
 		if err := tulis(vs); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// Sheet Address: Alamat Utama dulu (ditandai), lalu alamat tambahan.
+	if rows, _ := f.GetRows("Address"); len(rows) != 3 || rows[1][4] != "Head Office" ||
+		rows[2][4] != "Branch Office" || rows[2][6] != "Billing Office" || rows[1][len(rows[1])-1] != "Ya" {
+		t.Errorf("sheet Address: %q", rows)
 	}
 
 	mau := map[string][]string{
@@ -40,8 +49,11 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 			"Kode Pos", "Alamat Lengkap", "Fax", "Email", "Payment Terms", "Nama Sesuai NPWP", "NPWP 16 Digit/TIN",
 			"NITKU", "Alamat NPWP", "Status PKP", "Aging Supplier", "Tanggal Registrasi Dibuat",
 			"Tanggal Pengajuan Pertama", "Tanggal Pengajuan Terakhir", "Tanggal Disetujui"},
+		"Address": {"Nomor Registrasi", "Supplier ID", "Nama Supplier", "No", "Address Name", "Jenis Alamat",
+			"Peruntukan Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa",
+			"Kode Pos", "Alamat Lengkap", "Alamat Utama"},
 		"Contact Person": {"Nomor Registrasi", "Supplier ID", "Nama Supplier", "No", "Tipe Kontak", "Nama Depan",
-			"Nama Belakang", "Nomor Kontak 1", "Nomor Kontak 2", "Kontak Utama"},
+			"Nama Belakang", "Nomor Kontak 1", "Nomor Kontak 2", "Email CP", "Kontak Utama"},
 		"Vendor Tax": {"Nomor Registrasi", "Supplier ID", "Nama Supplier", "No", "Subjek Pajak Supplier",
 			"Jenis Transaksi Pajak", "Objek Pajak Supplier", "Kualifikasi/Kondisi Kontruksi", "Keterangan",
 			"Sertifikat Khusus Pajak", "Kode Pajak dalam BOQ", "Tarif PPh", "Kategori PPh"},

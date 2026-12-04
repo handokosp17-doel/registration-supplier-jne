@@ -53,7 +53,9 @@ func TestDocNeedsForChange(t *testing.T) {
 		}, DocPassbook + "|bank.baru1"},
 		{"nomor rekening diganti", map[string]string{"bank.7.bank_account_number": "654321"},
 			DocPassbook + "|bank.7"},
-		{"nama pemilik rekening diganti", map[string]string{"bank.7.bank_account_name": "PT Lain"}, ""},
+		// Nama pemilik tercetak di buku rekening (UAT 2026-12).
+		{"nama pemilik rekening diganti", map[string]string{"bank.7.bank_account_name": "PT Lain"},
+			DocPassbook + "|bank.7"},
 	}
 	for _, k := range kasus {
 		got := namaKebutuhan(DocNeedsForChange(vendorUji(), k.usul, refs, provs))
@@ -146,5 +148,44 @@ func TestCorrectionDocNeedsNewDoc(t *testing.T) {
 	}
 	if len(ns) != 1 || ns[0].New || ns[0].Key != "document.1" {
 		t.Fatalf("nama NPWP diganti: dapat %+v", ns)
+	}
+}
+
+// Status PKP berganti ke status yang berkasnya PERNAH ada: berkas lama itu
+// membuktikan keadaan dulu, jadi wajib diganti — bukan dianggap sudah beres.
+func TestDocNeedPkpStatusMenuntutBerkasBaru(t *testing.T) {
+	v := vendorUji()
+	v.PkpStatus = "PKP"
+	v.Documents = append(v.Documents, model.VendorDocument{ID: 9, DocType: DocSPPKP, StoredName: "g"})
+
+	ns := DocNeedsForChange(v, map[string]string{"vendor.pkp_status": "Non-PKP"}, nil, nil)
+	if len(ns) != 1 || ns[0].DocType != DocNonPKP || ns[0].ReplaceDocID != 4 {
+		t.Fatalf("mau Surat Keterangan Non PKP mengganti dokumen 4, dapat %+v", ns)
+	}
+
+	// Sebaliknya: Non-PKP ke PKP tanpa SPPKP sama sekali → slot baru.
+	ns = DocNeedsForChange(vendorUji(), map[string]string{"vendor.pkp_status": "PKP"}, nil, nil)
+	if len(ns) != 1 || ns[0].DocType != DocSPPKP || ns[0].ReplaceDocID != 0 {
+		t.Fatalf("mau SPPKP baru, dapat %+v", ns)
+	}
+}
+
+// Buku rekening lama yang belum terikat rekening (data impor) diganti, bukan
+// ditambah berkas kedua — selama vendornya hanya punya satu rekening.
+func TestBukuRekeningLepasDiganti(t *testing.T) {
+	v := vendorUji()
+	v.Documents[4].BankAccountID = nil // buku rekening #5 tanpa pemilik
+	ns := DocNeedsForChange(v, map[string]string{"bank.7.bank_group": "MANDIRI"}, nil, nil)
+	if len(ns) != 1 || ns[0].ReplaceDocID != 5 {
+		t.Fatalf("buku rekening lama (5) harus diganti, dapat %+v", ns)
+	}
+
+	// Dua rekening: pemilik berkas lepas tidak pasti, jadi tidak diganti.
+	v.BankAccounts = append(v.BankAccounts, model.BankAccount{ID: 8, BankGroup: "BRI", AccountNo: "1"})
+	ns = DocNeedsForChange(v, map[string]string{"bank.7.bank_group": "MANDIRI"}, nil, nil)
+	for _, n := range ns {
+		if n.ReplaceDocID == 5 {
+			t.Fatalf("dengan dua rekening berkas lepas tidak boleh diganti: %+v", n)
+		}
 	}
 }

@@ -63,6 +63,20 @@ export interface TaxMapping {
 }
 
 // Contact person (mapping): 1-3 kontak per vendor. Kontak pertama = kontak utama.
+/** Alamat TAMBAHAN (kartu #2 dst.). Alamat Utama = kolom address_* di Vendor. */
+export interface VendorAddress {
+  id: number;
+  address_type: string;
+  address_purpose: string;
+  country: string;
+  province: string;
+  city: string;
+  district: string;
+  village: string;
+  postal_code: string;
+  address: string;
+}
+
 export interface Contact {
   id: number;
   first_name: string;
@@ -137,6 +151,8 @@ export interface Vendor {
   record_type: string;
   vendor_tax_category: string;
   address_type: string;
+  /** Peruntukan Alamat Utama (opsional). */
+  address_purpose?: string;
   address: string;
   /** Kode ISO 3166-1 alpha-2; menentukan cabang pengisian wilayah. */
   country: string;
@@ -201,6 +217,8 @@ export interface Vendor {
   validity_set_by: string;
   validity_set_at: string | null;
   contacts: Contact[];
+  /** Alamat tambahan; registrasi dari server lama bisa tidak memuatnya. */
+  addresses?: VendorAddress[];
   mappings: TaxMapping[];
   bank_accounts: BankAccount[];
   documents: VendorDocument[];
@@ -526,6 +544,7 @@ export type OptionSource =
   | "country"
   | "currency"
   | "address_type"
+  | "address_purpose"
   | "contact_type"
   | "pph"
   | "provision";
@@ -737,13 +756,31 @@ export interface ChangeLogEntry {
 }
 
 /** Asal terbukanya sebuah field untuk diedit supplier. */
-export type UnlockReason = "rejected" | "requested" | "block";
+//
+// "dependent" = ikut dibuka karena kolom yang menjadi dasarnya ditolak (kota
+// ditolak → kecamatan, kelurahan, kode pos ikut diisi ulang). Lihat
+// backend/internal/vendor/dependents.go.
+export type UnlockReason = "rejected" | "requested" | "block" | "dependent";
 
 export const UNLOCK_LABEL: Record<UnlockReason, string> = {
   rejected: "Perlu diperbaiki",
   requested: "Perubahan yang Anda ajukan",
   block: "Ikut diperiksa",
+  dependent: "Ikut diisi ulang",
 };
+
+/** Berkas yang wajib diunggah karena perbaikan yang sudah disimpan (fixdocs.go). */
+export interface FixDocNeed {
+  doc_type: string;
+  /** Baris dokumen yang berkasnya diganti; 0 = unggah baru. */
+  document_id: number;
+  bank_account_id?: number;
+  bank_label?: string;
+  because: string[];
+  because_labels: string[];
+  /** true = berkasnya sudah diunggah setelah data penyebabnya diubah. */
+  done: boolean;
+}
 
 // Field mana dari FieldRef.key yang bisa diperbaiki sendiri oleh supplier lewat form teks.
 // Dokumen ditangani terpisah (harus upload ulang file).

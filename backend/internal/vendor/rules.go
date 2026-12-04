@@ -110,6 +110,8 @@ var (
 	// Huruf kecil diterima: disimpan sebagai huruf besar oleh NormalizeSwift.
 	reSwift = regexp.MustCompile(`(?i)^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$`)
 	reEmail = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	// Kode pos lintas negara: Indonesia 5 angka, negara lain bisa memuat huruf.
+	rePostal = regexp.MustCompile(`^[A-Za-z0-9 -]+$`)
 	// Angka persen, koma atau titik desimal, boleh diakhiri tanda %.
 	reRatePercent = regexp.MustCompile(`^\d{1,3}([.,]\d{1,4})?\s*%?$`)
 )
@@ -170,6 +172,11 @@ var rules = map[string]*FieldRule{
 		Label: "Jenis Alamat", Input: InputSelect, Required: true,
 		Source: "address_type", list: "address_type",
 	},
+	"vendor.address_purpose": {
+		// Data Model 2026-12: Peruntukan Alamat, opsional.
+		Label: "Peruntukan Alamat", Input: InputSelect,
+		Source: "address_purpose", list: "address_purpose",
+	},
 	"vendor.address": {
 		Label: "Alamat Lengkap", Input: InputTextarea, Required: true, MaxLen: 255, MinLen: 5,
 		Hint: "Nama jalan, nomor, RT/RW. Kelurahan dan kecamatan diisi di kolomnya sendiri.",
@@ -190,8 +197,10 @@ var rules = map[string]*FieldRule{
 		Label: "Kode Pos", Input: InputDigits, Required: true, MaxLen: 5, MinLen: 5,
 		pattern: reDigits, patErr: "Kode Pos harus 5 angka",
 	},
+	// Email resmi perusahaan (Data Model: Email Perusahaan, satu per supplier).
+	// Email tiap PIC tinggal di kontaknya sendiri — contact.email.
 	"vendor.email": {
-		Label: "Email", Input: InputEmail, Required: true, MaxLen: 120,
+		Label: "Email Perusahaan", Input: InputEmail, Required: true, MaxLen: 120,
 		pattern: reEmail, patErr: "Format email tidak valid",
 	},
 	"vendor.fax": {
@@ -285,6 +294,42 @@ var rules = map[string]*FieldRule{
 		Hint: "Kode SWIFT/BIC bank sesuai buku rekening, mis. CENAIDJA (BCA).",
 	},
 
+	// ---------- Alamat tambahan (per alamat, kartu #2 dst.) ----------
+	//
+	// Kolomnya sama dengan Alamat Utama (vendor.address_*). Kode Pos tidak
+	// dipatok 5 angka: alamat tambahan boleh di luar negeri, dan formulir
+	// sudah membatasi 5 angka untuk alamat di Indonesia.
+	"address.address_type": {
+		Label: "Jenis Alamat", Input: InputSelect, Required: true,
+		Source: "address_type", list: "address_type",
+	},
+	"address.address_purpose": {
+		Label: "Peruntukan Alamat", Input: InputSelect,
+		Source: "address_purpose", list: "address_purpose",
+	},
+	"address.country": {
+		Label: "Negara", Input: InputSelect, Required: true, Source: SourceCountry,
+	},
+	"address.province": {
+		Label: "Provinsi", Input: InputSelect, Required: true, Source: SourceProvince,
+	},
+	"address.city": {
+		Label: "Kota/Kabupaten", Input: InputSelect, Required: true, Source: SourceCity,
+	},
+	"address.district": {
+		Label: "Kecamatan", Input: InputSelect, Source: SourceDistrict,
+	},
+	"address.village": {
+		Label: "Kelurahan/Desa", Input: InputSelect, Source: SourceVillage,
+	},
+	"address.postal_code": {
+		Label: "Kode Pos", Input: InputText, Required: true, MaxLen: 12, MinLen: 3,
+		pattern: rePostal, patErr: "Kode Pos hanya boleh berisi huruf, angka, spasi, dan tanda hubung",
+	},
+	"address.address": {
+		Label: "Alamat Lengkap", Input: InputTextarea, Required: true, MaxLen: 255, MinLen: 5,
+	},
+
 	// ---------- Contact person ----------
 	"contact.first_name": {
 		Label: "Nama Depan", Input: InputText, Required: true, MaxLen: 60,
@@ -307,6 +352,12 @@ var rules = map[string]*FieldRule{
 	"contact.phone2": {
 		Label: "Nomor Kontak 2", Input: InputDigits, MaxLen: 15,
 		pattern: reDigits, patErr: "Nomor kontak hanya boleh berisi angka",
+	},
+	"contact.email": {
+		// Data Model: Email CP — wajib untuk setiap contact person. Berbeda dari
+		// Email Perusahaan (vendor.email) yang satu untuk seluruh supplier.
+		Label: "Email CP", Input: InputEmail, Required: true, MaxLen: 120,
+		pattern: reEmail, patErr: "Format email tidak valid",
 	},
 
 	// ---------- Objek pajak ----------
@@ -414,6 +465,16 @@ func OrderedFixKeys[T any](fields map[string]T) []string {
 	return keys
 }
 
+// IsRowKind menjawab apakah awalan key menunjuk data majemuk — baris yang
+// bisa lebih dari satu per vendor, dengan key <jenis>.<id>.<kolom>.
+func IsRowKind(kind string) bool {
+	switch kind {
+	case "contact", "mapping", "bank", "address":
+		return true
+	}
+	return false
+}
+
 // ruleKeyOf menerjemahkan key perbaikan menjadi key kanonik pada tabel rules.
 //
 //	vendor.address       → vendor.address
@@ -424,7 +485,7 @@ func ruleKeyOf(fixKey string) string {
 	switch {
 	case len(parts) == 2 && parts[0] == "vendor":
 		return fixKey
-	case len(parts) == 3 && (parts[0] == "contact" || parts[0] == "mapping" || parts[0] == "bank"):
+	case len(parts) == 3 && IsRowKind(parts[0]):
 		return parts[0] + "." + parts[2]
 	default:
 		return ""
@@ -473,6 +534,8 @@ func FieldLabel(v *model.Vendor, key string) string {
 		return "Rekening Bank"
 	case strings.HasPrefix(key, "contact."):
 		return "Contact Person"
+	case strings.HasPrefix(key, "address."):
+		return "Alamat Tambahan"
 	case strings.HasPrefix(key, "mapping."):
 		return "Objek Pajak"
 	case strings.HasPrefix(key, "document."):
