@@ -28,6 +28,7 @@ var vendorEditableColumns = map[string]bool{
 	"vendor_name": true, "record_type": true, "address_type": true, "address": true,
 	"country": true, "province": true, "city": true, "district": true, "village": true,
 	"postal_code": true, "email": true, "fax": true,
+	"business_category": true, "web_url": true,
 	"npwp_name": true, "npwp_address": true, "npwp_16": true, "npwp_nitku": true, "pkp_status": true,
 	// Kolom bank_* di tabel vendors tidak ada di sini. Sejak rekening pindah ke
 	// tabelnya sendiri, kolom itu hanya salinan rekening utama — menulisinya

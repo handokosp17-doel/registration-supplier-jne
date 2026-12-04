@@ -54,6 +54,8 @@ const (
 	SourceBank     = "bank"
 	SourceCountry  = "country"
 	SourceCurrency = "currency"
+
+	SourceBusinessCategory = "businesscategory" 
 	// Dua yang terakhir datang dari tabel, bukan dari berkas di frontend:
 	// /api/reference/pph dan /api/reference/special-provisions. Nilainya id,
 	// dan yang dipilih orang adalah rangkaian bertingkat Jenis Transaksi →
@@ -198,6 +200,15 @@ var rules = map[string]*FieldRule{
 		Label: "Fax", Input: InputDigits, MaxLen: 20,
 	},
 
+	// ------Add Hdk case 1 & 2 041226 --------
+	"vendor.business_category": {
+		Label: "Business Category", Input: InputSelect, Required: true, Source: SourceBusinessCategory,
+	},
+	"vendor.web_url": {
+		Label: "Web", Input: InputText, MaxLen: 120,
+		Hint: "Contoh: wwww.berkahjaya.com.",
+	},
+	
 	// ---------- Pajak ----------
 	"vendor.npwp_name": {
 		Label: "Nama sesuai NPWP", Input: InputText, Required: true, MaxLen: 120,

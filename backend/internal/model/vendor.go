@@ -197,6 +197,12 @@ type Vendor struct {
 	Mobile         string `json:"mobile"`
 	Fax            string `json:"fax"`
 	PrimaryContact string `json:"primary_contact"`
+
+	//hdk 031226 Penambahan Field Business Category task 1
+	BusinessCategory string `json:"business_category"`
+	//Hdk 031226, Penambahan Field web task 2
+	WebUrl string `json:"web_url"`
+
 	NpwpName       string `json:"npwp_name"`
 	NpwpAddress    string `json:"npwp_address"`
 	// Npwp16: NPWP 16 digit wajib pajaknya. Untuk vendor luar negeri kolom ini

@@ -83,6 +83,10 @@ func buildInto(b *fieldBuilder, v *model.Vendor) {
 	b.add("email", "Email", v.Email)
 	b.addOptional("fax", "Fax", v.Fax)
 
+	//----Add hdk case 1&2 041226-------
+	b.add("business_category", "Business Category", v.BusinessCategory)
+	b.addOptional("web_url", "Web", v.WebUrl)
+
 	b.section(groupContact, workflow.ScopeIdentity)
 	for i, ct := range v.Contacts {
 		b.push(contactField(ct, i))

@@ -52,6 +52,10 @@ type VendorInput struct {
 	Mobile            string `json:"mobile"`
 	Fax               string `json:"fax"`
 	PrimaryContact    string `json:"primary_contact"`
+
+	BusinessCategory string `json:"business_category"` //hdk 031226 Penambahan Field Business Category task 1
+	WebUrl 			 string `json:"web_url"` //Hdk 031226, Penambahan Field web task 2
+
 	NpwpName          string `json:"npwp_name"`
 	NpwpAddress       string `json:"npwp_address"`
 	Npwp16            string `json:"npwp_16"`

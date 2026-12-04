@@ -188,6 +188,12 @@ CREATE TABLE IF NOT EXISTS vendors (
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS primary_contact TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS fax TEXT NOT NULL DEFAULT '';
 
+-- Hdk 031226, Penambahan Field Business Category task 1
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_category TEXT NOT NULL DEFAULT '';
+
+-- Hdk 031226, Penambahan Field web task 2
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS web_url TEXT NOT NULL DEFAULT '';
+
 -- Kecamatan & kelurahan. Sejak awal keduanya diisi dan divalidasi di form
 -- registrasi, tetapi tidak punya kolom sehingga nilainya terbuang saat disimpan.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS district TEXT NOT NULL DEFAULT '';

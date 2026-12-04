@@ -312,6 +312,8 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 			"Kode Pos":                 v.PostalCode,
 			"Alamat Lengkap":           v.Address,
 			"Fax":                      v.Fax,
+			"Business Category":        v.BusinessCategory,
+			"Web":                      v.WebUrl,
 			"Email":                    v.Email,
 			importer.KolomPaymentTerms: v.PaymentTerms,
 			"Nama Sesuai NPWP":         v.NpwpName,
