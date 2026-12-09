@@ -205,11 +205,22 @@ func Create(c *gin.Context) {
 		if full == "" && ct.Email == "" && ct.Phone == "" {
 			continue // lewati kontak kosong
 		}
+		// Pilihan dropdown, bukan teks bebas: registrasi juga masuk lewat input
+		// tim internal, yang tidak melewati kotak pilihan di formulir.
+		for _, f := range []struct{ rule, val string }{
+			{"contact.department", ct.Department},
+			{"contact.job_title", ct.JobTitle},
+		} {
+			if err := ValidateRuleValue(f.rule, f.val); err != nil {
+				httpx.BadRequest(c, fmt.Sprintf("Kontak #%d: %s", i+1, err.Error()))
+				return
+			}
+		}
 		if _, err := tx.Exec(`INSERT INTO vendor_contacts
-			(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
+			(vendor_id, first_name, last_name, name, contact_type, department, job_title, email, phone, phone2, sort_order)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			vendorID, ct.FirstName, ct.LastName, full,
-			ct.ContactType, ct.Email, ct.Phone, ct.Phone2, i); err != nil {
+			ct.ContactType, strings.TrimSpace(ct.Department), strings.TrimSpace(ct.JobTitle), ct.Email, ct.Phone, ct.Phone2, i); err != nil {
 			httpx.Internal(c, "vendor.Create/contacts", err)
 			return
 		}

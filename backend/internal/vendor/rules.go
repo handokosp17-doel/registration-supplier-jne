@@ -300,6 +300,17 @@ var rules = map[string]*FieldRule{
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,
 		Source: "contact_type", list: "contact_type",
 	},
+	// Departemen dan jabatan tidak wajib: kontak yang sudah ada sebelum kolomnya
+	// lahir kosong, dan memaksanya terisi akan mengunci pengajuan ulang
+	// registrasi lama.
+	"contact.department": {
+		Label: "Departemen", Input: InputSelect,
+		Source: "department", list: "department",
+	},
+	"contact.job_title": {
+		Label: "Jabatan", Input: InputSelect,
+		Source: "job_title", list: "job_title",
+	},
 	"contact.phone": {
 		Label: "Nomor Kontak 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
 		pattern: reDigits, patErr: "Nomor kontak hanya boleh berisi angka",

@@ -118,7 +118,7 @@ func ContactFullName(first, last string) string {
 }
 
 const selectContacts = `
-SELECT vendor_id, id, first_name, last_name, name, contact_type, email, phone, phone2
+SELECT vendor_id, id, first_name, last_name, name, contact_type, department, job_title, email, phone, phone2
 FROM vendor_contacts
 ORDER BY vendor_id, sort_order, id`
 

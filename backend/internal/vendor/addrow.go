@@ -238,11 +238,11 @@ func insertContactRow(tx *sql.Tx, vendorID int, cols map[string]string) (string,
 	// kontak utama, dan menambah kontak tidak boleh diam-diam memindahkan
 	// nomor yang dipakai sistem lain.
 	if _, err := tx.Exec(`INSERT INTO vendor_contacts
-		(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
+		(vendor_id, first_name, last_name, name, contact_type, department, job_title, email, phone, phone2, sort_order)
 		VALUES ($1,$2,$3,$4,$5,'',$6,$7,
 		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_contacts WHERE vendor_id = $1), 0))`,
 		vendorID, cols["first_name"], cols["last_name"], full,
-		cols["contact_type"], cols["phone"], cols["phone2"]); err != nil {
+		cols["contact_type"], strings.TrimSpace(cols["department"]), strings.TrimSpace(cols["job_title"]), cols["phone"], cols["phone2"]); err != nil {
 		return "", errors.New("Gagal menambahkan kontak baru")
 	}
 	return strings.TrimSpace(full + " · " + cols["contact_type"]), nil

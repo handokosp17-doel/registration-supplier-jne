@@ -40,6 +40,10 @@ type Contact struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
+	// Department dan JobTitle: kode dari dropdown department / job_title.
+	// Kosong untuk kontak lama atau yang tidak mengisinya.
+	Department string `json:"department"`
+	JobTitle   string `json:"job_title"`
 }
 
 // SpecialProvision = Sertifikat Khusus yang bisa menempel pada objek pajak apa

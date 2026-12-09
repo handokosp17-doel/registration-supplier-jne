@@ -133,7 +133,9 @@ export function FieldEditor({
   // Daftar yang diatur superadmin: nilainya tetap kode, yang dibaca namanya
   // (Head Office → Kantor Pusat). Didahulukan dari rule.options, yang hanya
   // memuat kodenya.
-  if (rule?.source === "address_type" || rule?.source === "contact_type") {
+  if (rule?.source === "address_type" || rule?.source === "contact_type" || rule?.source === "department" || rule?.source === "job_title"
+    
+  ) {
     return (
       <OptionSelect
         list={rule.source}

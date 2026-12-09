@@ -70,6 +70,10 @@ export interface Contact {
   /** Gabungan nama depan & belakang, dirakit server. Jangan diedit langsung. */
   name: string;
   contact_type: string;
+  /** Kode dari dropdown department; "" = belum diisi (kontak lama). */
+  department: string;
+  /** Kode dari dropdown job_title; "" = belum diisi (kontak lama). */
+  job_title: string;
   email: string;
   phone: string;
   phone2: string;
@@ -527,6 +531,8 @@ export type OptionSource =
   | "currency"
   | "address_type"
   | "contact_type"
+  | "department"
+  | "job_title"
   | "pph"
   | "provision";
 

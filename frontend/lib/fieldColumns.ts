@@ -26,6 +26,8 @@ export const CONTACT_COLUMNS: { col: string; label: string }[] = [
   { col: "first_name", label: "Nama Depan" },
   { col: "last_name", label: "Nama Belakang" },
   { col: "contact_type", label: "Tipe Kontak" },
+  { col: "department", label: "Departemen" },
+  { col: "job_title", label: "Jabatan" },
   { col: "phone", label: "Nomor Kontak 1" },
   { col: "phone2", label: "Nomor Kontak 2" },
 ];

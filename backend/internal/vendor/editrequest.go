@@ -799,6 +799,10 @@ func currentValueOf(v *model.Vendor, key string) string {
 				return ct.LastName
 			case "contact_type":
 				return ct.ContactType
+			case "department":
+				return ct.Department
+			case "job_title":
+				return ct.JobTitle
 			case "phone":
 				return ct.Phone
 			case "phone2":

@@ -69,6 +69,11 @@ var Lists = []List{
 		locked: set("Head Office")},
 	{Key: "contact_type", Label: "Tipe Kontak", CodeLabel: "Nilai", NameIsCode: true,
 		locked: set("Finance")},
+		// Departemen dan jabatan contact person memakai pilihan yang sama. Dua
+	// daftar terpisah, bukan satu: superadmin bisa mengubah salah satunya
+	// tanpa memengaruhi yang lain.
+	{Key: "department", Label: "Departemen Kontak", CodeLabel: "Nilai", NameIsCode: true},
+	{Key: "job_title", Label: "Jabatan Kontak", CodeLabel: "Nilai", NameIsCode: true},
 	{Key: "document_type", Label: "Jenis Dokumen", CodeLabel: "Nama", NameIsCode: true,
 		// Seluruhnya dipakai aturan dokumen wajib atau opsional (vendor.
 		// MandatoryDocTypes, DocTypesFromRequiredDoc, lib/optionalDocs.ts).

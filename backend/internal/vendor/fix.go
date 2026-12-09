@@ -53,7 +53,7 @@ var bankEditableColumns = map[string]bool{
 // maupun diubah dari mana pun.
 var contactEditableColumns = map[string]bool{
 	"first_name": true, "last_name": true,
-	"contact_type": true, "phone": true, "phone2": true,
+	"contact_type": true, "department": true, "job_title": true, "phone": true, "phone2": true,
 }
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa

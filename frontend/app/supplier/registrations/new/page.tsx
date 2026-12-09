@@ -130,15 +130,29 @@ const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Lega
 const BANK_OPTIONS: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
 const DOC_TYPE_OPTIONS: Option[] = DOC_TYPES.map((d) => ({ code: d, name: d }));
 const MAX_CONTACTS = 3;
-
+// Cadangan Departemen & Jabatan kontak selama daftar dari server belum datang.
+const CONTACT_ROLE_OPTIONS: Option[] = [
+  "Owner / Business Owner",
+  "Partner / Co-Owner",
+  "Director",
+  "Manager",
+  "Supervisor",
+  "Coordinator",
+  "Staff / Officer",
+  "Freelancer / Independent Professional",
+  "Authorized Representative",
+  "Other",
+].map((v) => ({ code: v, name: v }));
 interface Contact {
   type: string;
+  department: string; // dropdown department (opsional)
+  jobTitle: string; // dropdown job_title (opsional)
   firstName: string;
   lastName: string;
   phone: string; // Nomor Kontak 1 (wajib, numerik)
   phone2: string; // Nomor Kontak 2 (opsional, numerik)
 }
-const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "" });
+const emptyContact = (): Contact => ({ type: "", department: "", jobTitle: "", firstName: "", lastName: "", phone: "", phone2: "" });
 
 // ===== Rekening bank =====
 //
@@ -569,6 +583,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const businessTypes = useOptions("business_type", BUSINESS_TYPES);
   const addressTypes = useOptions("address_type", ADDRESS_TYPES);
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
+  const departments = useOptions("department", CONTACT_ROLE_OPTIONS);
+  const jobTitles = useOptions("job_title", CONTACT_ROLE_OPTIONS);
   const countries = useOptions("country", COUNTRIES);
   const currencies = useOptions("currency", CURRENCIES);
   const banksList = useOptions("bank", BANK_OPTIONS);
@@ -645,6 +661,22 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
           selected={contacts[i]?.type ?? ""}
           onSelect={(v) => setContact(i, { type: v })}
           placeholder={t("Pilih tipe kontak")}
+        />
+      </Field>
+      <Field label={t("Departemen")}>
+        <SearchableSelect
+          options={departments.map((o) => ({ value: o.code, label: t(o.name) }))}
+          selected={contacts[i]?.department ?? ""}
+          onSelect={(v) => setContact(i, { department: v })}
+          placeholder={t("Pilih departemen")}
+        />
+      </Field>
+      <Field label={t("Jabatan")}>
+        <SearchableSelect
+          options={jobTitles.map((o) => ({ value: o.code, label: t(o.name) }))}
+          selected={contacts[i]?.jobTitle ?? ""}
+          onSelect={(v) => setContact(i, { jobTitle: v })}
+          placeholder={t("Pilih jabatan")}
         />
       </Field>
       <Field label={t("Nama Depan")} required>
@@ -1938,6 +1970,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             first_name: ct.firstName,
             last_name: ct.lastName,
             contact_type: ct.type,
+            department: ct.department,
+            job_title: ct.jobTitle,
             email: "",
             phone: ct.phone,
             phone2: ct.phone2,
@@ -3374,6 +3408,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           </span>
                           {ct.type && <span className="text-xs font-medium text-zinc-500">{ct.type}</span>}
                         </div>
+                         {(ct.department || ct.jobTitle) && (
+                          <div className="mt-0.5 text-xs text-zinc-500">
+                            {[ct.department, ct.jobTitle].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
                         <div className="mt-0.5 text-xs text-zinc-500">
                           {ct.phone ? (ct.phone2 ? `${ct.phone} / ${ct.phone2}` : ct.phone) : <span className="text-zinc-300">{t("Belum diisi")}</span>}
                         </div>

@@ -539,6 +539,8 @@ export const en: Record<string, string> = {
   "Tipe Kontak Utama": "Primary Contact Type",
   "Pilih tipe kontak": "Select a contact type",
   "Nama orang atau contact person": "A person's name or contact person",
+  "Departemen": "Department",
+  "Jabatan": "Job Title",
   "mis. 081234567890": "e.g. 081234567890",
   "Opsional": "Optional",
   "Apakah ada kontak kedua?": "Is there a second contact?",
