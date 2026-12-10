@@ -71,15 +71,16 @@ const DefaultCountry = "ID"
 
 // FieldRule = aturan pengisian satu field.
 type FieldRule struct {
-	Key      string   `json:"key"`
-	Label    string   `json:"label"`
-	Input    string   `json:"input"`
-	Required bool     `json:"required"`
-	MaxLen   int      `json:"max_len,omitempty"`
-	MinLen   int      `json:"min_len,omitempty"`
-	Options  []string `json:"options,omitempty"`
-	Source   string   `json:"source,omitempty"`
-	Hint     string   `json:"hint,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label"`
+	Input      string   `json:"input"`
+	Required   bool     `json:"required"`
+	MaxLen     int      `json:"max_len,omitempty"`
+	MinLen     int      `json:"min_len,omitempty"`
+	Options    []string `json:"options,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	AllowOther bool     `json:"allow_other,omitempty"`
+	Hint       string   `json:"hint,omitempty"`
 
 	// pattern dipakai server; tidak dikirim ke frontend karena frontend sudah
 	// dibatasi lewat Input dan MaxLen.
@@ -304,11 +305,11 @@ var rules = map[string]*FieldRule{
 	// lahir kosong, dan memaksanya terisi akan mengunci pengajuan ulang
 	// registrasi lama.
 	"contact.department": {
-		Label: "Departemen", Input: InputSelect,
+		Label: "Departemen", Input: InputSelect, MaxLen: 120, AllowOther: true,
 		Source: "department", list: "department",
 	},
 	"contact.job_title": {
-		Label: "Jabatan", Input: InputSelect,
+		Label: "Jabatan", Input: InputSelect, MaxLen: 120, AllowOther: true,
 		Source: "job_title", list: "job_title",
 	},
 	"contact.phone": {
@@ -561,6 +562,9 @@ func validateAgainst(r *FieldRule, value string) error {
 			if opt == v {
 				return nil
 			}
+		}
+		if r.AllowOther {
+			return nil
 		}
 		return fmt.Errorf("%s harus dipilih dari: %s", r.Label, strings.Join(choices, ", "))
 	}

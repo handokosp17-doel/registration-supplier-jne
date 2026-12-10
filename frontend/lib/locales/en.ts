@@ -1069,6 +1069,8 @@ export const en: Record<string, string> = {
   "Jenis Dokumen": "Document Type",
   "Pilih jenis dokumen…": "Choose a document type…",
   "Lainnya": "Other",
+  "Ketik departemen": "Type a department",
+  "Ketik jabatan": "Type a job title",
   "Dokumen Lainnya": "Other Document",
   "Nama dokumen, mis. Sertifikat ISO 9001": "Document name, e.g. ISO 9001 Certificate",
   "No. Dokumen": "Document No.",

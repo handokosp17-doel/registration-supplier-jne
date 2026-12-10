@@ -130,29 +130,36 @@ const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Lega
 const BANK_OPTIONS: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
 const DOC_TYPE_OPTIONS: Option[] = DOC_TYPES.map((d) => ({ code: d, name: d }));
 const MAX_CONTACTS = 3;
-// Cadangan jabatan kontak selama daftar dari server belum datang.
-const JOB_TITLE_OPTIONS: Option[] = [
-  "Owner / Business Owner",
-  "Partner / Co-Owner",
-  "Director",
-  "Manager",
-  "Supervisor",
-  "Coordinator",
-  "Staff / Officer",
-  "Freelancer / Independent Professional",
-  "Authorized Representative",
-  "Other",
-].map((v) => ({ code: v, name: v }));
+const CONTACT_OTHER_MAX_LENGTH = 120;
 interface Contact {
   type: string;
-  department: string; // dropdown department (opsional)
-  jobTitle: string; // dropdown job_title (opsional)
+  department: string; // Kode dropdown atau nilai manual untuk Other
+  jobTitle: string; // Kode dropdown atau nilai manual untuk Other
   firstName: string;
   lastName: string;
   phone: string; // Nomor Kontak 1 (wajib, numerik)
   phone2: string; // Nomor Kontak 2 (opsional, numerik)
 }
 const emptyContact = (): Contact => ({ type: "", department: "", jobTitle: "", firstName: "", lastName: "", phone: "", phone2: "" });
+
+const otherOptionCode = (options: Option[]) =>
+  options.find((o) => o.name.trim().toLowerCase() === "other")?.code ?? "";
+
+const selectedOptionCode = (value: string, options: Option[]) => {
+  if (!value || options.some((o) => o.code === value)) return value;
+  return otherOptionCode(options) || value;
+};
+
+const isOtherOptionSelected = (value: string, options: Option[]) => {
+  const other = otherOptionCode(options);
+  return !!other && selectedOptionCode(value, options) === other;
+};
+
+const manualOtherValue = (value: string, options: Option[]) =>
+  value && otherOptionCode(options) && !options.some((o) => o.code === value) ? value : "";
+
+const selectedOptionValue = (selection: string, current: string, options: Option[]) =>
+  selection === otherOptionCode(options) ? manualOtherValue(current, options) || selection : selection;
 
 // ===== Rekening bank =====
 //
@@ -584,7 +591,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const addressTypes = useOptions("address_type", ADDRESS_TYPES);
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
   const departments = useOptions("department");
-  const jobTitles = useOptions("job_title", JOB_TITLE_OPTIONS);
+  const jobTitles = useOptions("job_title");
   const countries = useOptions("country", COUNTRIES);
   const currencies = useOptions("currency", CURRENCIES);
   const banksList = useOptions("bank", BANK_OPTIONS);
@@ -666,18 +673,36 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       <Field label={t("Departemen")}>
         <SearchableSelect
           options={departments.map((o) => ({ value: o.code, label: t(o.name) }))}
-          selected={contacts[i]?.department ?? ""}
-          onSelect={(v) => setContact(i, { department: v })}
+          selected={selectedOptionCode(contacts[i]?.department ?? "", departments)}
+          onSelect={(v) => setContact(i, { department: selectedOptionValue(v, contacts[i]?.department ?? "", departments) })}
           placeholder={t("Pilih departemen")}
         />
+        {isOtherOptionSelected(contacts[i]?.department ?? "", departments) && (
+          <input
+            className={`${inputCls} mt-2`}
+            maxLength={CONTACT_OTHER_MAX_LENGTH}
+            value={manualOtherValue(contacts[i]?.department ?? "", departments)}
+            onChange={(e) => setContact(i, { department: e.target.value })}
+            placeholder={t("Ketik departemen")}
+          />
+        )}
       </Field>
       <Field label={t("Jabatan")}>
         <SearchableSelect
           options={jobTitles.map((o) => ({ value: o.code, label: t(o.name) }))}
-          selected={contacts[i]?.jobTitle ?? ""}
-          onSelect={(v) => setContact(i, { jobTitle: v })}
+          selected={selectedOptionCode(contacts[i]?.jobTitle ?? "", jobTitles)}
+          onSelect={(v) => setContact(i, { jobTitle: selectedOptionValue(v, contacts[i]?.jobTitle ?? "", jobTitles) })}
           placeholder={t("Pilih jabatan")}
         />
+        {isOtherOptionSelected(contacts[i]?.jobTitle ?? "", jobTitles) && (
+          <input
+            className={`${inputCls} mt-2`}
+            maxLength={CONTACT_OTHER_MAX_LENGTH}
+            value={manualOtherValue(contacts[i]?.jobTitle ?? "", jobTitles)}
+            onChange={(e) => setContact(i, { jobTitle: e.target.value })}
+            placeholder={t("Ketik jabatan")}
+          />
+        )}
       </Field>
       <Field label={t("Nama Depan")} required>
         <input className={inputCls} value={contacts[i]?.firstName ?? ""} onChange={(e) => setContact(i, { firstName: e.target.value })} placeholder={t("Budi")} />

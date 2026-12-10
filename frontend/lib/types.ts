@@ -551,6 +551,7 @@ export interface FieldRule {
   min_len?: number;
   options?: string[];
   source?: OptionSource;
+  allow_other?: boolean;
   hint?: string;
 }
 

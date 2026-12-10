@@ -9,8 +9,8 @@ type ContactInput struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
-	Department  string `json:"department"`   // dropdown department; boleh kosong
-	JobTitle    string `json:"job_title"`    // dropdown job_title; boleh kosong
+	Department  string `json:"department"`   // kode dropdown atau teks bebas saat memilih Other
+	JobTitle    string `json:"job_title"`    // kode dropdown atau teks bebas saat memilih Other
 }
 
 // BankAccountInput = satu rekening yang dikirim formulir registrasi.
