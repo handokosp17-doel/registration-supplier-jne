@@ -152,7 +152,8 @@ type BankAccount struct {
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
 	// SwiftCode = kode SWIFT/BIC bank, 8 atau 11 karakter (mis. CENAIDJA).
-	SwiftCode string `json:"bank_swift_code"`
+	SwiftCode  string `json:"bank_swift_code"`
+	BankBranch string `json:"bank_branch"`
 }
 
 // VendorDocument = satu dokumen yang diupload.

@@ -345,6 +345,7 @@ CREATE TABLE IF NOT EXISTS vendor_bank_accounts (
 CREATE INDEX IF NOT EXISTS idx_bank_accounts_vendor ON vendor_bank_accounts (vendor_id, sort_order, id);
 -- Kode SWIFT/BIC bank (Data Model: Vendor Bank › Swift Code).
 ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_swift_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_branch TEXT NOT NULL DEFAULT '';
 
 -- Rekening tunggal yang sudah tersimpan dipindahkan menjadi baris pertama.
 -- Hanya menyentuh vendor yang belum punya baris sama sekali, jadi aman

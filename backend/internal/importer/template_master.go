@@ -76,7 +76,7 @@ var urutanPetunjuk = func() []struct{ sheet, judul string } {
 		KolomKualifikasiTpl, "Keterangan", KolomSertifikatTpl, KolomKodeBoqTpl,
 		"Tarif PPh & Kategori PPh")
 	tambah(SheetBank, "Negara Bank", "Metode Pembayaran", "Bank Group", "Mata Uang", "Nama Pemilik Rekening",
-		"Nomor Rekening Bank", "Swift Code", "Nama Bank")
+		"Nomor Rekening Bank", "Swift Code", "Bank Branch", "Nama Bank")
 	return out
 }()
 

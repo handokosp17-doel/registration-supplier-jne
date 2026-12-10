@@ -180,6 +180,7 @@ interface BankAccount {
   country: string;
   /** SWIFT/BIC bank: 8 atau 11 huruf/angka, disimpan huruf besar. */
   swiftCode: string;
+  bankBranch: string;
   passbook: File | null;
   /** Surat pernyataan rekening dari bank, bermaterai — opsional, di samping buku rekening yang wajib. */
   statement: File | null;
@@ -207,6 +208,7 @@ const emptyBankAccount = (): BankAccount => ({
   currency: "IDR",
   country: INDONESIA,
   swiftCode: "",
+  bankBranch: "",
   passbook: null,
   statement: null,
 });
@@ -480,6 +482,7 @@ const stripBank = (b: BankAccount): DraftBank => ({
   currency: b.currency,
   country: b.country,
   swiftCode: b.swiftCode,
+  bankBranch: b.bankBranch,
 });
 
 const stripOtherDoc = (d: OtherDoc): DraftOtherDoc => ({
@@ -1988,6 +1991,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 bank_currency: b.currency,
                 bank_country: b.country,
                 bank_swift_code: b.swiftCode.trim(),
+                bank_branch: b.bankBranch,
               })),
           // Email & fax adalah data supplier (satu untuk semua), dikirim dari form.
           // Kontak: mapping kontak (tipe, nama, no HP) + isi kolom legacy dari kontak utama.
@@ -3334,6 +3338,13 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 {t("Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.")}
                               </p>
                             </Field>
+                            <Field label={t("Cabang Bank")}>
+                              <input
+                                className={inputCls}
+                                value={bank.bankBranch}
+                                onChange={(e) => setBank(i, { bankBranch: e.target.value })}
+                              />
+                            </Field>
                             <Field label={t("Nama Bank (otomatis)")}>
                               <input
                                 className={`${inputCls} bg-jne-bg font-medium text-jne-navy`}
@@ -3511,6 +3522,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           <SummaryItem label={t("Nama Pemilik Rekening")} value={b.accountName} />
                           <SummaryItem label={t("Nomor Rekening Bank")} value={b.accountNumber} />
                           <SummaryItem label={t("Swift Code")} value={b.swiftCode} />
+                          <SummaryItem label={t("Cabang Bank")} value={b.bankBranch} />
                           <SummaryItem label={t("Nama Bank (otomatis)")} value={makeNamaBank(b.bankGroup, b.accountNumber)} />
                           {/* Berkasnya tampil utuh di bagian Dokumen di bawah;
                               di sini cukup penanda sudah terlampir atau belum. */}

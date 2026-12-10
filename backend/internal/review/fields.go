@@ -198,6 +198,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	details.add("Mata Uang", acc.Currency)
 	details.add("Negara Bank", acc.Country)
 	details.add("Swift Code", acc.SwiftCode)
+	details.add("Cabang Bank", acc.BankBranch)
 	details.add("Nama Bank", acc.BankName)
 
 	return model.FieldRef{

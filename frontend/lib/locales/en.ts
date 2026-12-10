@@ -892,6 +892,7 @@ export const en: Record<string, string> = {
   "Sesuai kode bukti potong yang dimiliki supplier. Contoh untuk objek pajak ini: {kode}.":
     "The withholding slip code the supplier uses. Example for this tax object: {kode}.",
   "Swift Code": "SWIFT Code",
+  "Cabang Bank": "Bank Branch",
   "mis. CENAIDJA": "e.g. CENAIDJA",
   "Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.":
     "The bank's SWIFT/BIC code, 8 or 11 characters: 4-letter bank code + 2-letter country code + 2-character location (+ optional 3-character branch). Shown in the passbook or on the bank's website.",

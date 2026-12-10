@@ -45,6 +45,7 @@ export const BANK_COLUMNS: { col: string; label: string }[] = [
   { col: "bank_account_name", label: "Nama Pemilik Rekening" },
   { col: "bank_account_number", label: "Nomor Rekening Bank" },
   { col: "bank_swift_code", label: "Swift Code" },
+  { col: "bank_branch", label: "Cabang Bank" },
 ];
 
 /**

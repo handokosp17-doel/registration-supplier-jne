@@ -29,7 +29,7 @@ export type NewRowKind = "contact" | "bank";
 /** Kolom wajib sebuah data baru — cerminan newRowKinds di server. */
 export const NEW_ROW_REQUIRED: Record<NewRowKind, string[]> = {
   contact: ["first_name", "contact_type", "phone"],
-  bank: ["bank_group", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code"],
+  bank: ["bank_group", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code", "bank_branch"],
 };
 
 export const NEW_ROW_LABEL: Record<NewRowKind, string> = {

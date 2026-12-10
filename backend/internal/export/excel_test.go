@@ -21,7 +21,7 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 	v := model.Vendor{RegistrationNo: "REG-2026-00096", VendorCode: "V06108", VendorName: "PT XELARO KARSA SOLUSI"}
 	v.Contacts = []model.Contact{{FirstName: "Dodi", Phone: "08159541986"}}
 	v.Mappings = []model.TaxMapping{{TaxCategory: "Badan"}}
-	v.BankAccounts = []model.BankAccount{{AccountNo: "5375677706"}}
+	v.BankAccounts = []model.BankAccount{{AccountNo: "5375677706", BankBranch: "Jakarta Selatan"}}
 	v.Documents = []model.VendorDocument{
 		{DocType: "NPWP"}, {DocType: "KTP"}, {DocType: "Buku Rekening / Rekening Koran"}, {DocType: "Surat PKS"},
 	}
@@ -46,7 +46,7 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 			"Jenis Transaksi Pajak", "Objek Pajak Supplier", "Kualifikasi/Kondisi Kontruksi", "Keterangan",
 			"Sertifikat Khusus Pajak", "Kode Pajak dalam BOQ", "Tarif PPh", "Kategori PPh"},
 		"Bank Account": {"Nomor Registrasi", "Supplier ID", "Nama Supplier", "No", "Negara Bank", "Metode Pembayaran",
-			"Bank Group", "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank", "Swift Code", "Nama Bank",
+			"Bank Group", "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank", "Swift Code", "Bank Branch", "Nama Bank",
 			"Rekening Utama"},
 		"Dokumen": {"Nomor Registrasi", "Ownership Data", "Supplier ID", "Nama Supplier", "No", "Jenis Dokumen",
 			"Nomor Dokumen", "Nama Berkas", "Berlaku Dari", "Berlaku Sampai", "Tanggal Unggah", "Tautan Berkas"},
@@ -83,5 +83,17 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 		if got[doc] != tim {
 			t.Errorf("Ownership %s = %q, mau %q", doc, got[doc], tim)
 		}
+	}
+
+	bankRows, _ := f.GetRows("Bank Account")
+	branchCol := -1
+	for i, heading := range bankRows[0] {
+		if heading == "Bank Branch" {
+			branchCol = i
+			break
+		}
+	}
+	if branchCol < 0 || len(bankRows[1]) <= branchCol || bankRows[1][branchCol] != "Jakarta Selatan" {
+		t.Errorf("Bank Branch tidak ikut ke ekspor: %v", bankRows[1])
 	}
 }

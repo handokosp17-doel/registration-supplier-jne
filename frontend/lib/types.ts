@@ -132,6 +132,7 @@ export interface BankAccount {
   bank_country: string;
   /** SWIFT/BIC 8 atau 11 karakter, huruf besar. */
   bank_swift_code: string;
+  bank_branch: string;
 }
 
 export interface Vendor {

@@ -9,8 +9,8 @@ type ContactInput struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
-	Department  string `json:"department"`   // kode dropdown atau teks bebas saat memilih Other
-	JobTitle    string `json:"job_title"`    // kode dropdown atau teks bebas saat memilih Other
+	Department  string `json:"department"` // kode dropdown atau teks bebas saat memilih Other
+	JobTitle    string `json:"job_title"`  // kode dropdown atau teks bebas saat memilih Other
 }
 
 // BankAccountInput = satu rekening yang dikirim formulir registrasi.
@@ -23,6 +23,7 @@ type BankAccountInput struct {
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
 	SwiftCode   string `json:"bank_swift_code"`
+	BankBranch  string `json:"bank_branch"`
 }
 
 type TaxMappingInput struct {

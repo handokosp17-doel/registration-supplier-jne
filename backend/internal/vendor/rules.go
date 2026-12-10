@@ -285,6 +285,9 @@ var rules = map[string]*FieldRule{
 		pattern: reSwift, patErr: "Swift Code: 6 karakter pertama harus huruf (4 huruf kode bank + 2 huruf kode negara), lalu 2 huruf/angka kode lokasi, dan 3 huruf/angka kode cabang yang opsional — total 8 atau 11 karakter, mis. CENAIDJA atau CENAIDJAXXX",
 		Hint: "Kode SWIFT/BIC bank sesuai buku rekening, mis. CENAIDJA (BCA).",
 	},
+	"bank.bank_branch": {
+		Label: "Cabang Bank", Input: InputText,
+	},
 
 	// ---------- Contact person ----------
 	"contact.first_name": {

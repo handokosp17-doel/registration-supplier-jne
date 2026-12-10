@@ -40,7 +40,7 @@ cek("kontak lain tetap terkunci",
 const { columnsOf, fixKeysOf, isColumnKey } = await import("../lib/fieldColumns.ts");
 
 console.log("\nPermintaan ubah data — kolom yang bisa diisi:");
-cek("rekening punya 6 kolom (termasuk Swift Code)", fixKeysOf("bank.4").length, 6);
+cek("rekening punya 7 kolom (termasuk Bank Branch)", fixKeysOf("bank.4").length, 7);
 cek("kontak punya 7 kolom (termasuk Departemen dan Jabatan)", fixKeysOf("contact.7").length, 7);
 // Objek pajak punya tiga kolom, dan hanya tiga: tabelnya memang hanya
 // menyimpan tiga hal. Enam kolom yang tampil di layar — Jenis Transaksi, Objek

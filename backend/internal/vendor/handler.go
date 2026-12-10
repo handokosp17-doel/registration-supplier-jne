@@ -241,10 +241,10 @@ func Create(c *gin.Context) {
 		var accountID int
 		if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
 			(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
-			 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code, bank_branch)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
 			vendorID, b.BankGroup, b.Code3, BankDisplayName(b.Code3, b.AccountNo),
-			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i, NormalizeSwift(b.SwiftCode),
+			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i, NormalizeSwift(b.SwiftCode), b.BankBranch,
 		).Scan(&accountID); err != nil {
 			httpx.Internal(c, "vendor.Create/bank", err)
 			return

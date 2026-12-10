@@ -194,6 +194,7 @@ var kolomBank = []struct {
 	{"Bank Currency", "bank.bank_currency"},
 	{"Bank Country", "bank.bank_country"},
 	{"Swift Code", "bank.bank_swift_code"},
+	{"Bank Branch", "bank.bank_branch"},
 }
 
 // kolomKontak memetakan judul kolom sheet Contact Person.

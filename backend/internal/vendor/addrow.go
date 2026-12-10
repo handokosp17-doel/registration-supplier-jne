@@ -42,7 +42,7 @@ var newRowKinds = map[string][]string{
 	"contact": {"first_name", "contact_type", "phone"},
 	"bank": {
 		"bank_group", "bank_account_name", "bank_account_number",
-		"bank_currency", "bank_country", "bank_swift_code",
+		"bank_currency", "bank_country", "bank_swift_code", "bank_branch",
 	},
 }
 
@@ -259,14 +259,15 @@ func insertBankRow(tx *sql.Tx, vendorID int, cols map[string]string) (string, in
 	var id int
 	if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
 		(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
-		 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code)
+		 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code, bank_branch)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
-		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_bank_accounts WHERE vendor_id = $1), 0), $9)
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM vendor_bank_accounts WHERE vendor_id = $1), 0), $9, $10)
 		RETURNING id`,
 		vendorID, cols["bank_group"], code3,
 		BankDisplayName(code3, cols["bank_account_number"]),
 		cols["bank_account_name"], cols["bank_account_number"],
-		cols["bank_currency"], countryOr(cols["bank_country"]), NormalizeSwift(cols["bank_swift_code"])).Scan(&id); err != nil {
+		cols["bank_currency"], countryOr(cols["bank_country"]), NormalizeSwift(cols["bank_swift_code"]),
+		cols["bank_branch"]).Scan(&id); err != nil {
 		return "", 0, errors.New("Gagal menambahkan rekening baru")
 	}
 	return strings.TrimSpace(cols["bank_group"] + " · " + cols["bank_account_number"]), id, nil

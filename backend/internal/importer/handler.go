@@ -576,10 +576,11 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_bank_accounts
 				(vendor_id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
-				 bank_currency, bank_country, sort_order, bank_swift_code)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+				 bank_currency, bank_country, sort_order, bank_swift_code, bank_branch)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 			id, b["Bank Group"], b[kolomKode3], namaBank(b), b["Bank Account Name"], b["Bank Account Number"],
-			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i, vendor.NormalizeSwift(b["Swift Code"])); err != nil {
+			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i, vendor.NormalizeSwift(b["Swift Code"]),
+			b["Bank Branch"]); err != nil {
 			return 0, err
 		}
 	}
