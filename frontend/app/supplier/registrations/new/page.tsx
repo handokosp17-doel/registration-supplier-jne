@@ -130,8 +130,8 @@ const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Lega
 const BANK_OPTIONS: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
 const DOC_TYPE_OPTIONS: Option[] = DOC_TYPES.map((d) => ({ code: d, name: d }));
 const MAX_CONTACTS = 3;
-// Cadangan Departemen & Jabatan kontak selama daftar dari server belum datang.
-const CONTACT_ROLE_OPTIONS: Option[] = [
+// Cadangan jabatan kontak selama daftar dari server belum datang.
+const JOB_TITLE_OPTIONS: Option[] = [
   "Owner / Business Owner",
   "Partner / Co-Owner",
   "Director",
@@ -583,8 +583,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const businessTypes = useOptions("business_type", BUSINESS_TYPES);
   const addressTypes = useOptions("address_type", ADDRESS_TYPES);
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
-  const departments = useOptions("department", CONTACT_ROLE_OPTIONS);
-  const jobTitles = useOptions("job_title", CONTACT_ROLE_OPTIONS);
+  const departments = useOptions("department");
+  const jobTitles = useOptions("job_title", JOB_TITLE_OPTIONS);
   const countries = useOptions("country", COUNTRIES);
   const currencies = useOptions("currency", CURRENCIES);
   const banksList = useOptions("bank", BANK_OPTIONS);
