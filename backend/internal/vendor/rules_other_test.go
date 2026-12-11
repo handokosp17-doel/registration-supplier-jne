@@ -8,8 +8,8 @@ import (
 )
 
 func TestContactDepartmentAndJobTitleAllowOtherValues(t *testing.T) {
-	options.Prime("department", []options.Option{{Code: "dept001"}, {Code: "dept000"}})
-	options.Prime("job_title", []options.Option{{Code: "jt001"}, {Code: "jt000"}})
+	options.Prime("department", []options.Option{{Code: "Sales & Commercial"}, {Code: "Other"}})
+	options.Prime("job_title", []options.Option{{Code: "Director"}, {Code: "Other"}})
 	t.Cleanup(func() {
 		options.Invalidate("department")
 		options.Invalidate("job_title")
@@ -20,8 +20,8 @@ func TestContactDepartmentAndJobTitleAllowOtherValues(t *testing.T) {
 		label       string
 		otherOption string
 	}{
-		{key: "contact.department", label: "departemen", otherOption: "dept000"},
-		{key: "contact.job_title", label: "jabatan", otherOption: "jt000"},
+		{key: "contact.department", label: "departemen", otherOption: "Other"},
+		{key: "contact.job_title", label: "jabatan", otherOption: "Other"},
 	} {
 		t.Run(field.label, func(t *testing.T) {
 			if err := ValidateRuleValue(field.key, field.otherOption); err != nil {

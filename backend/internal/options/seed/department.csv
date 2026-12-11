@@ -1,8 +1,8 @@
 code,parent_code,name
-dept001,,Sales & Commercial
-dept002,,Operations & Delivery
-dept003,,Finance & Accounting
-dept004,,Tax
-dept005,,Legal & Compliance
-dept006,,IT / Technical
-dept000,,Other
+Sales & Commercial,,Sales & Commercial
+Operations & Delivery,,Operations & Delivery
+Finance & Accounting,,Finance & Accounting
+Tax,,Tax
+Legal & Compliance,,Legal & Compliance
+IT / Technical,,IT / Technical
+Other,,Other

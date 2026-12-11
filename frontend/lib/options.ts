@@ -27,6 +27,7 @@ export type OptionList =
   | "address_type"
   | "address_purpose"
   | "contact_type"
+  | "business_category"
   | "document_type"
   | "department"
   | "job_title"

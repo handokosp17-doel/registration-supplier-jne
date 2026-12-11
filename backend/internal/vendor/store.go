@@ -20,6 +20,7 @@ const selectVendors = `
 SELECT v.id, v.registration_no, v.vendor_name, v.record_type, v.vendor_tax_category,
        v.address_type, v.address_purpose, v.address, v.country, v.province, v.city, v.district, v.village, v.postal_code,
        v.contact_name, v.contact_type, v.email, v.phone, v.mobile, v.fax, v.primary_contact,
+       v.business_category, v.web_url,
        v.npwp_name, v.npwp_address, v.npwp_16, v.npwp_nitku, v.pkp_status,
        v.payment_method, v.bank_name, v.bank_account_name, v.bank_account_number, v.bank_currency, v.bank_country,
        v.vendor_code, v.vendor_group, v.business_relationship, v.business_unit, v.sales_tax_group,
@@ -422,6 +423,7 @@ func scanVendor(scan rowScanner) (model.Vendor, error) {
 		&v.ID, &v.RegistrationNo, &v.VendorName, &v.RecordType, &v.VendorTaxCategory,
 		&v.AddressType, &v.AddressPurpose, &v.Address, &v.Country, &v.Province, &v.City, &v.District, &v.Village, &v.PostalCode,
 		&v.ContactName, &v.ContactType, &v.Email, &v.Phone, &v.Mobile, &v.Fax, &v.PrimaryContact,
+		&v.BusinessCategory, &v.WebURL,
 		&v.NpwpName, &v.NpwpAddress, &v.Npwp16, &v.NpwpNitku, &v.PkpStatus,
 		&v.PaymentMethod, &v.BankName, &v.BankAccountName, &v.BankAccountNumber, &v.BankCurrency, &v.BankCountry,
 		&v.VendorCode, &v.VendorGroup, &v.BusinessRelationship, &v.BusinessUnit, &v.SalesTaxGroup,
@@ -488,7 +490,7 @@ func attachContacts(index map[int]*model.Vendor) error {
 		var vendorID int
 		var ct model.Contact
 		if err := rows.Scan(&vendorID, &ct.ID, &ct.FirstName, &ct.LastName, &ct.Name, &ct.ContactType,
-			&ct.Email, &ct.Phone, &ct.Phone2); err != nil {
+			&ct.Department, &ct.JobTitle, &ct.Email, &ct.Phone, &ct.Phone2); err != nil {
 			return err
 		}
 		if v, ok := index[vendorID]; ok {

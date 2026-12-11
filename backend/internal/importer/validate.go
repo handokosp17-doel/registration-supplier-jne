@@ -174,6 +174,8 @@ var kolomVendor = []struct {
 	{"Postal Code", "vendor.postal_code"},
 	{"Email", "vendor.email"},
 	{"Fax", "vendor.fax"},
+	{"Business Category", "vendor.business_category"},
+	{"Web", "vendor.web_url"},
 	{"NPWP Name", "vendor.npwp_name"},
 	{"NPWP 16 / TIN", "vendor.npwp_16"},
 	{"NPWP Address", "vendor.npwp_address"},

@@ -46,7 +46,7 @@ func TestJudulEksporIkutTemplatProcurement(t *testing.T) {
 	mau := map[string][]string{
 		"Vendor Master": {"Nomor Registrasi", "Supplier ID", "Supplier Group", "Nama Supplier", "Business Relationship",
 			"Tipe Supplier", "Jenis Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa",
-			"Kode Pos", "Alamat Lengkap", "Fax", "Email", "Payment Terms", "Nama Sesuai NPWP", "NPWP 16 Digit/TIN",
+			"Kode Pos", "Alamat Lengkap", "Fax", "Email", "Kategori Bisnis", "Web", "Payment Terms", "Nama Sesuai NPWP", "NPWP 16 Digit/TIN",
 			"NITKU", "Alamat NPWP", "Status PKP", "Aging Supplier", "Tanggal Registrasi Dibuat",
 			"Tanggal Pengajuan Pertama", "Tanggal Pengajuan Terakhir", "Tanggal Disetujui"},
 		"Address": {"Nomor Registrasi", "Supplier ID", "Nama Supplier", "No", "Address Name", "Jenis Alamat",

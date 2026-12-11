@@ -188,6 +188,11 @@ CREATE TABLE IF NOT EXISTS vendors (
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS primary_contact TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS fax TEXT NOT NULL DEFAULT '';
 
+-- Kategori bisnis (daftar business_category) dan situs web perusahaan
+-- (Data Model 2026-12). '' = belum diisi, untuk registrasi yang lahir sebelumnya.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_category TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS web_url TEXT NOT NULL DEFAULT '';
+
 -- Kecamatan & kelurahan. Sejak awal keduanya diisi dan divalidasi di form
 -- registrasi, tetapi tidak punya kolom sehingga nilainya terbuang saat disimpan.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS district TEXT NOT NULL DEFAULT '';

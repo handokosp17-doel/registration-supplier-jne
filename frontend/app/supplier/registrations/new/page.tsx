@@ -159,6 +159,8 @@ const emptyContact = (): Contact => ({ type: "", department: "", jobTitle: "", f
 
 // Format email sederhana, sama dengan aturan server (reEmail di rules.go).
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Alamat web, sama dengan aturan server (reURL di rules.go): https:// opsional.
+const WEB_RE = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}(:\d{1,5})?(\/\S*)?$/i;
 
 const otherOptionCode = (options: Option[]) =>
   options.find((o) => o.name.trim().toLowerCase() === "other")?.code ?? "";
@@ -430,6 +432,8 @@ const INITIAL_FORM = {
   village: "",
   postal_code: "",
   email: "", // satu email untuk supplier
+  business_category: "", // Kategori Bisnis (daftar business_category), wajib
+  web_url: "", // situs web perusahaan, opsional
   fax: "",
   npwp_name: "",
   npwp_address: "",
@@ -619,6 +623,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const setExtraAddress = (i: number, patch: Partial<ExtraAddress>) =>
     setExtraAddresses((as) => as.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
+  const businessCategories = useOptions("business_category");
   const departments = useOptions("department");
   const jobTitles = useOptions("job_title");
   const countries = useOptions("country", COUNTRIES);
@@ -1717,6 +1722,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       if (!form.record_type) return tf("{label} wajib dipilih.", { label: t("Tipe Supplier") });
       if (!form.email.trim()) return tf("{label} wajib diisi.", { label: t("Email Perusahaan") });
       if (!EMAIL_RE.test(form.email.trim())) return tf("Format {label} tidak valid.", { label: t("Email Perusahaan") });
+      if (!form.business_category) return tf("{label} wajib dipilih.", { label: t("Kategori Bisnis") });
+      if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim())) return tf("Format {label} tidak valid.", { label: t("Web") });
       if (!form.address_type) return tf("{label} wajib dipilih.", { label: t("Jenis Alamat") });
       if (!form.country) return tf("{label} wajib dipilih.", { label: t("Negara") });
       if (isForeign) {
@@ -2023,6 +2030,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         body: JSON.stringify({
           ...form,
           vendor_name: fullVendorName,
+          web_url: form.web_url.trim(),
           // Rekening dikirim sebagai daftar.
           bank_accounts: banks.map((b) => ({
                 bank_group: b.bankGroup,
@@ -2672,6 +2680,19 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                     tiap PIC diisi di kartu kontaknya (langkah 2). */}
                 <Field label={t("Email Perusahaan")} required>
                   <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder={t("mis. info@supplier.co.id")} />
+                </Field>
+                {/* Kategori bidang usaha utama dan situs web resmi perusahaan
+                    (Data Model 2026-12), sejajar Email Perusahaan. */}
+                <Field label={t("Kategori Bisnis")} required>
+                  <SearchableSelect
+                    options={businessCategories.map((o) => ({ value: o.code, label: t(o.name) }))}
+                    selected={form.business_category}
+                    onSelect={(v) => set("business_category", v)}
+                    placeholder={t("Pilih Kategori Bisnis")}
+                  />
+                </Field>
+                <Field label={t("Web")}>
+                  <input type="text" inputMode="url" className={inputCls} value={form.web_url} onChange={(e) => set("web_url", e.target.value)} placeholder={t("mis. www.supplier.co.id")} />
                 </Field>
               </div>
 
@@ -3520,6 +3541,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   <SummaryItem label={t("Nama Supplier")} value={fullVendorName} />
                   <SummaryItem label={t("Tipe Supplier")} value={form.record_type} />
                   <SummaryItem label={t("Email Perusahaan")} value={form.email} />
+                  <SummaryItem label={t("Kategori Bisnis")} value={form.business_category ? t(form.business_category) : ""} />
+                  <SummaryItem label={t("Web")} value={form.web_url} />
                   <SummaryItem label={t("Jenis Alamat")} value={form.address_type ? t(addressTypeLabel(form.address_type)) : ""} />
                   <SummaryItem
                     label={t("Peruntukan Alamat")}

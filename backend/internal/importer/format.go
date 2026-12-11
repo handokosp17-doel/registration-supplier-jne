@@ -44,6 +44,7 @@ var aliasKolom = map[string]map[string]string{
 		"Kelurahan/Desa":    "Village",
 		"Kode Pos":          "Postal Code",
 		"Alamat Lengkap":    "Address",
+		"Kategori Bisnis":   "Business Category",
 		"Nama Sesuai NPWP":  "NPWP Name",
 		"NPWP 16 Digit/TIN": "NPWP 16 / TIN",
 		"Alamat NPWP":       "NPWP Address",

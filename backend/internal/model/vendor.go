@@ -226,8 +226,12 @@ type Vendor struct {
 	Mobile         string `json:"mobile"`
 	Fax            string `json:"fax"`
 	PrimaryContact string `json:"primary_contact"`
-	NpwpName       string `json:"npwp_name"`
-	NpwpAddress    string `json:"npwp_address"`
+	// BusinessCategory = kategori bidang usaha utama (daftar business_category).
+	BusinessCategory string `json:"business_category"`
+	// WebURL = situs web resmi perusahaan; kosong bila tidak ada.
+	WebURL      string `json:"web_url"`
+	NpwpName    string `json:"npwp_name"`
+	NpwpAddress string `json:"npwp_address"`
 	// Npwp16: NPWP 16 digit wajib pajaknya. Untuk vendor luar negeri kolom ini
 	// menampung Tax Identification Number (TIN) negaranya — nomor yang sama
 	// fungsinya, hanya penerbitnya berbeda.

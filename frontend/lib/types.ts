@@ -174,6 +174,10 @@ export interface Vendor {
   phone: string;
   mobile: string;
   fax: string;
+  /** Kategori bidang usaha utama (daftar business_category). */
+  business_category: string;
+  /** Situs web resmi perusahaan; "" bila tidak ada. */
+  web_url: string;
   primary_contact: string;
   npwp_name: string;
   npwp_address: string;
@@ -551,6 +555,7 @@ export type OptionSource =
   | "address_type"
   | "address_purpose"
   | "contact_type"
+  | "business_category"
   | "department"
   | "job_title"
   | "pph"

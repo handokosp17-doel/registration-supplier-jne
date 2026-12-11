@@ -65,6 +65,7 @@ var Lists = []List{
 	{Key: "country", Label: "Negara", CodeLabel: "Kode ISO",
 		locked: set("ID")},
 	{Key: "business_type", Label: "Jenis Usaha", CodeLabel: "Nilai", NameIsCode: true},
+	{Key: "business_category", Label: "Kategori Bisnis", CodeLabel: "Nilai", NameIsCode: true},
 	{Key: "address_type", Label: "Jenis Alamat", CodeLabel: "Nilai (ERP)",
 		locked: set("Head Office")},
 	// Peruntukan Alamat (Data Model 2026-12, site purpose di Oracle). Kodenya

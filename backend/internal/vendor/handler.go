@@ -125,20 +125,22 @@ func Create(c *gin.Context) {
 		(vendor_name, record_type, vendor_tax_category, address_type, address, country, province, city,
 		 district, village, postal_code,
 		 contact_name, contact_type, email, phone, mobile, fax, primary_contact,
+		 business_category, web_url,
 		 npwp_name, npwp_address, npwp_16, npwp_nitku, pkp_status,
 		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_country, bank_group,
 		 owner_user_id, status, review_stage,
 		 imported_by, imported_at, submitted_at, reviewed_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,0,
-		        $33,
-		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
-		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,0,
+		        $35,
+		        CASE WHEN $35 = '' THEN NULL ELSE now() END,
+		        CASE WHEN $35 = '' THEN NULL ELSE now() END,
 		        NULL)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
 		countryOr(in.Country), in.Province, in.City, in.District, in.Village, in.PostalCode,
 		in.ContactName, in.ContactType, in.Email,
 		in.Phone, in.Mobile, in.Fax, in.PrimaryContact,
+		in.BusinessCategory, in.WebURL,
 		in.NpwpName, in.NpwpAddress, in.Npwp16, in.NpwpNitku, in.PkpStatus,
 		// Kolom bank sengaja dikosongkan di sini. Isinya disalin dari rekening
 		// utama oleh syncPrimaryBankFromAccounts di bawah, supaya hanya ada satu

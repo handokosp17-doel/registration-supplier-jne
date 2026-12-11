@@ -2468,7 +2468,7 @@ cek("penandanya diisi", /imported_by, imported_at, submitted_at/.test(vHandlerSA
 cek("supplier biasa tetap lahir sebagai draft",
     /statusAwal := workflow\.StatusDraft/.test(vHandlerSA2), true);
 cek("tanpa penanda, kolom waktunya tetap kosong",
-    /CASE WHEN \$33 = '' THEN NULL ELSE now\(\) END/.test(vHandlerSA2), true);
+    /CASE WHEN \$35 = '' THEN NULL ELSE now\(\) END/.test(vHandlerSA2), true);
 // Tautannya hanya untuk yang berhak; backend tetap penjaga sesungguhnya.
 cek("tautan input hanya untuk Procurement", /staffUrl\("\/registrations\/new"\)/.test(dsh2), true);
 
@@ -4887,8 +4887,8 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   // Template impor
   cek("templat: Business Relationship setelah Nama Supplier",
       /\{judul: "Nama Supplier",[\s\S]{0,400}\{judul: KolomHubungan, wajib: Wajib/.test(tpl), true);
-  cek("templat: Payment Terms setelah Email, boleh kosong",
-      /\{judul: "Email",[^\n]*\n\t*\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
+  cek("templat: Kategori Bisnis & Web setelah Email, lalu Payment Terms (boleh kosong)",
+      /\{judul: "Email",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
   cek("templat: kolom BOQ bernama Kode Pajak dalam BOQ", /KolomKodeBoqTpl = "Kode Pajak dalam BOQ"/.test(tm), true);
   cek("judul BOQ lama tetap dikenali pembaca",
       /"Kode Bukti Potong Pajak \/ Kode Pajak BOQ": "Kode Pajak BOQ"/.test(fs.readFileSync("../backend/internal/importer/format.go", "utf8")), true);
@@ -5144,6 +5144,42 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
   cek("CI tidak lagi butuh secret alamat konsol", /secrets\.NEXT_PUBLIC_STAFF_PATH/.test(wf), false);
   cek("frontend & backend VPS memakai STAFF_PATH yang sama",
       (dc.match(/STAFF_PATH: \$\{STAFF_PATH:\?isi STAFF_PATH di \.env\}/g) ?? []).length === 2, true);
+}
+
+// ---------------------------------------------------------------------------
+// Data Model 2026-12: Kategori Bisnis & Web (header), Departemen & Jabatan
+// (kontak), Cabang Bank (rekening).
+// ---------------------------------------------------------------------------
+{
+  console.log("\nData Model 2026-12 — field baru:");
+  const fr = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const rg = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const opt = fs.readFileSync("../backend/internal/options/options.go", "utf8");
+  const hd = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+  const ad = fs.readFileSync("../backend/internal/vendor/addrow.go", "utf8");
+  const seed = (n) => fs.readFileSync(`../backend/internal/options/seed/${n}.csv`, "utf8");
+  cek("Kategori Bisnis wajib dan diambil dari daftar business_category",
+      /"vendor\.business_category": \{\s*Label: "Kategori Bisnis", Input: InputSelect, Required: true,\s*Source: "business_category", list: "business_category"/.test(rg), true);
+  cek("daftar business_category terdaftar di options", /Key: "business_category", Label: "Kategori Bisnis"/.test(opt), true);
+  cek("seed Kategori Bisnis berisi 9 pilihan Data Model", seed("business_category").trim().split("\n").length, 10);
+  cek("Web opsional dengan format URL", /"vendor\.web_url": \{\s*Label: "Web", Input: InputText, MaxLen: 255,\s*pattern: reURL/.test(rg), true);
+  cek("formulir: Kategori Bisnis wajib, sejajar Email Perusahaan",
+      /<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,600}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Web"\)\}>/.test(fr), true);
+  cek("formulir: Web diperiksa dengan pola yang sama dengan server",
+      fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
+  cek("formulir: Kategori Bisnis wajib dipilih di langkah 1",
+      fr.includes('if (!form.business_category) return tf("{label} wajib dipilih.", { label: t("Kategori Bisnis") });'), true);
+  // Departemen & Jabatan disimpan sebagai nilai yang terbaca, bukan kode
+  // (sama seperti Tipe Kontak), supaya layar staf dan ekspor tidak memuat dept003.
+  cek("seed Departemen: kode = nama", /^Finance & Accounting,,Finance & Accounting$/m.test(seed("department")), true);
+  cek("seed Jabatan: kode = nama", /^Director,,Director$/m.test(seed("job_title")), true);
+  // Jumlah kolom INSERT kontak harus sama dengan nilainya (sempat 11 kolom, 9 nilai).
+  cek("INSERT kontak saat registrasi: 11 kolom, 11 nilai",
+      /department, job_title, email, phone, phone2, sort_order\)\n\t+VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11\)/.test(hd), true);
+  cek("INSERT kontak baru (perbaikan): 11 kolom, 11 nilai",
+      /department, job_title, email, phone, phone2, sort_order\)\n\t+VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\n/.test(ad), true);
+  cek("Cabang Bank opsional: tidak diwajibkan saat menambah rekening",
+      /"bank": \{[^}]*"bank_branch"/.test(ad), false);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

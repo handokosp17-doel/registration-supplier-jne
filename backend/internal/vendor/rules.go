@@ -54,6 +54,7 @@ const (
 	SourceBank     = "bank"
 	SourceCountry  = "country"
 	SourceCurrency = "currency"
+
 	// Dua yang terakhir datang dari tabel, bukan dari berkas di frontend:
 	// /api/reference/pph dan /api/reference/special-provisions. Nilainya id,
 	// dan yang dipilih orang adalah rangkaian bertingkat Jenis Transaksi →
@@ -111,6 +112,8 @@ var (
 	// Huruf kecil diterima: disimpan sebagai huruf besar oleh NormalizeSwift.
 	reSwift = regexp.MustCompile(`(?i)^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$`)
 	reEmail = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	// Alamat web: http(s):// opsional, lalu domain bertitik, port dan path opsional.
+	reURL = regexp.MustCompile(`(?i)^(https?://)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}(:\d{1,5})?(/\S*)?$`)
 	// Kode pos lintas negara: Indonesia 5 angka, negara lain bisa memuat huruf.
 	rePostal = regexp.MustCompile(`^[A-Za-z0-9 -]+$`)
 	// Angka persen, koma atau titik desimal, boleh diakhiri tanda %.
@@ -206,6 +209,20 @@ var rules = map[string]*FieldRule{
 	},
 	"vendor.fax": {
 		Label: "Fax", Input: InputDigits, MaxLen: 20,
+	},
+
+	// Kategori bidang usaha utama (Data Model: Business Category, wajib, satu
+	// per supplier). Pilihannya dari daftar dropdown "business_category".
+	"vendor.business_category": {
+		Label: "Kategori Bisnis", Input: InputSelect, Required: true,
+		Source: "business_category", list: "business_category",
+	},
+	// Situs web resmi perusahaan (Data Model: Web, opsional). Boleh tanpa
+	// https://, misalnya www.majulogistik.co.id.
+	"vendor.web_url": {
+		Label: "Web", Input: InputText, MaxLen: 255,
+		pattern: reURL, patErr: "Format web tidak valid, mis. www.perusahaan.co.id atau https://perusahaan.co.id",
+		Hint: "Contoh: www.majulogistik.co.id",
 	},
 
 	// ---------- Pajak ----------

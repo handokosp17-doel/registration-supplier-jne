@@ -137,6 +137,7 @@ export function FieldEditor({
     rule?.source === "address_type" ||
     rule?.source === "address_purpose" ||
     rule?.source === "contact_type" ||
+    rule?.source === "business_category" ||
     rule?.source === "department" ||
     rule?.source === "job_title"
   ) {
