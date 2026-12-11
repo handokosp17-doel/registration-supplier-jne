@@ -1,8 +1,8 @@
 code,parent_code,name
-Owner,,Owner
-Finance,,Finance
-Sales,,Sales
-Legal,,Legal
-Operational,,Operational
-Director,,Director
-Marketing,,Marketing
+General Contact,,General Contact
+Sales & Commercial,,Sales & Commercial
+Order & Delivery,,Order & Delivery
+Invoice & Billing,,Invoice & Billing
+Payment & Tax,,Payment & Tax
+Legal & Contract,,Legal & Contract
+Other,,Other

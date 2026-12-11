@@ -404,7 +404,7 @@ cek("aturan kolom rekening ketemu", ruleKeyOfNew("bank.baru2.bank_currency"), "b
 
 const isian = {
   "contact.baru1.first_name": "Budi",
-  "contact.baru1.contact_type": "Owner",
+  "contact.baru1.contact_type": "General Contact",
   "contact.baru1.phone": "081234567890",
 };
 cek("kontak lengkap lolos", lengkap("contact.baru1", isian), true);
@@ -2311,7 +2311,7 @@ cek("keempat sheet data ada di berkas contoh",
     ["Vendor Master", "Vendor Tax", "Contact Person", "Bank Account"]
       .every((s) => contohPy.includes(`"${s}"`)), true);
 cek("berkas contoh tanpa sheet dokumen", /create_sheet\("Vendor Documents"\)/.test(contohPy), false);
-cek("kontak kedua ikut dicontohkan", /"Operational"/.test(contohPy), true);
+cek("kontak kedua ikut dicontohkan", /"Order & Delivery"/.test(contohPy), true);
 // Yang dicari PEMANGGILANNYA: nama fungsinya muncul juga di barisnya sendiri
 // (`def baca_peta(nama):`), jadi mencocokkan namanya saja membuat definisi
 // yang tidak pernah dipanggil tetap dianggap dipakai.
@@ -4387,16 +4387,21 @@ console.log("\nSertifikat pajak di objek pajak:");
       /func sertifikatTampil[\s\S]*?\n\}/.exec(fld)?.[0].includes("Rate") ?? true, false);
 }
 
-// ─── Tipe Kontak: Marketing ───────────────────────────────────────────────
-console.log("\nTipe Kontak Marketing:");
+// ─── Tipe Kontak: 7 fungsi (Data Model 2026-12) ─────────────────────────────
+console.log("\nTipe Kontak 7 fungsi:");
 {
   const csv = fs.readFileSync("../backend/internal/options/seed/contact_type.csv", "utf8");
   const optGo = fs.readFileSync("../backend/internal/options/options.go", "utf8");
   const frmCt = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
-  cek("ada di seed", /^Marketing,,Marketing$/m.test(csv), true);
-  cek("database yang sudah berjalan ikut ditambah sekali",
-      /tambahSekali\("dropdown contact_type \+ Marketing \(2026-11-10\)", "contact_type", "Marketing", "Marketing"\)/.test(optGo), true);
-  cek("cadangan formulir ikut", /"Sales", "Marketing", "Legal"/.test(frmCt), true);
+  const tujuh = ["General Contact", "Sales & Commercial", "Order & Delivery", "Invoice & Billing",
+    "Payment & Tax", "Legal & Contract", "Other"];
+  cek("seed berisi tepat 7 fungsi, berurutan",
+      csv.trim().split("\n").slice(1).map((l) => l.split(",,")[0]).join("|"), tujuh.join("|"));
+  cek("database yang sudah berjalan diganti sekali", /gantiTipeKontakSekali\(\)\n\}/.test(optGo), true);
+  cek("kontak lama dipindah: Finance → Invoice & Billing", /"Finance":\s+"Invoice & Billing"/.test(optGo), true);
+  cek("Owner/Director pindah ke Job Title", /"Owner":\s+"Owner \/ Business Owner"/.test(optGo), true);
+  cek("cadangan formulir ikut", frmCt.includes('"Payment & Tax", "Legal & Contract", "Other",'), true);
+  cek("pilihan Marketing lama tidak ditambahkan lagi", /tambahSekali\(/.test(optGo), false);
 }
 
 // ─── Swift Code rekening ─────────────────────────────────────────────────────
@@ -5163,8 +5168,8 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
   cek("daftar business_category terdaftar di options", /Key: "business_category", Label: "Kategori Bisnis"/.test(opt), true);
   cek("seed Kategori Bisnis berisi 9 pilihan Data Model", seed("business_category").trim().split("\n").length, 10);
   cek("Web opsional dengan format URL", /"vendor\.web_url": \{\s*Label: "Web", Input: InputText, MaxLen: 255,\s*pattern: reURL/.test(rg), true);
-  cek("formulir: Kategori Bisnis wajib, sejajar Email Perusahaan",
-      /<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,600}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Web"\)\}>/.test(fr), true);
+  cek("formulir: Tipe Supplier → Kategori Bisnis (wajib) → Email Perusahaan → Web",
+      /<Field label=\{t\("Tipe Supplier"\)\} required>[\s\S]{0,800}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,400}<Field label=\{t\("Web"\)\}>/.test(fr), true);
   cek("formulir: Web diperiksa dengan pola yang sama dengan server",
       fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
   cek("draf lama dipulihkan di atas INITIAL_FORM (kolom baru tidak undefined)",

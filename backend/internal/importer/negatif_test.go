@@ -70,7 +70,7 @@ func kasusSah() *berkasUji {
 		}},
 		kontak: []map[string]string{{
 			KolomKunci: "2", "Nama Supplier": "PT Uji Negatif", "No": "1",
-			"Tipe Kontak": "Finance", "Nama Depan": "Joko", "Nama Belakang": "Nurdin",
+			"Tipe Kontak": "Invoice & Billing", "Nama Depan": "Joko", "Nama Belakang": "Nurdin",
 			KolomNomorKontak1: "082129384738",
 		}},
 		pajak: []map[string]string{{
@@ -511,7 +511,7 @@ func TestImporKasusSahLain(t *testing.T) {
 			b.judulLain = map[string]string{KolomNomorKontak1: "Nomor Handphone 1", KolomNomorKontak2: "Nomor Handphone 2"}
 			b.kontak[0][KolomNomorKontak2] = "0215550123"
 		},
-		"Tipe Kontak Marketing":          func(b *berkasUji) { b.kontak[0]["Tipe Kontak"] = "Marketing" },
+		"Tipe Kontak Payment & Tax":      func(b *berkasUji) { b.kontak[0]["Tipe Kontak"] = "Payment & Tax" },
 		"Payment Terms kosong (default)": func(b *berkasUji) { b.vendor[0][KolomPaymentTerms] = "" },
 		"Payment Terms angka saja":       func(b *berkasUji) { b.vendor[0][KolomPaymentTerms] = "45" },
 		"dua rekening berbeda": func(b *berkasUji) {

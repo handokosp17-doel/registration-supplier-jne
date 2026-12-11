@@ -139,7 +139,7 @@ func susunLembar() []lembarTpl {
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan kontak jika supplier memiliki lebih dari 1 kontak",
 			kolom: []kolomTpl{
 				kolomKunci(), kolomNamaBantu(), kolomNo("kontak"),
-				{judul: "Tipe Kontak", rule: "contact.contact_type", contoh: "Finance"},
+				{judul: "Tipe Kontak", rule: "contact.contact_type", contoh: "Invoice & Billing"},
 				{judul: "Nama Depan", rule: "contact.first_name", contoh: "Joko", ket: " "},
 				{judul: "Nama Belakang", rule: "contact.last_name", contoh: "Nurdin", ket: " "},
 				{judul: KolomNomorKontak1, rule: "contact.phone", contoh: "082129384738", ket: " "},
@@ -147,7 +147,7 @@ func susunLembar() []lembarTpl {
 				{judul: KolomEmailCP, rule: "contact.email", contoh: "joko@contoh.co.id",
 					ket: "Email kerja kontak ini. Kosong = memakai Email Perusahaan di sheet Vendor Master."},
 			},
-			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales", "Dedi", "Setyawan", "08352374848", "", "dedi@contoh.co.id"}},
+			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales & Commercial", "Dedi", "Setyawan", "08352374848", "", "dedi@contoh.co.id"}},
 		},
 		{
 			sheet: SheetTax,

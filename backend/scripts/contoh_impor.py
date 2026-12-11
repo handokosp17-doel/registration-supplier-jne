@@ -149,14 +149,14 @@ SALAH = [
 KOLOM_KONTAK = ["Row Key", "Nama Supplier", "No", "Tipe Kontak", "Nama Depan",
                 "Nama Belakang", "Nomor Handphone 1", "Nomor Handphone 2"]
 CONTACT = [
-    ["2", "PT Sinar Logistik Nusantara", "1", "Finance", "Rina", "Wijaya", "081234567890", "0215550101"],
+    ["2", "PT Sinar Logistik Nusantara", "1", "Invoice & Billing", "Rina", "Wijaya", "081234567890", "0215550101"],
     # Kontak kedua: yang tanpa sheet ini tidak punya tempat.
-    ["2", "PT Sinar Logistik Nusantara", "2", "Operational", "Doni", "Pratama", "081298765432", ""],
-    ["3", "CV Karya Abadi Mandiri", "1", "Owner", "Agus", "Setiawan", "0817223344", ""],
-    ["4", "Budi Santoso", "1", "Owner", "Budi", "Santoso", "085611223344", ""],
-    ["5", "PT Harapan Jaya Sentosa", "1", "Finance", "Sari", "Dewi", "081199887766", ""],
+    ["2", "PT Sinar Logistik Nusantara", "2", "Order & Delivery", "Doni", "Pratama", "081298765432", ""],
+    ["3", "CV Karya Abadi Mandiri", "1", "General Contact", "Agus", "Setiawan", "0817223344", ""],
+    ["4", "Budi Santoso", "1", "General Contact", "Budi", "Santoso", "085611223344", ""],
+    ["5", "PT Harapan Jaya Sentosa", "1", "Invoice & Billing", "Sari", "Dewi", "081199887766", ""],
     # Salah: nomor HP bertanda hubung.
-    ["6", "UD Tiga Saudara", "1", "Owner", "Joko", "Prasetyo", "0812-3344-5566", ""],
+    ["6", "UD Tiga Saudara", "1", "General Contact", "Joko", "Prasetyo", "0812-3344-5566", ""],
     # Salah: tipe kontak di luar daftar yang dikenal formulir.
     ["6", "UD Tiga Saudara", "2", "Bendahara", "Sri", "Mulyani", "081277889900", ""],
 ]
