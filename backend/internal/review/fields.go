@@ -154,6 +154,8 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("Nama Depan", ct.FirstName)
 	details.add("Nama Belakang", ct.LastName)
 	details.add("Tipe Kontak", ct.ContactType)
+	details.add("Departemen", ct.Department)
+	details.add("Jabatan", ct.JobTitle)
 	// Nomor kontak tampil tersamar (0812•••••789) sampai tombol lihat ditekan.
 	details.addMasked("Nomor Kontak 1", ct.Phone)
 	details.addMasked("Nomor Kontak 2", ct.Phone2)
@@ -227,6 +229,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	details.add("Mata Uang", acc.Currency)
 	details.add("Negara Bank", acc.Country)
 	details.add("Swift Code", acc.SwiftCode)
+	details.add("Cabang Bank", acc.BankBranch)
 	details.add("Nama Bank", acc.BankName)
 
 	return model.FieldRef{

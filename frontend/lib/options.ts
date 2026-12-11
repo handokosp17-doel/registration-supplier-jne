@@ -28,6 +28,8 @@ export type OptionList =
   | "address_purpose"
   | "contact_type"
   | "document_type"
+  | "department"
+  | "job_title"
   | "province"
   | "city"
   | "district"

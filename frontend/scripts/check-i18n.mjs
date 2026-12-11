@@ -17,8 +17,9 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCAN_DIRS = ["app", "components", "lib"];
 
 /** Semua berkas .ts/.tsx di bawah dir, tanpa node_modules. */

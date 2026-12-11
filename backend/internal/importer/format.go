@@ -87,6 +87,7 @@ var aliasKolom = map[string]map[string]string{
 		"Mata Uang":             "Bank Currency",
 		"Nama Pemilik Rekening": "Bank Account Name",
 		"Nomor Rekening Bank":   "Bank Account Number",
+		"Cabang Bank":           "Bank Branch",
 		"Nama Bank":             "Bank Name",
 	},
 }

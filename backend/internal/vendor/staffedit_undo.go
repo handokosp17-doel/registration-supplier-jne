@@ -52,9 +52,9 @@ import (
 // menyusun ulang Nama Bank. Mengembalikan kolom yang diedit saja akan
 // meninggalkan akibat-akibat itu.
 var undoColumns = map[string][]string{
-	"contact":  {"first_name", "last_name", "name", "contact_type", "phone", "phone2", "email"},
+	"contact":  {"first_name", "last_name", "name", "contact_type", "department", "job_title", "phone", "phone2", "email"},
 	"address":  {"address_type", "address_purpose", "country", "province", "city", "district", "village", "postal_code", "address"},
-	"bank":     {"bank_group", "bank_code3", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code", "bank_name"},
+	"bank":     {"bank_group", "bank_code3", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code", "bank_branch", "bank_name"},
 	"mapping":  {"pph_reference_id", "special_provision_id", "kode_boq", "note", "rate_override", "pph_category_override"},
 	"document": {"file_name", "stored_name", "uploaded_at", "doc_number", "valid_from", "valid_to"},
 }

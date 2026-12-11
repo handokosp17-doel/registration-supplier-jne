@@ -504,6 +504,7 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 				"Nama Pemilik Rekening":   acc.AccountName,
 				"Nomor Rekening Bank":     acc.AccountNo,
 				"Swift Code":              acc.SwiftCode,
+				"Bank Branch":             acc.BankBranch,
 				"Nama Bank":               acc.BankName,
 			}
 			if i == 0 {

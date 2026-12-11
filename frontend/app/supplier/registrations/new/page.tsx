@@ -144,19 +144,40 @@ const CONTACT_TYPES: Option[] = ["Owner", "Finance", "Sales", "Marketing", "Lega
 const BANK_OPTIONS: Option[] = BANKS.map((b) => ({ code: b.abbr, name: b.name }));
 const DOC_TYPE_OPTIONS: Option[] = DOC_TYPES.map((d) => ({ code: d, name: d }));
 const MAX_CONTACTS = 3;
-
+const CONTACT_OTHER_MAX_LENGTH = 120;
 interface Contact {
   type: string;
+  department: string; // Kode dropdown atau nilai manual untuk Other
+  jobTitle: string; // Kode dropdown atau nilai manual untuk Other
   firstName: string;
   lastName: string;
   phone: string; // Nomor Kontak 1 (wajib, numerik)
   phone2: string; // Nomor Kontak 2 (opsional, numerik)
   email: string; // Email CP — email kerja kontak ini (wajib)
 }
-const emptyContact = (): Contact => ({ type: "", firstName: "", lastName: "", phone: "", phone2: "", email: "" });
+const emptyContact = (): Contact => ({ type: "", department: "", jobTitle: "", firstName: "", lastName: "", phone: "", phone2: "", email: "" });
 
 // Format email sederhana, sama dengan aturan server (reEmail di rules.go).
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+const otherOptionCode = (options: Option[]) =>
+  options.find((o) => o.name.trim().toLowerCase() === "other")?.code ?? "";
+
+const selectedOptionCode = (value: string, options: Option[]) => {
+  if (!value || options.some((o) => o.code === value)) return value;
+  return otherOptionCode(options) || value;
+};
+
+const isOtherOptionSelected = (value: string, options: Option[]) => {
+  const other = otherOptionCode(options);
+  return !!other && selectedOptionCode(value, options) === other;
+};
+
+const manualOtherValue = (value: string, options: Option[]) =>
+  value && otherOptionCode(options) && !options.some((o) => o.code === value) ? value : "";
+
+const selectedOptionValue = (selection: string, current: string, options: Option[]) =>
+  selection === otherOptionCode(options) ? manualOtherValue(current, options) || selection : selection;
 
 // ===== Rekening bank =====
 //
@@ -177,6 +198,7 @@ interface BankAccount {
   country: string;
   /** SWIFT/BIC bank: 8 atau 11 huruf/angka, disimpan huruf besar. */
   swiftCode: string;
+  bankBranch: string;
   passbook: File | null;
   /** Surat pernyataan rekening dari bank, bermaterai — opsional, di samping buku rekening yang wajib. */
   statement: File | null;
@@ -204,6 +226,7 @@ const emptyBankAccount = (): BankAccount => ({
   currency: "IDR",
   country: INDONESIA,
   swiftCode: "",
+  bankBranch: "",
   passbook: null,
   statement: null,
 });
@@ -480,6 +503,7 @@ const stripBank = (b: BankAccount): DraftBank => ({
   currency: b.currency,
   country: b.country,
   swiftCode: b.swiftCode,
+  bankBranch: b.bankBranch,
 });
 
 const stripOtherDoc = (d: OtherDoc): DraftOtherDoc => ({
@@ -595,6 +619,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   const setExtraAddress = (i: number, patch: Partial<ExtraAddress>) =>
     setExtraAddresses((as) => as.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const contactTypes = useOptions("contact_type", CONTACT_TYPES);
+  const departments = useOptions("department");
+  const jobTitles = useOptions("job_title");
   const countries = useOptions("country", COUNTRIES);
   const currencies = useOptions("currency", CURRENCIES);
   const banksList = useOptions("bank", BANK_OPTIONS);
@@ -672,6 +698,40 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
           onSelect={(v) => setContact(i, { type: v })}
           placeholder={t("Pilih tipe kontak")}
         />
+      </Field>
+      <Field label={t("Departemen")}>
+        <SearchableSelect
+          options={departments.map((o) => ({ value: o.code, label: t(o.name) }))}
+          selected={selectedOptionCode(contacts[i]?.department ?? "", departments)}
+          onSelect={(v) => setContact(i, { department: selectedOptionValue(v, contacts[i]?.department ?? "", departments) })}
+          placeholder={t("Pilih departemen")}
+        />
+        {isOtherOptionSelected(contacts[i]?.department ?? "", departments) && (
+          <input
+            className={`${inputCls} mt-2`}
+            maxLength={CONTACT_OTHER_MAX_LENGTH}
+            value={manualOtherValue(contacts[i]?.department ?? "", departments)}
+            onChange={(e) => setContact(i, { department: e.target.value })}
+            placeholder={t("Ketik departemen")}
+          />
+        )}
+      </Field>
+      <Field label={t("Jabatan")}>
+        <SearchableSelect
+          options={jobTitles.map((o) => ({ value: o.code, label: t(o.name) }))}
+          selected={selectedOptionCode(contacts[i]?.jobTitle ?? "", jobTitles)}
+          onSelect={(v) => setContact(i, { jobTitle: selectedOptionValue(v, contacts[i]?.jobTitle ?? "", jobTitles) })}
+          placeholder={t("Pilih jabatan")}
+        />
+        {isOtherOptionSelected(contacts[i]?.jobTitle ?? "", jobTitles) && (
+          <input
+            className={`${inputCls} mt-2`}
+            maxLength={CONTACT_OTHER_MAX_LENGTH}
+            value={manualOtherValue(contacts[i]?.jobTitle ?? "", jobTitles)}
+            onChange={(e) => setContact(i, { jobTitle: e.target.value })}
+            placeholder={t("Ketik jabatan")}
+          />
+        )}
       </Field>
       <Field label={t("Nama Depan")} required>
         <input className={inputCls} value={contacts[i]?.firstName ?? ""} onChange={(e) => setContact(i, { firstName: e.target.value })} placeholder={t("Budi")} />
@@ -1972,6 +2032,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 bank_currency: b.currency,
                 bank_country: b.country,
                 bank_swift_code: b.swiftCode.trim(),
+                bank_branch: b.bankBranch,
               })),
           // Alamat tambahan; Alamat Utama ikut di ...form (address_*).
           addresses: extraAddresses.map((a) => ({
@@ -1985,6 +2046,8 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             first_name: ct.firstName,
             last_name: ct.lastName,
             contact_type: ct.type,
+            department: ct.department,
+            job_title: ct.jobTitle,
             email: ct.email.trim(),
             phone: ct.phone,
             phone2: ct.phone2,
@@ -3380,6 +3443,13 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                                 {t("Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.")}
                               </p>
                             </Field>
+                            <Field label={t("Cabang Bank")}>
+                              <input
+                                className={inputCls}
+                                value={bank.bankBranch}
+                                onChange={(e) => setBank(i, { bankBranch: e.target.value })}
+                              />
+                            </Field>
                             <Field label={t("Nama Bank (otomatis)")}>
                               <input
                                 className={`${inputCls} bg-jne-bg font-medium text-jne-navy`}
@@ -3504,6 +3574,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           </span>
                           {ct.type && <span className="text-xs font-medium text-zinc-500">{ct.type}</span>}
                         </div>
+                         {(ct.department || ct.jobTitle) && (
+                          <div className="mt-0.5 text-xs text-zinc-500">
+                            {[ct.department, ct.jobTitle].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
                         <div className="mt-0.5 text-xs text-zinc-500">
                           {ct.phone ? (ct.phone2 ? `${ct.phone} / ${ct.phone2}` : ct.phone) : <span className="text-zinc-300">{t("Belum diisi")}</span>}
                         </div>
@@ -3579,6 +3654,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                           <SummaryItem label={t("Nama Pemilik Rekening")} value={b.accountName} />
                           <SummaryItem label={t("Nomor Rekening Bank")} value={b.accountNumber} />
                           <SummaryItem label={t("Swift Code")} value={b.swiftCode} />
+                          <SummaryItem label={t("Cabang Bank")} value={b.bankBranch} />
                           <SummaryItem label={t("Nama Bank (otomatis)")} value={makeNamaBank(b.bankGroup, b.accountNumber)} />
                           {/* Berkasnya tampil utuh di bagian Dokumen di bawah;
                               di sini cukup penanda sudah terlampir atau belum. */}

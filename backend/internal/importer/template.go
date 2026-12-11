@@ -190,6 +190,7 @@ func susunLembar() []lembarTpl {
 				{judul: "Nomor Rekening Bank", rule: "bank.bank_account_number", contoh: "7236726338", ket: " "},
 				{judul: "Swift Code", rule: "bank.bank_swift_code", contoh: "CENAIDJAXXX",
 					ket: "Sesuaikan dengan kode swift code yang dimiliki oleh bank supplier (8 atau 11 huruf/angka)."},
+				{judul: "Bank Branch", rule: "bank.bank_branch", wajib: Abaikan},
 				{judul: "Nama Bank", wajib: Abaikan,
 					ket: "Dibuat sistem dari singkatan bank dan 5 digit terakhir nomor rekening, mis. BCA_26338."},
 			},

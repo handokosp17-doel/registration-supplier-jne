@@ -548,6 +548,8 @@ export const en: Record<string, string> = {
   "Tipe Kontak Utama": "Primary Contact Type",
   "Pilih tipe kontak": "Select a contact type",
   "Nama orang atau contact person": "A person's name or contact person",
+  "Departemen": "Department",
+  "Jabatan": "Job Title",
   "mis. 081234567890": "e.g. 081234567890",
   "Opsional": "Optional",
   "Apakah ada kontak kedua?": "Is there a second contact?",
@@ -899,6 +901,7 @@ export const en: Record<string, string> = {
   "Sesuai kode bukti potong yang dimiliki supplier. Contoh untuk objek pajak ini: {kode}.":
     "The withholding slip code the supplier uses. Example for this tax object: {kode}.",
   "Swift Code": "SWIFT Code",
+  "Cabang Bank": "Bank Branch",
   "mis. CENAIDJA": "e.g. CENAIDJA",
   "Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.":
     "The bank's SWIFT/BIC code, 8 or 11 characters: 4-letter bank code + 2-letter country code + 2-character location (+ optional 3-character branch). Shown in the passbook or on the bank's website.",
@@ -1076,6 +1079,8 @@ export const en: Record<string, string> = {
   "Jenis Dokumen": "Document Type",
   "Pilih jenis dokumen…": "Choose a document type…",
   "Lainnya": "Other",
+  "Ketik departemen": "Type a department",
+  "Ketik jabatan": "Type a job title",
   "Dokumen Lainnya": "Other Document",
   "Nama dokumen, mis. Sertifikat ISO 9001": "Document name, e.g. ISO 9001 Certificate",
   "No. Dokumen": "Document No.",

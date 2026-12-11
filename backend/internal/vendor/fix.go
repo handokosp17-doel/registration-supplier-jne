@@ -43,7 +43,7 @@ var vendorEditableColumns = map[string]bool{
 var bankEditableColumns = map[string]bool{
 	"bank_group": true, "bank_code3": true,
 	"bank_account_name": true, "bank_account_number": true,
-	"bank_currency": true, "bank_country": true, "bank_swift_code": true,
+	"bank_currency": true, "bank_country": true, "bank_swift_code": true, "bank_branch": true,
 }
 
 // `name` sengaja TIDAK ada di sini: ia turunan dari first_name + last_name,
@@ -59,7 +59,7 @@ var addressEditableColumns = map[string]bool{
 
 var contactEditableColumns = map[string]bool{
 	"first_name": true, "last_name": true,
-	"contact_type": true, "phone": true, "phone2": true, "email": true,
+	"contact_type": true, "department": true, "job_title": true, "phone": true, "phone2": true, "email": true,
 }
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa

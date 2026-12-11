@@ -28,6 +28,8 @@ export const CONTACT_COLUMNS: { col: string; label: string }[] = [
   { col: "first_name", label: "Nama Depan" },
   { col: "last_name", label: "Nama Belakang" },
   { col: "contact_type", label: "Tipe Kontak" },
+  { col: "department", label: "Departemen" },
+  { col: "job_title", label: "Jabatan" },
   { col: "phone", label: "Nomor Kontak 1" },
   { col: "phone2", label: "Nomor Kontak 2" },
   { col: "email", label: "Email CP" },
@@ -68,6 +70,7 @@ export const BANK_COLUMNS: { col: string; label: string }[] = [
   { col: "bank_account_name", label: "Nama Pemilik Rekening" },
   { col: "bank_account_number", label: "Nomor Rekening Bank" },
   { col: "bank_swift_code", label: "Swift Code" },
+  { col: "bank_branch", label: "Cabang Bank" },
 ];
 
 /**

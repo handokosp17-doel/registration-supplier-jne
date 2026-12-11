@@ -118,7 +118,7 @@ func ContactFullName(first, last string) string {
 }
 
 const selectContacts = `
-SELECT vendor_id, id, first_name, last_name, name, contact_type, email, phone, phone2
+SELECT vendor_id, id, first_name, last_name, name, contact_type, department, job_title, email, phone, phone2
 FROM vendor_contacts
 ORDER BY vendor_id, sort_order, id`
 
@@ -130,7 +130,7 @@ ORDER BY vendor_id, sort_order, id`
 
 const selectBankAccounts = `
 SELECT vendor_id, id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
-       bank_currency, bank_country, bank_swift_code
+       bank_currency, bank_country, bank_swift_code, bank_branch
 FROM vendor_bank_accounts
 ORDER BY vendor_id, sort_order, id`
 
@@ -530,7 +530,7 @@ func attachBankAccounts(index map[int]*model.Vendor) error {
 		var vendorID int
 		var b model.BankAccount
 		if err := rows.Scan(&vendorID, &b.ID, &b.BankGroup, &b.Code3, &b.BankName, &b.AccountName,
-			&b.AccountNo, &b.Currency, &b.Country, &b.SwiftCode); err != nil {
+			&b.AccountNo, &b.Currency, &b.Country, &b.SwiftCode, &b.BankBranch); err != nil {
 			return err
 		}
 		if v, ok := index[vendorID]; ok {

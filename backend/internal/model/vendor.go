@@ -61,6 +61,10 @@ type Contact struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
+	// Department dan JobTitle: kode dari dropdown department / job_title.
+	// Kosong untuk kontak lama atau yang tidak mengisinya.
+	Department string `json:"department"`
+	JobTitle   string `json:"job_title"`
 }
 
 // SpecialProvision = Sertifikat Khusus yang bisa menempel pada objek pajak apa
@@ -169,7 +173,8 @@ type BankAccount struct {
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
 	// SwiftCode = kode SWIFT/BIC bank, 8 atau 11 karakter (mis. CENAIDJA).
-	SwiftCode string `json:"bank_swift_code"`
+	SwiftCode  string `json:"bank_swift_code"`
+	BankBranch string `json:"bank_branch"`
 }
 
 // VendorDocument = satu dokumen yang diupload.

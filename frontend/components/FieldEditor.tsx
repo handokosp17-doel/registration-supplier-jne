@@ -107,7 +107,7 @@ export function validateValue(
     return tf("{label} hanya boleh angka", { label });
   if (rule.input === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))
     return t("Format email tidak valid");
-  if (rule.options?.length && !rule.options.includes(v))
+  if (rule.options?.length && !rule.options.includes(v) && !rule.allow_other)
     return tf("{label} harus dipilih dari daftar", { label });
   return null;
 }
@@ -133,7 +133,13 @@ export function FieldEditor({
   // Daftar yang diatur superadmin: nilainya tetap kode, yang dibaca namanya
   // (Head Office → Kantor Pusat). Didahulukan dari rule.options, yang hanya
   // memuat kodenya.
-  if (rule?.source === "address_type" || rule?.source === "address_purpose" || rule?.source === "contact_type") {
+  if (
+    rule?.source === "address_type" ||
+    rule?.source === "address_purpose" ||
+    rule?.source === "contact_type" ||
+    rule?.source === "department" ||
+    rule?.source === "job_title"
+  ) {
     return (
       <OptionSelect
         list={rule.source}
@@ -141,6 +147,12 @@ export function FieldEditor({
         value={value}
         onChange={onChange}
         placeholder={tf("Pilih {label}", { label: t(rule.label) })}
+        allowManualOther={rule.allow_other}
+        manualPlaceholder={
+          rule.source === "department" ? t("Ketik departemen") :
+          rule.source === "job_title" ? t("Ketik jabatan") : undefined
+        }
+        manualMaxLength={rule.max_len}
       />
     );
   }
@@ -469,6 +481,9 @@ function OptionSelect({
   value,
   onChange,
   placeholder,
+  allowManualOther,
+  manualPlaceholder,
+  manualMaxLength,
 }: {
   list: OptionList;
   fallback?: Option[];
@@ -477,15 +492,40 @@ function OptionSelect({
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  allowManualOther?: boolean;
+  manualPlaceholder?: string;
+  manualMaxLength?: number;
 }) {
   const opts = useOptions(list, fallback);
+  const otherOption = allowManualOther
+    ? opts.find((o) => o.name.trim().toLowerCase() === "other")
+    : undefined;
+  const otherValue = otherOption ? pick(otherOption) : "";
+  const isOtherSelected =
+    !!otherValue &&
+    (value === otherValue || (!!value && !opts.some((o) => pick(o) === value)));
+  const selected = isOtherSelected && value !== otherValue ? otherValue : value;
+  const manualValue = isOtherSelected && value !== otherValue ? value : "";
   return (
-    <SearchableSelect
-      options={opts.map((o) => ({ value: pick(o), label: label(o) }))}
-      selected={value}
-      onSelect={onChange}
-      placeholder={placeholder}
-    />
+    <>
+      <SearchableSelect
+        options={opts.map((o) => ({ value: pick(o), label: label(o) }))}
+        selected={selected}
+        onSelect={(next) =>
+          onChange(next === otherValue && isOtherSelected && value !== otherValue ? value : next)
+        }
+        placeholder={placeholder}
+      />
+      {isOtherSelected && (
+        <input
+          className={`${fixInputCls} mt-2`}
+          maxLength={manualMaxLength}
+          value={manualValue}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={manualPlaceholder}
+        />
+      )}
+    </>
   );
 }
 

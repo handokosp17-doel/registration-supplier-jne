@@ -180,16 +180,16 @@ TAX = [
 ]
 
 KOLOM_BANK = ["Row Key", "Nama Supplier", "No", "Negara Bank", "Metode Pembayaran", "Bank Group",
-              "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank"]
+              "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank", "Bank Branch"]
 BANK = [
     ["2", "PT Sinar Logistik Nusantara", "1", "Indonesia", "Bank Transfer", "BCA", "IDR - Rupiah",
-     "PT Sinar Logistik Nusantara", "1234554321"],
+     "PT Sinar Logistik Nusantara", "1234554321", ""],
     ["3", "CV Karya Abadi Mandiri", "1", "Indonesia", "Bank Transfer", "Bank Mandiri", "IDR - Rupiah",
-     "CV Karya Abadi Mandiri", "1300098765"],
+     "CV Karya Abadi Mandiri", "1300098765", ""],
     ["4", "Budi Santoso", "1", "Indonesia", "Bank Transfer", "BRI", "IDR - Rupiah",
-     "Budi Santoso", "0021511223"],
+     "Budi Santoso", "0021511223", ""],
     ["5", "PT Harapan Jaya Sentosa", "1", "Indonesia", "Bank Transfer", "BNI", "IDR - Rupiah",
-     "PT Harapan Jaya Sentosa", "0099833445"],
+     "PT Harapan Jaya Sentosa", "0099833445", ""],
     ["6", "UD Tiga Saudara", "1", "Indonesia", "Bank Transfer", "BCA", "IDR - Rupiah",
      "Joko Prasetyo", "556677889"],
 ]

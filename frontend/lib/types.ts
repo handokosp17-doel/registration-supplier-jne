@@ -84,6 +84,10 @@ export interface Contact {
   /** Gabungan nama depan & belakang, dirakit server. Jangan diedit langsung. */
   name: string;
   contact_type: string;
+  /** Kode dari dropdown department; "" = belum diisi (kontak lama). */
+  department: string;
+  /** Kode dari dropdown job_title; "" = belum diisi (kontak lama). */
+  job_title: string;
   email: string;
   phone: string;
   phone2: string;
@@ -142,6 +146,7 @@ export interface BankAccount {
   bank_country: string;
   /** SWIFT/BIC 8 atau 11 karakter, huruf besar. */
   bank_swift_code: string;
+  bank_branch: string;
 }
 
 export interface Vendor {
@@ -546,6 +551,8 @@ export type OptionSource =
   | "address_type"
   | "address_purpose"
   | "contact_type"
+  | "department"
+  | "job_title"
   | "pph"
   | "provision";
 
@@ -564,6 +571,7 @@ export interface FieldRule {
   min_len?: number;
   options?: string[];
   source?: OptionSource;
+  allow_other?: boolean;
   hint?: string;
 }
 

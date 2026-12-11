@@ -345,6 +345,7 @@ CREATE TABLE IF NOT EXISTS vendor_bank_accounts (
 CREATE INDEX IF NOT EXISTS idx_bank_accounts_vendor ON vendor_bank_accounts (vendor_id, sort_order, id);
 -- Kode SWIFT/BIC bank (Data Model: Vendor Bank › Swift Code).
 ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_swift_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_branch TEXT NOT NULL DEFAULT '';
 
 -- Rekening tunggal yang sudah tersimpan dipindahkan menjadi baris pertama.
 -- Hanya menyentuh vendor yang belum punya baris sama sekali, jadi aman
@@ -401,6 +402,16 @@ CREATE TABLE IF NOT EXISTS vendor_contacts (
 ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS phone2 TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS first_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEFAULT '';
+
+-- Departemen dan jabatan contact person. Isinya kode dari daftar dropdown
+-- "department" dan "job_title" (internal/options), diatur superadmin — jadi
+-- sengaja tanpa CHECK: pilihan yang ditambah atau dinonaktifkan dari layar
+-- admin tidak boleh membentur aturan di tingkat tabel.
+--
+-- '' = belum diisi. Kontak yang sudah ada sebelum kolom ini lahir tetap sah,
+-- dan keduanya tidak wajib diisi di formulir.
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS job_title TEXT NOT NULL DEFAULT '';
 
 -- Isi lama dipecah sekali: kata pertama jadi nama depan, sisanya nama belakang.
 -- Hanya menyentuh baris yang belum pernah dipecah, jadi aman dijalankan ulang.

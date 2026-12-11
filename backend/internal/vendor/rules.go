@@ -71,15 +71,16 @@ const DefaultCountry = "ID"
 
 // FieldRule = aturan pengisian satu field.
 type FieldRule struct {
-	Key      string   `json:"key"`
-	Label    string   `json:"label"`
-	Input    string   `json:"input"`
-	Required bool     `json:"required"`
-	MaxLen   int      `json:"max_len,omitempty"`
-	MinLen   int      `json:"min_len,omitempty"`
-	Options  []string `json:"options,omitempty"`
-	Source   string   `json:"source,omitempty"`
-	Hint     string   `json:"hint,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label"`
+	Input      string   `json:"input"`
+	Required   bool     `json:"required"`
+	MaxLen     int      `json:"max_len,omitempty"`
+	MinLen     int      `json:"min_len,omitempty"`
+	Options    []string `json:"options,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	AllowOther bool     `json:"allow_other,omitempty"`
+	Hint       string   `json:"hint,omitempty"`
 
 	// pattern dipakai server; tidak dikirim ke frontend karena frontend sudah
 	// dibatasi lewat Input dan MaxLen.
@@ -293,6 +294,9 @@ var rules = map[string]*FieldRule{
 		pattern: reSwift, patErr: "Swift Code: 6 karakter pertama harus huruf (4 huruf kode bank + 2 huruf kode negara), lalu 2 huruf/angka kode lokasi, dan 3 huruf/angka kode cabang yang opsional — total 8 atau 11 karakter, mis. CENAIDJA atau CENAIDJAXXX",
 		Hint: "Kode SWIFT/BIC bank sesuai buku rekening, mis. CENAIDJA (BCA).",
 	},
+	"bank.bank_branch": {
+		Label: "Cabang Bank", Input: InputText,
+	},
 
 	// ---------- Alamat tambahan (per alamat, kartu #2 dst.) ----------
 	//
@@ -344,6 +348,17 @@ var rules = map[string]*FieldRule{
 		// usaha perorangan: pemiliknya sendiri yang jadi contact person.
 		Label: "Tipe Kontak", Input: InputSelect, Required: true,
 		Source: "contact_type", list: "contact_type",
+	},
+	// Departemen dan jabatan tidak wajib: kontak yang sudah ada sebelum kolomnya
+	// lahir kosong, dan memaksanya terisi akan mengunci pengajuan ulang
+	// registrasi lama.
+	"contact.department": {
+		Label: "Departemen", Input: InputSelect, MaxLen: 120, AllowOther: true,
+		Source: "department", list: "department",
+	},
+	"contact.job_title": {
+		Label: "Jabatan", Input: InputSelect, MaxLen: 120, AllowOther: true,
+		Source: "job_title", list: "job_title",
 	},
 	"contact.phone": {
 		Label: "Nomor Kontak 1", Input: InputDigits, Required: true, MaxLen: 15, MinLen: 9,
@@ -613,6 +628,9 @@ func validateAgainst(r *FieldRule, value string) error {
 			if opt == v {
 				return nil
 			}
+		}
+		if r.AllowOther {
+			return nil
 		}
 		return fmt.Errorf("%s harus dipilih dari: %s", r.Label, strings.Join(choices, ", "))
 	}
