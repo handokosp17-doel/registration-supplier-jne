@@ -9,9 +9,24 @@ type ContactInput struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
+	Department  string `json:"department"` // kode dropdown atau teks bebas saat memilih Other
+	JobTitle    string `json:"job_title"`  // kode dropdown atau teks bebas saat memilih Other
 }
 
 // BankAccountInput = satu rekening yang dikirim formulir registrasi.
+// AddressInput = satu alamat tambahan yang dikirim form registrasi.
+type AddressInput struct {
+	AddressType    string `json:"address_type"`
+	AddressPurpose string `json:"address_purpose"`
+	Country        string `json:"country"`
+	Province       string `json:"province"`
+	City           string `json:"city"`
+	District       string `json:"district"`
+	Village        string `json:"village"`
+	PostalCode     string `json:"postal_code"`
+	Address        string `json:"address"`
+}
+
 type BankAccountInput struct {
 	BankGroup   string `json:"bank_group"`
 	Code3       string `json:"bank_code3"`
@@ -21,6 +36,7 @@ type BankAccountInput struct {
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
 	SwiftCode   string `json:"bank_swift_code"`
+	BankBranch  string `json:"bank_branch"`
 }
 
 type TaxMappingInput struct {
@@ -38,6 +54,7 @@ type VendorInput struct {
 	RecordType        string `json:"record_type" binding:"required"` // Corporate / Individual
 	VendorTaxCategory string `json:"vendor_tax_category"`            // dihitung otomatis bila kosong
 	AddressType       string `json:"address_type"`
+	AddressPurpose    string `json:"address_purpose"`
 	Address           string `json:"address"`
 	Country           string `json:"country"`
 	Province          string `json:"province"`
@@ -52,6 +69,8 @@ type VendorInput struct {
 	Mobile            string `json:"mobile"`
 	Fax               string `json:"fax"`
 	PrimaryContact    string `json:"primary_contact"`
+	BusinessCategory  string `json:"business_category"`
+	WebURL            string `json:"web_url"`
 	NpwpName          string `json:"npwp_name"`
 	NpwpAddress       string `json:"npwp_address"`
 	Npwp16            string `json:"npwp_16"`
@@ -66,6 +85,9 @@ type VendorInput struct {
 	BankCountry       string `json:"bank_country"`
 
 	Contacts []ContactInput `json:"contacts"`
+	// Addresses = alamat tambahan (kartu #2 dst.); Alamat Utama ada di kolom
+	// address_* di atas. Boleh kosong.
+	Addresses []AddressInput `json:"addresses"`
 	// Mappings boleh kosong untuk vendor luar negeri: mereka tidak memilih objek
 	// pajak sama sekali. Kewajibannya ditegakkan di handler, yang tahu negara
 	// suppliernya — binding "required" di sini akan menolak keduanya.

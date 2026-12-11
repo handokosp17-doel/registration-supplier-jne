@@ -55,6 +55,12 @@ export interface ReviewResponse {
    */
   staff_edit_keys?: Record<string, string>;
   /**
+   * Field atau kolom (address.7.city) → kolom yang ikut dibuka untuk supplier
+   * bila ia ditolak, karena isinya bergantung padanya. Lihat
+   * backend/internal/vendor/dependents.go.
+   */
+  field_dependents?: Record<string, { key: string; label: string }[]>;
+  /**
    * Seluruh keputusan yang pernah disimpan per field, urut dari yang paling
    * lama. Mengubah Setuju jadi Tolak (atau sebaliknya) tidak menghapus jejaknya.
    */

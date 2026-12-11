@@ -30,6 +30,7 @@ import {
   FieldRule,
   RegistrationStatus,
   UNLOCK_LABEL,
+  type FixDocNeed,
   PphReference,
   SpecialProvision,
   UnlockReason,
@@ -49,8 +50,10 @@ import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/Do
 import RegistrationTimeline from "../../RegistrationTimeline";
 import EditRequestTracker, { EditTrack } from "../../EditRequestTracker";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
+import { ADDRESS_REGION_COLUMNS, addressRegionRole } from "@/lib/fieldColumns";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { kodeBoqApplies } from "@/lib/taxObjects";
+import { countryName } from "@/lib/countries";
 import {
   ADDRESS_KEYS,
   columnsOf,
@@ -92,6 +95,10 @@ interface DetailResponse {
   fields: FieldRef[];
   reviews: FieldReview[];
   unlocked: Record<string, UnlockReason>;
+  /** Kolom yang ikut dibuka → nama kolom ditolak yang menyebabkannya. */
+  dependent_of?: Record<string, string>;
+  /** Berkas yang wajib diunggah karena perbaikan yang sudah disimpan. */
+  fix_doc_needs?: FixDocNeed[];
   all_open: boolean;
   touched: Record<string, boolean>;
   editable: boolean;
@@ -412,11 +419,20 @@ export default function VendorRegistrationDetailPage() {
     const key = `${kind}.${NEW_ROW_MARKER}${nomor}`;
     setDraftRows((s) => [...s, { key, kind }]);
     setPicked((s) => [...s, key]);
+    // Alamat baru dimulai di Indonesia, sama seperti kartu alamat di formulir:
+    // pemilih wilayah bertingkatnya langsung bisa dipakai.
+    if (kind === "address") setProposals((s) => ({ ...s, [`${key}.country`]: "ID" }));
   };
 
   /** Jenis data yang bisa ditambahkan pada sebuah kelompok, bila ada. */
   const addableKind = (group: string): NewRowKind | undefined =>
-    group === NEW_ROW_GROUP.contact ? "contact" : group === NEW_ROW_GROUP.bank ? "bank" : undefined;
+    group === NEW_ROW_GROUP.contact
+      ? "contact"
+      : group === NEW_ROW_GROUP.bank
+        ? "bank"
+        : group === NEW_ROW_GROUP.address
+          ? "address"
+          : undefined;
 
   /** Membuang data baru beserta seluruh isian dan alasannya. */
   const removeDraftRow = (key: string) => {
@@ -496,6 +512,9 @@ export default function VendorRegistrationDetailPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fields: withPairedBankCode(edits) }),
         });
+        // Sudah tersimpan: bila pengirimannya ditolak, isian ini tidak boleh
+        // tampil lagi sebagai "belum disimpan".
+        setEdits({});
       }
       const result = await vendorJson<{ message?: string }>(
         `/api/vendor/registrations/${id}/submit`,
@@ -508,6 +527,9 @@ export default function VendorRegistrationDetailPage() {
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Gagal mengirim registrasi"));
+      // Perubahan yang sempat disimpan bisa melahirkan berkas wajib baru —
+      // muat ulang supaya panelnya muncul.
+      if (pending > 0) load(true);
     } finally {
       setSubmitting(false);
     }
@@ -614,7 +636,12 @@ export default function VendorRegistrationDetailPage() {
 
   const isReady = (key: string) => touched[key] === true || fixKeysOf(key).some((fk) => fk in edits);
   const pendingReview = Object.keys(unlocked).filter((k) => !isReady(k)).length;
-  const canSend = data.editable && pendingReview === 0;
+  // Berkas yang masih ditunggu: perbaikan yang mengubah isi sebuah berkas
+  // (Status PKP, nomor NPWP, rekening) tidak bisa dikirim tanpa berkas barunya.
+  const fixDocs = data.fix_doc_needs ?? [];
+  const pendingDocs = fixDocs.filter((n) => !n.done).length;
+  const dependentOf = data.dependent_of ?? {};
+  const canSend = data.editable && pendingReview === 0 && pendingDocs === 0;
 
   /**
    * Alasan sebuah baris terbuka — entah barisnya sendiri, entah satu kolom
@@ -626,11 +653,16 @@ export default function VendorRegistrationDetailPage() {
    * ia harus mengenali keduanya — tanpa ini kartunya terkunci rapat dan
    * supplier tidak punya satu kolom pun untuk diperbaiki.
    */
+  //
+  // Bila kolomnya terbuka karena alasan berbeda — kota DITOLAK, kecamatannya
+  // IKUT DIISI ULANG — yang mewakili kartunya adalah yang paling mendesak.
   const reasonFor = (rowKey: string): UnlockReason | undefined => {
     if (unlocked[rowKey]) return unlocked[rowKey];
     const prefix = rowKey + ".";
-    const col = Object.keys(unlocked).find((k) => k.startsWith(prefix));
-    return col ? unlocked[col] : undefined;
+    const found = Object.keys(unlocked)
+      .filter((k) => k.startsWith(prefix))
+      .map((k) => unlocked[k]);
+    return (["rejected", "requested", "dependent", "block"] as UnlockReason[]).find((r) => found.includes(r));
   };
 
   // Field yang akan ikut terbuka karena satu blok dengan yang dipilih.
@@ -897,6 +929,58 @@ export default function VendorRegistrationDetailPage() {
           </div>
         )}
 
+        {/* Berkas yang wajib ikut karena perbaikan yang sudah disimpan.
+            Dihitung server dengan aturan yang sama dengan permintaan ubah data
+            (fixdocs.go): Status PKP berganti → SPPKP / Surat Keterangan Non
+            PKP, nomor/nama NPWP berganti → kartu NPWP, rekening berganti →
+            buku rekening, objek pajak berganti → dokumen objek pajaknya. */}
+        {!selecting && fixDocs.length > 0 && (
+          <section id="berkas-wajib" className="mb-4 overflow-hidden rounded-2xl border border-warning-300 bg-white shadow-sm">
+            <h2 className="border-b border-warning-200 bg-warning-50 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wide text-warning-900">
+              {t("Berkas wajib karena perubahan")}
+            </h2>
+            <p className="px-5 pt-3 text-xs leading-relaxed text-zinc-600">
+              {t("Data yang Anda ubah tercetak di berkas di bawah ini, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.")}
+            </p>
+            <ul className="divide-y divide-jne-border/50">
+              {fixDocs.map((n) => (
+                <li key={`${n.doc_type}|${n.document_id}|${n.bank_account_id ?? ""}`} className="px-5 py-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-jne-navy">
+                      {t(n.doc_type)}
+                      {n.bank_label ? ` — ${n.bank_label}` : ""}
+                    </p>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        n.done ? "bg-success-100 text-success-800" : "bg-danger-100 text-jne-red"
+                      }`}
+                    >
+                      {n.done ? t("Sudah diunggah") : t("Wajib diunggah")}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    {tf("Karena {fields} diubah.", {
+                      fields: n.because_labels.map((l) => serverLabel(l, { t, tf })).join(", "),
+                    })}
+                  </p>
+                  {!n.done && (
+                    <div className="mt-2">
+                      <DocumentReplacer
+                        vendorId={v.id}
+                        documentId={n.document_id}
+                        bankAccountId={n.bank_account_id}
+                        doc={v.documents?.find((d) => d.id === n.document_id)}
+                        docType={n.doc_type}
+                        onDone={() => load(true)}
+                      />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Satu-satunya daftar data */}
         {groups.map((g) => (
           <section key={g.name} className="mb-4 overflow-hidden rounded-2xl border border-jne-border bg-white shadow-sm">
@@ -912,6 +996,7 @@ export default function VendorRegistrationDetailPage() {
                   review={reviewByKey[f.key]}
                   pendingEdit={pendingEditKeys.has(f.key)}
                   reason={reasonFor(f.key)}
+                  dependentOf={dependentOf}
                   block={blockOf(f.key)}
                   ready={isReady(f.key)}
                   selecting={selecting}
@@ -1015,7 +1100,13 @@ export default function VendorRegistrationDetailPage() {
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
                   </svg>
-                  {t(addableKind(g.name) === "bank" ? "Tambah Rekening" : "Tambah Kontak")}
+                  {t(
+                    addableKind(g.name) === "bank"
+                      ? "Tambah Rekening"
+                      : addableKind(g.name) === "address"
+                        ? "Tambah Alamat"
+                        : "Tambah Kontak"
+                  )}
                 </button>
               </div>
             )}
@@ -1137,6 +1228,8 @@ export default function VendorRegistrationDetailPage() {
             <p className="mr-auto text-xs text-zinc-500">
               {pendingReview > 0
                 ? tf("{n} data belum diperiksa", { n: pendingReview })
+                : pendingDocs > 0
+                  ? tf("{n} berkas wajib belum diunggah", { n: pendingDocs })
                 : Object.keys(edits).length > 0
                   ? tf("{n} perubahan belum disimpan", { n: Object.keys(edits).length })
                   : t("Semua data sudah diperiksa")}
@@ -1151,7 +1244,13 @@ export default function VendorRegistrationDetailPage() {
             <button
               onClick={() => (Object.keys(edits).length > 0 ? setConfirmSubmit(true) : submitAgain())}
               disabled={submitting || !canSend}
-              title={canSend ? "" : t("Periksa dulu seluruh data yang terbuka")}
+              title={
+                canSend
+                  ? ""
+                  : pendingReview === 0 && pendingDocs > 0
+                    ? t("Unggah dulu berkas wajib karena perubahan")
+                    : t("Periksa dulu seluruh data yang terbuka")
+              }
               className="rounded-lg bg-jne-red px-5 py-2.5 text-sm font-bold text-white hover:bg-jne-red-dark disabled:opacity-50"
             >
               {submitting ? t("Mengirim…") : status === "draft" ? t("Kirim untuk Verifikasi") : t("Kirim Ulang Registrasi")}
@@ -1366,6 +1465,7 @@ function FieldRow({
   field,
   review,
   reason,
+  dependentOf,
   block,
   ready,
   selecting,
@@ -1401,6 +1501,8 @@ function FieldRow({
   review?: FieldReview;
   /** Terisi bila field ini sedang terbuka untuk diedit. */
   reason?: UnlockReason;
+  /** Kolom yang ikut dibuka → nama kolom ditolak yang menyebabkannya. */
+  dependentOf: Record<string, string>;
   block?: FieldBlock;
   ready: boolean;
   selecting: boolean;
@@ -1517,6 +1619,8 @@ function FieldRow({
       if (!raw) return t("Tanpa Sertifikat Khusus");
       return taxProvisions.find((x) => String(x.id) === raw)?.label ?? raw;
     }
+    // Negara tersimpan sebagai kode ("ID"); yang dibaca supplier namanya.
+    if (col === "country" || col === "bank_country") return raw ? countryName(raw) : raw;
     return raw;
   };
 
@@ -1536,6 +1640,17 @@ function FieldRow({
   // keduanya menunjuk, sementara latar kuning hanya menyelimuti.
   const partial =
     Boolean(reason) && columns.some(({ col }) => !canWrite(`${field.key}.${col}`));
+
+  // Kolom yang ditolak dan menjadi sebab baris/kolom ini ikut terbuka.
+  const depParents = Array.from(
+    new Set(
+      Object.entries(dependentOf)
+        .filter(([k]) => k === field.key || k.startsWith(field.key + "."))
+        // Penyebab di baris yang sama cukup disebut nama kolomnya
+        // ("Kota/Kabupaten", bukan "Alamat #2 · Kota/Kabupaten").
+        .map(([, parent]) => (parent.startsWith(field.label + " · ") ? parent.slice(field.label.length + 3) : parent))
+    )
+  );
 
   return (
     <li
@@ -1576,7 +1691,7 @@ function FieldRow({
                       : "bg-warning-100 text-warning-800"
                 }`}
               >
-                {UNLOCK_LABEL[reason]}
+                {t(UNLOCK_LABEL[reason])}
               </span>
             )}
             {reason && (
@@ -1703,6 +1818,17 @@ function FieldRow({
             </p>
           )}
 
+          {/* Kolom yang ikut diisi ulang karena kolom lain ditolak: disebut
+              penyebabnya, supaya supplier tidak mengira verifikator menolak
+              kolom ini juga. */}
+          {depParents.length > 0 && (
+            <p className="mt-1.5 text-[11px] leading-relaxed text-warning-800">
+              {tf("Ikut diisi ulang karena {field} ditolak — isinya bergantung pada data itu, jadi periksa dan pilih ulang bila perlu.", {
+                field: depParents.map((l) => serverLabel(l, { t, tf })).join(", "),
+              })}
+            </p>
+          )}
+
           {/* Penjelasan kenapa ikut terbuka padahal tidak diminta */}
           {reason === "block" && block && (
             <p className="mt-1.5 text-[11px] leading-relaxed text-warning-800">
@@ -1767,6 +1893,24 @@ function FieldRow({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {shownColumns.map(({ col, label }) => {
                     const fk = `${field.key}.${col}`;
+                    // Alamat tambahan di Indonesia: empat tingkat wilayah
+                    // dipilih lewat satu pemilih bertingkat, seperti Alamat Utama.
+                    const region = addressRegionRole(field.key, col, valueOf(`${field.key}.country`));
+                    if (region === "follower") return null;
+                    if (region === "lead") {
+                      return (
+                        <div key={col} className="sm:col-span-2">
+                          <AddressEditor
+                            prefix={field.key}
+                            values={Object.fromEntries(
+                              ADDRESS_REGION_COLUMNS.map((c) => [`${field.key}.${c}`, valueOf(`${field.key}.${c}`)])
+                            )}
+                            onChange={write}
+                            editable={canWrite}
+                          />
+                        </div>
+                      );
+                    }
                     const rule = ruleFor(fk);
                     const err = fk in store ? validateValue(rule, valueOf(fk), { t, tf }) : null;
                     // Kolom yang TIDAK dibuka tampil sebagai nilai mati, bukan
@@ -1786,7 +1930,11 @@ function FieldRow({
                     // Hanya pada perbaikan setelah penolakan. Saat MENGAJUKAN
                     // perubahan, tidak ada yang ditolak siapa pun — mewarnainya
                     // merah di sana hanya akan menuduh tanpa sebab.
-                    const flagged = open && partial && reason === "rejected";
+                    //
+                    // Kolom yang hanya IKUT diisi ulang (kecamatan, karena
+                    // kotanya ditolak) tidak ikut berlabel "Ditolak".
+                    const linked = open && Boolean(dependentOf[fk]);
+                    const flagged = open && partial && reason === "rejected" && !linked;
                     return (
                       <label key={col} className="block">
                         <span
@@ -1798,6 +1946,11 @@ function FieldRow({
                           {flagged && (
                             <span className="rounded-full bg-danger-100 px-1.5 py-0.5 text-[9.5px] font-bold text-jne-red">
                               {t("Ditolak")}
+                            </span>
+                          )}
+                          {linked && (
+                            <span className="rounded-full bg-warning-100 px-1.5 py-0.5 text-[9.5px] font-bold text-warning-800">
+                              {t("Ikut diisi ulang")}
                             </span>
                           )}
                         </span>
@@ -1979,12 +2132,16 @@ function SingleEditor({
 function DocumentReplacer({
   vendorId,
   documentId,
+  bankAccountId,
   doc,
   docType,
   onDone,
 }: {
   vendorId: number;
+  /** Dokumen yang berkasnya diganti; 0 = unggahan baru (mis. SPPKP yang belum pernah ada). */
   documentId: number;
+  /** Rekening pemilik dokumen baru (buku rekening). */
+  bankAccountId?: number;
   /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
   doc?: VendorDocument;
   docType: string;
@@ -2012,7 +2169,8 @@ function DocumentReplacer({
       fd.append("doc_number", meta.doc_number.trim());
       fd.append("valid_from", meta.valid_from);
       fd.append("valid_to", meta.valid_to);
-      fd.append("replace_document_id", String(documentId));
+      if (documentId) fd.append("replace_document_id", String(documentId));
+      else if (bankAccountId) fd.append("bank_account_id", String(bankAccountId));
       fd.append("file", file);
       const res = await vendorFetch(`/api/vendors/${vendorId}/documents`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
@@ -2029,7 +2187,9 @@ function DocumentReplacer({
   return (
     <div className="rounded-lg border border-jne-border bg-white p-3">
       <label className="block">
-        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{t("File pengganti")}</span>
+        <span className="mb-1 block text-[11px] font-semibold text-zinc-500">
+          {documentId ? t("File pengganti") : t("Berkas")}
+        </span>
         <FilePicker
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
           onPick={setFile}
@@ -2043,7 +2203,7 @@ function DocumentReplacer({
         disabled={!file || busy}
         className="mt-2 rounded-lg bg-jne-navy px-4 py-2 text-xs font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
       >
-        {busy ? t("Mengunggah…") : t("Ganti Dokumen")}
+        {busy ? t("Mengunggah…") : documentId ? t("Ganti Dokumen") : t("Unggah Dokumen")}
       </button>
     </div>
   );

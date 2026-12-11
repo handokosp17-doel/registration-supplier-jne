@@ -24,23 +24,26 @@ export {
 
 export const NEW_ROW_MARKER = "baru";
 
-export type NewRowKind = "contact" | "bank";
+export type NewRowKind = "contact" | "bank" | "address";
 
 /** Kolom wajib sebuah data baru — cerminan newRowKinds di server. */
 export const NEW_ROW_REQUIRED: Record<NewRowKind, string[]> = {
-  contact: ["first_name", "contact_type", "phone"],
+  contact: ["first_name", "contact_type", "phone", "email"],
+  address: ["address_type", "country", "province", "city", "postal_code", "address"],
   bank: ["bank_group", "bank_account_name", "bank_account_number", "bank_currency", "bank_country", "bank_swift_code"],
 };
 
 export const NEW_ROW_LABEL: Record<NewRowKind, string> = {
   contact: "Kontak Baru",
   bank: "Rekening Baru",
+  address: "Alamat Baru",
 };
 
 /** Kelompok tempat data baru itu muncul, cocok dengan judul dari server. */
 export const NEW_ROW_GROUP: Record<NewRowKind, string> = {
   contact: "Contact Person",
   bank: "Pembayaran & Bank",
+  address: "Data Supplier",
 };
 
 export function isNewRowKey(key: string): boolean {
@@ -55,7 +58,7 @@ export function isNewDocKey(key: string): boolean {
 
 export function newRowKindOf(key: string): NewRowKind | undefined {
   const kind = key.split(".")[0];
-  return kind === "contact" || kind === "bank" ? kind : undefined;
+  return kind === "contact" || kind === "bank" || kind === "address" ? kind : undefined;
 }
 
 /** true = seluruh kolom wajib data baru ini sudah terisi. */
@@ -69,7 +72,8 @@ export function newRowComplete(reviewKey: string, values: Record<string, string>
 export function reviewKeyOfFix(fixKey: string): string {
   const p = fixKey.split(".");
   if (p.length === 2 && p[0] === "vendor") return fixKey;
-  if (p.length === 3 && (p[0] === "contact" || p[0] === "mapping" || p[0] === "bank")) return `${p[0]}.${p[1]}`;
+  if (p.length === 3 && (p[0] === "contact" || p[0] === "mapping" || p[0] === "bank" || p[0] === "address"))
+    return `${p[0]}.${p[1]}`;
   return "";
 }
 
@@ -121,6 +125,10 @@ export function currentValue(v: Vendor, fixKey: string): string {
   if (p.length === 3 && p[0] === "contact") {
     const ct = v.contacts?.find((c) => String(c.id) === p[1]);
     return ct ? String((ct as unknown as Record<string, unknown>)[p[2]] ?? "") : "";
+  }
+  if (p.length === 3 && p[0] === "address") {
+    const a = v.addresses?.find((x) => String(x.id) === p[1]);
+    return a ? String((a as unknown as Record<string, unknown>)[p[2]] ?? "") : "";
   }
   if (p.length === 3 && p[0] === "bank") {
     const acc = v.bank_accounts?.find((b) => String(b.id) === p[1]);

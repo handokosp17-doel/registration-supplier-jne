@@ -301,8 +301,10 @@ menyiapkannya. Berikutnya cepat.
 sama dengan `ADMIN_PASSWORD`.
 
 > Alamat login staf sengaja **bukan** `/internal/login` (alamat itu 404).
-> Segmennya diatur `NEXT_PUBLIC_STAFF_PATH` (frontend) dan `STAFF_PATH`
-> (backend), dan keduanya harus sama. Bawaannya `staff-console`.
+> Segmennya diatur `STAFF_PATH`, di frontend dan di backend, dan keduanya harus
+> sama. Bawaannya `staff-console`. Frontend membacanya saat berjalan, jadi
+> nilainya tidak ikut ke JavaScript browser. Nama lama `NEXT_PUBLIC_STAFF_PATH`
+> di frontend masih diterima.
 
 **Coba alur supplier:**
 
@@ -447,7 +449,7 @@ sebagai komentar di `backend/.env.example`.
 | `APP_ENV` | `production` | `development` atau `production`. Di produksi, backend mengeluarkan peringatan untuk setelan yang masih bawaan. |
 | `PORT` | — | Port HTTP, bawaannya `8080`. Kosongkan di Railway, karena Railway mengisinya sendiri. |
 | `FRONTEND_URL` | **wajib** | Alamat frontend untuk tautan di email. Kalau email aktif tapi nilainya masih `localhost`, backend **berhenti saat start**. Mailpit dikecualikan. |
-| `STAFF_PATH` | **wajib** | Segmen URL konsol staf. Harus sama dengan `NEXT_PUBLIC_STAFF_PATH` di frontend. |
+| `STAFF_PATH` | **wajib** | Segmen URL konsol staf. Harus sama dengan `STAFF_PATH` di frontend. |
 | `ALLOWED_ORIGIN` | **wajib** | Origin frontend yang boleh memanggil API, dipisah koma, tanpa `/` di ujung. Jangan `*` di produksi. |
 
 **Penyimpanan dokumen**
@@ -536,7 +538,7 @@ Email lalu terkirim ke alamat asli penerimanya, jadi pakai alamat uji.
 | --- | --- |
 | `BACKEND_URL` | Dipakai saat frontend dan backend **satu asal** (lokal): `/api/*` diteruskan oleh rewrite di `next.config.ts`. Lokal: `http://localhost:8080`. |
 | `NEXT_PUBLIC_API_URL` | Dipakai saat frontend dan backend **beda asal** (Vercel ↔ Railway): browser memanggil backend langsung. Kosongkan untuk lokal. Wajib diisi di Vercel karena Vercel membatasi body 4,5 MB, sedangkan unggahan dokumen sampai 10 MB. |
-| `NEXT_PUBLIC_STAFF_PATH` | Segmen URL konsol staf. Harus sama dengan `STAFF_PATH` di backend. |
+| `STAFF_PATH` | Segmen URL konsol staf, dibaca server saat berjalan (bukan saat build). Harus sama dengan `STAFF_PATH` di backend. Nama lama `NEXT_PUBLIC_STAFF_PATH` masih diterima. |
 | `NEXT_PUBLIC_APP_NAME` | Nama aplikasi di antarmuka (opsional). |
 
 Variabel berawalan `NEXT_PUBLIC_` ikut terkirim ke browser. Jangan pernah
@@ -820,7 +822,7 @@ datanya: **layar → API → backend → tabel**.
 
 - Semua path frontend relatif ke `frontend/`.
 - Semua path backend relatif ke `backend/internal/`.
-- Halaman staf di `app/internal/...` dibuka lewat `/staff-console/...` (lihat `middleware.ts`).
+- Halaman staf di `app/internal/...` dibuka lewat `/staff-console/...` (lihat `proxy.ts`).
 - Setiap permintaan yang mengubah data juga tercatat otomatis di `audit_log` (`audit/audit.go`), jadi tabel itu tidak ditulis ulang di setiap baris.
 
 ### Status registrasi
@@ -1090,6 +1092,6 @@ server. Seluruh logika ada di `internal/`.
 | `app/privasi/` | Halaman kebijakan privasi. |
 | `components/` | Komponen bersama: pratinjau dokumen, editor field, editor objek pajak, riwayat perubahan, dll. |
 | `lib/` | Tipe data (`types.ts`), panggilan API & sesi, daftar dokumen, aturan kolom, terjemahan (`i18n.tsx`, `locales/`). |
-| `middleware.ts` | Menerjemahkan `/staff-console/...` ke `app/internal/...` dan menutup `/internal` langsung (404). |
+| `proxy.ts` | Menerjemahkan `/staff-console/...` ke `app/internal/...` dan menutup `/internal` langsung (404). |
 | `next.config.ts` | Rewrite `/api/*` ke backend (`BACKEND_URL`). |
 | `scripts/` | `check-rules.mjs` (pemeriksa aturan bisnis) dan `check-i18n.mjs` (pemeriksa terjemahan). |

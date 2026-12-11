@@ -51,7 +51,7 @@ Tiga hal yang membuat susunan ini sederhana:
 Lampiran: [CI/CD otomatis](#cicd-otomatis-github-actions) ·
 [Memperbarui aplikasi (manual)](#memperbarui-aplikasi) ·
 [Pindah ke domain sendiri](#pindah-ke-domain-sendiri) ·
-[Vercel & Railway setelah pindah](#vercel--railway-setelah-pindah) ·
+[Vercel, Railway & Supabase setelah pindah](#vercel-railway--supabase-setelah-pindah) ·
 [Masalah yang sering muncul](#masalah-yang-sering-muncul)
 
 ---
@@ -189,27 +189,20 @@ cd ..
 
 ### 6b. Frontend
 
-Alamat konsol staf **ditanam ke image** saat build, jadi harus diberikan di
-sini. Nilainya sama dengan `NEXT_PUBLIC_STAFF_PATH` di Vercel sekarang, dan
-nanti sama dengan `STAFF_PATH` di `backend.env`.
-
 ```bash
 cd frontend
-NEXT_PUBLIC_STAFF_PATH=<alamat-konsol-staf> scripts/release.sh v1
+scripts/release.sh v1
 cd ..
 ```
 
 - Rilis frontend pertama memakai `v1`, lalu naik `v2`, `v3`, dan seterusnya.
-- Buat repositori **`jne-frontend`** di Docker Hub sebagai **Private** sebelum
-  push pertama (Docker Hub → Create repository). Isi image ini membawa alamat
-  konsol staf.
+- Image frontend **tidak membawa alamat konsol staf**. Alamat itu dibaca saat
+  aplikasi berjalan, dari `STAFF_PATH` di `.env` VPS (Langkah 8a). Karena itu
+  repositori `jne-frontend` boleh **public**, dan VPS tidak perlu
+  `docker login`.
 
 Kedua skrip membangun image untuk arsitektur server (`linux/amd64`). Di laptop
 Apple Silicon, build frontend bisa makan beberapa menit.
-
-Karena repositori frontend private, VPS perlu login ke Docker Hub. Di VPS,
-jalankan `docker login` dan masukkan **access token** Docker Hub (Account
-Settings → Personal access tokens, izin *Read-only*), bukan password akun.
 
 ## Langkah 7 — Kirim file konfigurasi ke VPS (dari laptop)
 
@@ -253,6 +246,7 @@ nano .env
 | Variabel | Nilai |
 | --- | --- |
 | `SITE_ADDRESS` | `<HOSTNAME>`, misalnya `srv2229150.hstgr.cloud` (tanpa `https://`) |
+| `STAFF_PATH` | Alamat konsol staf, misalnya hasil `echo "konsol-$(openssl rand -hex 6)"`. Dipakai frontend **dan** backend sekaligus. Simpan di password manager dan bagikan hanya ke staf. |
 | `BACKEND_TAG` | Tag dari Langkah 6a, misalnya `v6` |
 | `FRONTEND_TAG` | Tag dari Langkah 6b, misalnya `v1` |
 | `POSTGRES_PASSWORD` | Nilai acak ke-1 |
@@ -280,7 +274,6 @@ atau diisi:
 | `PORT` | `8080` |
 | `FRONTEND_URL` | `https://<HOSTNAME>` |
 | `ALLOWED_ORIGIN` | `https://<HOSTNAME>` |
-| `STAFF_PATH` | **Sama persis** dengan `NEXT_PUBLIC_STAFF_PATH` di Langkah 6b |
 | `AUTH_SECRET` | Hasil `openssl rand -hex 32` (buat baru, jangan pakai ulang) |
 | `COOKIE_SAMESITE` | `lax` |
 | `COOKIE_DOMAIN` | kosongkan |
@@ -290,7 +283,8 @@ atau diisi:
 | Email (Gmail API **atau** Brevo **atau** SMTP) | Salin dari setelan Railway. Gmail API dan Brevo lewat HTTPS, jadi pasti jalan di VPS. |
 
 Yang **dibiarkan** (sudah diatur `docker-compose.yml`, nilai di file ini
-ditimpa): `DATABASE_URL`, `UPLOAD_DIR`, `STORAGE_DRIVER`, semua `S3_*`.
+ditimpa): `STAFF_PATH` (diambil dari `.env`), `DATABASE_URL`, `UPLOAD_DIR`,
+`STORAGE_DRIVER`, semua `S3_*`.
 
 Baris lain (masa sesi, jam ringkasan harian, `CLAMAV_ENABLED=false`, dan
 sejenisnya) boleh mengikuti nilai di file contoh.
@@ -342,8 +336,10 @@ Dari browser di laptop:
 6. Restart VPS (`reboot`). Setelah sekitar satu menit, situs harus kembali
    tanpa perlu menjalankan apa pun.
 
-> Database di VPS mulai **kosong**. Data UAT di Supabase dan dokumen di Railway
-> tidak ikut pindah. Memindahkannya adalah langkah terpisah.
+> Database di VPS **mulai bersih** (keputusan 3 Des 2026). Data UAT di Supabase
+> dan dokumen di Railway Bucket tidak dipindahkan. Akun staf dibuat ulang
+> otomatis saat backend pertama kali menyala, memakai `ADMIN_USERNAME` /
+> `ADMIN_PASSWORD` / `REVIEWER_PASSWORD` di `backend.env`.
 
 ## Langkah 11 — Matikan login password SSH
 
@@ -481,8 +477,7 @@ ssh-keyscan -t ed25519 <IP-VPS> > ~/jne-known-hosts
 ### C3. Token Docker Hub
 
 Docker Hub → Account Settings → **Personal access tokens** → Generate, dengan
-izin **Read & Write**. Ini token terpisah dari token *Read-only* yang dipakai
-`docker login` di VPS.
+izin **Read & Write**.
 
 ### C4. Isi secret & variable di GitHub
 
@@ -494,7 +489,6 @@ Tab **Secrets** → *New repository secret*:
 | --- | --- |
 | `DOCKERHUB_USERNAME` | Nama akun Docker Hub, misalnya `fadhilnur` |
 | `DOCKERHUB_TOKEN` | Token dari C3 |
-| `NEXT_PUBLIC_STAFF_PATH` | Alamat konsol staf, sama dengan `STAFF_PATH` di `backend.env` |
 | `VPS_HOST` | `<IP-VPS>` |
 | `VPS_SSH_KEY` | **Seluruh isi** file `~/jne-ci-key`, termasuk baris `-----BEGIN…` dan `-----END…` |
 | `VPS_KNOWN_HOSTS` | Seluruh isi file `~/jne-known-hosts` |
@@ -545,7 +539,7 @@ Cara manual, tanpa CI/CD, atau saat GitHub Actions bermasalah.
 1. **(di laptop)** Bangun image baru dengan tag berikutnya, hanya untuk bagian
    yang berubah:
    - backend: `cd backend && scripts/release.sh v7`
-   - frontend: `cd frontend && NEXT_PUBLIC_STAFF_PATH=<alamat-konsol-staf> scripts/release.sh v2`
+   - frontend: `cd frontend && scripts/release.sh v2`
 2. **(di VPS)**:
 
 ```bash
@@ -581,25 +575,29 @@ Misalnya aplikasi akan berada di `vendor.<domain-perusahaan>`:
 Caddy mengambil sertifikat untuk domain baru sendiri. Image frontend **tidak**
 perlu dibangun ulang, karena alamat situs tidak ditanam ke dalamnya.
 
-## Vercel & Railway setelah pindah
+## Vercel, Railway & Supabase setelah pindah
 
-- Jangan matikan Vercel dan Railway sampai [Langkah 10](#langkah-10--uji-aplikasinya)
-  lolos semua. Selama itu, keduanya tetap jalan seperti biasa.
+Seluruh aplikasi kini di Hostinger. Vercel (frontend), Railway (backend &
+bucket dokumen), dan Supabase (database) tidak dipakai lagi.
+
+- Jangan matikan ketiganya sampai [Langkah 10](#langkah-10--uji-aplikasinya)
+  lolos semua. Selama itu, semuanya tetap jalan seperti biasa.
 - Setelah VPS dipakai, beri tahu pengguna alamat barunya (`https://<HOSTNAME>`
-  atau domain). Alamat Vercel yang lama masih memanggil Railway, bukan VPS.
-- Matikan atau hapus layanan Railway dan proyek Vercel hanya setelah data yang
-  diperlukan sudah dipindah, dan dengan persetujuan pemilik akunnya.
+  atau domain). Alamat Vercel yang lama masih memanggil Railway dan Supabase,
+  bukan VPS.
+- Data di Supabase dan Railway **tidak** dipindahkan (mulai bersih). Matikan
+  atau hapus layanannya hanya dengan persetujuan pemilik akunnya. Penghapusan
+  tidak bisa dibatalkan.
 
 ## Masalah yang sering muncul
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
 | `ssh: connect to host … Connection timed out` | Firewall menutup SSH. Masuk lewat konsol browser di hPanel, lalu `ufw allow OpenSSH`. |
-| `docker compose pull` gagal: `pull access denied` | Repositori Docker Hub private dan VPS belum `docker login`, atau tag di `.env` salah ketik. |
+| `docker compose pull` gagal: `pull access denied` | Tag di `.env` salah ketik, atau repositori Docker Hub dibuat private tapi VPS belum `docker login`. |
 | Container gagal dengan `exec format error` | Image dibangun untuk arsitektur yang salah. Bangun ulang dengan `scripts/release.sh`, bukan `docker build` biasa. |
 | Backend terus restart | Lihat `docker compose logs backend --tail 50`. Biasanya ada variabel wajib di `backend.env` yang kosong atau salah. |
 | Caddy gagal mendapat sertifikat | `SITE_ADDRESS` tidak mengarah ke IP VPS, atau port 80/443 tertutup (Langkah 4). |
-| Halaman konsol staf 404 | Alamat yang dibuka berbeda dengan `NEXT_PUBLIC_STAFF_PATH` saat image frontend dibangun. Bangun ulang frontend dengan nilai yang benar. |
-| Tautan email staf mengarah ke halaman 404 | `STAFF_PATH` di `backend.env` berbeda dengan `NEXT_PUBLIC_STAFF_PATH` image frontend. Samakan. |
+| Halaman konsol staf 404 | Alamat yang dibuka berbeda dengan `STAFF_PATH` di `/opt/jne/.env`. Setelah mengubah nilainya, jalankan `docker compose up -d` (tanpa build ulang). |
 | Login berhasil tapi langsung keluar lagi | `FRONTEND_URL` / `ALLOWED_ORIGIN` tidak sama dengan alamat yang dibuka, atau situs dibuka lewat `http://` bukan `https://`. |
 | Email tidak terkirim | `APP_ENV` harus `production`, dan salah satu jalur email (Gmail API / Brevo / SMTP) harus terisi lengkap. Cek log backend. |

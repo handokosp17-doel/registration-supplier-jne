@@ -803,12 +803,47 @@ func currentValueOf(v *model.Vendor, key string) string {
 				return ct.LastName
 			case "contact_type":
 				return ct.ContactType
+			case "department":
+				return ct.Department
+			case "job_title":
+				return ct.JobTitle
 			case "phone":
 				return ct.Phone
 			case "phone2":
 				return ct.Phone2
 			case "email":
 				return ct.Email
+			}
+		}
+
+	case len(p) == 3 && p[0] == "address":
+		id, err := strconv.Atoi(p[1])
+		if err != nil {
+			return ""
+		}
+		for _, a := range v.Addresses {
+			if a.ID != id {
+				continue
+			}
+			switch p[2] {
+			case "address_type":
+				return a.AddressType
+			case "address_purpose":
+				return a.AddressPurpose
+			case "country":
+				return a.Country
+			case "province":
+				return a.Province
+			case "city":
+				return a.City
+			case "district":
+				return a.District
+			case "village":
+				return a.Village
+			case "postal_code":
+				return a.PostalCode
+			case "address":
+				return a.Address
 			}
 		}
 

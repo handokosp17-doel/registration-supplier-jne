@@ -490,6 +490,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 			vendor_name, record_type, vendor_tax_category,
 			address_type, address, country, province, city, district, village, postal_code,
 			contact_name, contact_type, email, phone,
+			business_category, web_url,
 			npwp_name, npwp_address, npwp_16, npwp_nitku, pkp_status,
 			payment_method, bank_group, bank_name, bank_account_name, bank_account_number,
 			bank_currency, bank_country,
@@ -502,17 +503,19 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 			$1,$2,$3,
 			$4,$5,$6,$7,$8,$9,$10,$11,
 			$12,$13,$14,$15,
-			$16,$17,$18,$19,$20,
-			$21,$22,$23,$24,$25,
-			$26,$27,
-			$28,$29,$30,
-			$31,$32,$33,$34,
-			$35, now(), $36, now()
+			$16,$17,
+			$18,$19,$20,$21,$22,
+			$23,$24,$25,$26,$27,
+			$28,$29,
+			$30,$31,$32,
+			$33,$34,$35,$36,
+			$37, now(), $38, now()
 		) RETURNING id`,
 		d["Vendor Name"], d["Record Type"], d["Vendor Tax Category"],
 		d["Address Type"], d["Address"], countryOr(d["Country"]), d["Province"], d["City"],
 		d["District"], d["Village"], d["Postal Code"],
 		d["Contact Name"], d["Contact Type"], d["Email"], d["Phone"],
+		d["Business Category"], d["Web"],
 		d["NPWP Name"], d["NPWP Address"], d["NPWP 16 / TIN"], d["NITKU"], d["PKP Status"],
 		d["Payment Method"], utama["Bank Group"], namaBank(utama),
 		utama["Bank Account Name"], utama["Bank Account Number"],
@@ -567,7 +570,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 				(vendor_id, name, first_name, last_name, contact_type, email, phone, phone2, sort_order)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			id, penuh, strings.TrimSpace(ct["First Name"]), strings.TrimSpace(ct["Last Name"]),
-			ct["Contact Type"], d["Email"], ct["Phone"], ct["Phone 2"], i); err != nil {
+			ct["Contact Type"], emailKontak(ct, d), ct["Phone"], ct["Phone 2"], i); err != nil {
 			return 0, err
 		}
 	}
@@ -576,10 +579,11 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_bank_accounts
 				(vendor_id, bank_group, bank_code3, bank_name, bank_account_name, bank_account_number,
-				 bank_currency, bank_country, sort_order, bank_swift_code)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+				 bank_currency, bank_country, sort_order, bank_swift_code, bank_branch)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 			id, b["Bank Group"], b[kolomKode3], namaBank(b), b["Bank Account Name"], b["Bank Account Number"],
-			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i, vendor.NormalizeSwift(b["Swift Code"])); err != nil {
+			currencyOr(b["Bank Currency"]), countryOr(b["Bank Country"]), i, vendor.NormalizeSwift(b["Swift Code"]),
+			b["Bank Branch"]); err != nil {
 			return 0, err
 		}
 	}
@@ -696,4 +700,14 @@ func contoh(res Result) []gin.H {
 		})
 	}
 	return out
+}
+
+// emailKontak = Email CP kontak ini, atau Email Perusahaan bila kolomnya kosong
+// (berkas lama, atau kontak dari kolom Vendor Master) — sama dengan yang
+// diperiksa periksaKontak.
+func emailKontak(ct, vendorData map[string]string) string {
+	if e := strings.TrimSpace(ct["Email"]); e != "" {
+		return e
+	}
+	return strings.TrimSpace(vendorData["Email"])
 }

@@ -59,6 +59,8 @@ func kasusSah() *berkasUji {
 			"Kode Pos":          "13920",
 			"Alamat Lengkap":    "Jl. Contoh No. 1",
 			"Email":             "finance@uji.co.id",
+			"Kategori Bisnis":   "Logistics & Transportation",
+			"Web":               "www.uji.co.id",
 			KolomPaymentTerms:   "D030",
 			"Nama Sesuai NPWP":  "PT Uji Negatif",
 			"NPWP 16 Digit/TIN": "0912345678901234",
@@ -169,13 +171,14 @@ func (b *berkasUji) xlsx(t *testing.T) []byte {
 // uji dengan begitu nama yang sungguh ada di portal, dan berkas kasus negatif
 // untuk UAT (TestTulisBerkasNegatifUAT) bisa diunggah apa adanya.
 //
-// Dropdown berdaftar (Tipe Kontak, Jenis Alamat) dipasang lewat options.Prime
+// Dropdown berdaftar (Tipe Kontak, Jenis Alamat, Kategori Bisnis) dipasang lewat options.Prime
 // supaya isian di luar daftar benar-benar ditolak.
 func acuanUji(t *testing.T) Reference {
 	t.Helper()
 	// Dropdown dipasang ulang setiap kali: cache options kedaluwarsa per menit.
 	options.Prime("contact_type", bacaSeed(t, "contact_type"))
 	options.Prime("address_type", bacaSeed(t, "address_type"))
+	options.Prime("business_category", bacaSeed(t, "business_category"))
 	// Sisanya cukup dibaca sekali.
 	if acuanTersimpan == nil {
 		ref := susunAcuanUji(t)
@@ -389,7 +392,7 @@ func kasusNegatif() []kasusUji {
 		{"Kode Pos berhuruf", v("Kode Pos", "1392A"), "Kode Pos harus 5 angka", false},
 		{"Alamat Lengkap terlalu pendek", v("Alamat Lengkap", "Jl"), "Alamat Lengkap minimal 5 karakter", false},
 		{"Email tanpa @", v("Email", "finance.uji.co.id"), "Format email tidak valid", false},
-		{"Email kosong", v("Email", ""), "Email wajib diisi", false},
+		{"Email kosong", v("Email", ""), "Email Perusahaan wajib diisi", false},
 		{"Business Relationship kosong", v(KolomHubungan, ""), "Business Relationship wajib diisi", false},
 		{"Business Relationship tidak dikenal", v(KolomHubungan, "Preferred"), "tidak dikenal", false},
 		{"Payment Terms bukan jumlah hari", v(KolomPaymentTerms, "30 hari kerja"), "bukan jumlah hari", false},
@@ -615,5 +618,20 @@ func TestTulisBerkasNegatifUAT(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("berkas UAT: %s (%d kasus negatif + 1 vendor sah)", out, n)
+	}
+}
+
+// Email CP: berkas lama tanpa kolom itu tetap bisa diimpor (memakai Email
+// Perusahaan), sedangkan Email CP yang diisi menang atas Email Perusahaan.
+func TestEmailKontakJatuhKeEmailPerusahaan(t *testing.T) {
+	vendor := map[string]string{"Email": " info@pt.co.id "}
+	if got := emailKontak(map[string]string{}, vendor); got != "info@pt.co.id" {
+		t.Errorf("Email CP kosong: dapat %q, mau Email Perusahaan", got)
+	}
+	if got := emailKontak(map[string]string{"Email": "budi@pt.co.id"}, vendor); got != "budi@pt.co.id" {
+		t.Errorf("Email CP terisi: dapat %q", got)
+	}
+	if kanonik(SheetContact, KolomEmailCP) != "Email" {
+		t.Errorf("judul %q harus dibaca sebagai kolom Email", KolomEmailCP)
 	}
 }

@@ -24,6 +24,27 @@ type PphReference struct {
 	Active bool `json:"active"`
 }
 
+// VendorAddress = satu alamat TAMBAHAN supplier — kantor lain atas nama
+// perusahaan yang sama, mis. alamat penagihan yang berbeda dari alamat kirim
+// PO (Data Model 2026-12: alamat Multiple + Peruntukan Alamat).
+//
+// Alamat Utama sengaja TIDAK disimpan di sini: ia tetap kolom-kolom tabel
+// vendors (address_type, address, country, ...), sehingga email, ringkasan,
+// sheet Vendor Master, dan seluruh jalur perbaikan yang sudah ada tidak
+// berubah. Tabel ini hanya memuat kartu #2 dan seterusnya.
+type VendorAddress struct {
+	ID             int    `json:"id"`
+	AddressType    string `json:"address_type"`
+	AddressPurpose string `json:"address_purpose"`
+	Country        string `json:"country"`
+	Province       string `json:"province"`
+	City           string `json:"city"`
+	District       string `json:"district"`
+	Village        string `json:"village"`
+	PostalCode     string `json:"postal_code"`
+	Address        string `json:"address"`
+}
+
 // Contact = contact person yang tersimpan (mapping per vendor).
 //
 // Name adalah gabungan FirstName dan LastName, disimpan ikut supaya pembaca
@@ -40,6 +61,10 @@ type Contact struct {
 	Email       string `json:"email"`
 	Phone       string `json:"phone"`
 	Phone2      string `json:"phone2"`
+	// Department dan JobTitle: kode dari dropdown department / job_title.
+	// Kosong untuk kontak lama atau yang tidak mengisinya.
+	Department string `json:"department"`
+	JobTitle   string `json:"job_title"`
 }
 
 // SpecialProvision = Sertifikat Khusus yang bisa menempel pada objek pajak apa
@@ -148,7 +173,8 @@ type BankAccount struct {
 	Currency    string `json:"bank_currency"`
 	Country     string `json:"bank_country"`
 	// SwiftCode = kode SWIFT/BIC bank, 8 atau 11 karakter (mis. CENAIDJA).
-	SwiftCode string `json:"bank_swift_code"`
+	SwiftCode  string `json:"bank_swift_code"`
+	BankBranch string `json:"bank_branch"`
 }
 
 // VendorDocument = satu dokumen yang diupload.
@@ -181,7 +207,10 @@ type Vendor struct {
 	RecordType        string `json:"record_type"`
 	VendorTaxCategory string `json:"vendor_tax_category"`
 	AddressType       string `json:"address_type"`
-	Address           string `json:"address"`
+	// AddressPurpose = Peruntukan Alamat Utama (Main Office, Billing Office,
+	// ...). Opsional. Alamat tambahan membawa peruntukannya sendiri.
+	AddressPurpose string `json:"address_purpose"`
+	Address        string `json:"address"`
 	// Country: kode ISO 3166-1 alpha-2. Menentukan apakah kolom wilayah di
 	// bawah dipilih dari daftar (Indonesia) atau diketik bebas (negara lain).
 	Country        string `json:"country"`
@@ -197,8 +226,12 @@ type Vendor struct {
 	Mobile         string `json:"mobile"`
 	Fax            string `json:"fax"`
 	PrimaryContact string `json:"primary_contact"`
-	NpwpName       string `json:"npwp_name"`
-	NpwpAddress    string `json:"npwp_address"`
+	// BusinessCategory = kategori bidang usaha utama (daftar business_category).
+	BusinessCategory string `json:"business_category"`
+	// WebURL = situs web resmi perusahaan; kosong bila tidak ada.
+	WebURL      string `json:"web_url"`
+	NpwpName    string `json:"npwp_name"`
+	NpwpAddress string `json:"npwp_address"`
 	// Npwp16: NPWP 16 digit wajib pajaknya. Untuk vendor luar negeri kolom ini
 	// menampung Tax Identification Number (TIN) negaranya — nomor yang sama
 	// fungsinya, hanya penerbitnya berbeda.
@@ -280,8 +313,11 @@ type Vendor struct {
 	// keduanya sendiri-sendiri. Hanya diisi di endpoint staf.
 	InternalEditPending bool `json:"internal_edit_pending,omitempty"`
 
-	CreatedAt    string           `json:"created_at"`
-	Contacts     []Contact        `json:"contacts"`
+	CreatedAt string    `json:"created_at"`
+	Contacts  []Contact `json:"contacts"`
+	// Addresses = alamat TAMBAHAN (kartu #2 dst.). Alamat Utama tetap di kolom
+	// vendor di atas; lihat VendorAddress.
+	Addresses    []VendorAddress  `json:"addresses"`
 	Mappings     []TaxMapping     `json:"mappings"`
 	BankAccounts []BankAccount    `json:"bank_accounts"`
 	Documents    []VendorDocument `json:"documents"`

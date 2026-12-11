@@ -19,16 +19,43 @@
  * Kolom kontak yang bisa diubah supplier.
  *
  * `name` tidak ada di sini: ia turunan dari nama depan & belakang, dan server
- * menolak perubahan langsung atasnya. `email` juga tidak: satu supplier punya
- * satu email, dan tempatnya di level vendor — bukan di tiap kontak.
+ * menolak perubahan langsung atasnya.
+ *
+ * `email` = Email CP, email kerja kontak itu sendiri (Data Model 2026-12).
+ * Email Perusahaan tetap satu per supplier, di level vendor (vendor.email).
  */
 export const CONTACT_COLUMNS: { col: string; label: string }[] = [
   { col: "first_name", label: "Nama Depan" },
   { col: "last_name", label: "Nama Belakang" },
   { col: "contact_type", label: "Tipe Kontak" },
+  { col: "department", label: "Departemen" },
+  { col: "job_title", label: "Jabatan" },
   { col: "phone", label: "Nomor Kontak 1" },
   { col: "phone2", label: "Nomor Kontak 2" },
+  { col: "email", label: "Email CP" },
 ];
+
+/**
+ * Kolom alamat tambahan (kartu #2 dst., key address.<id>). Alamat Utama tetap
+ * field vendor.* biasa; lihat VendorAddress di backend/internal/model.
+ *
+ * Provinsi s.d. Kelurahan berurutan dan bersebelahan: untuk alamat di
+ * Indonesia keempatnya digambar sebagai satu pemilih wilayah bertingkat.
+ */
+export const ADDRESS_COLUMNS: { col: string; label: string }[] = [
+  { col: "address_type", label: "Jenis Alamat" },
+  { col: "address_purpose", label: "Peruntukan Alamat" },
+  { col: "country", label: "Negara" },
+  { col: "province", label: "Provinsi" },
+  { col: "city", label: "Kota/Kabupaten" },
+  { col: "district", label: "Kecamatan" },
+  { col: "village", label: "Kelurahan/Desa" },
+  { col: "postal_code", label: "Kode Pos" },
+  { col: "address", label: "Alamat Lengkap" },
+];
+
+/** Kolom wilayah alamat tambahan yang diedit lewat satu pemilih bertingkat. */
+export const ADDRESS_REGION_COLUMNS = ["province", "city", "district", "village"];
 
 /**
  * Kolom rekening yang bisa diubah supplier.
@@ -43,6 +70,7 @@ export const BANK_COLUMNS: { col: string; label: string }[] = [
   { col: "bank_account_name", label: "Nama Pemilik Rekening" },
   { col: "bank_account_number", label: "Nomor Rekening Bank" },
   { col: "bank_swift_code", label: "Swift Code" },
+  { col: "bank_branch", label: "Cabang Bank" },
 ];
 
 /**
@@ -95,6 +123,7 @@ export function staffColumnsOf(reviewKey: string): { col: string; label: string 
 /** Kolom yang membentuk satu baris data majemuk; kosong untuk nilai tunggal. */
 export function columnsOf(reviewKey: string): { col: string; label: string }[] {
   if (reviewKey.startsWith("contact.")) return CONTACT_COLUMNS;
+  if (reviewKey.startsWith("address.")) return ADDRESS_COLUMNS;
   if (reviewKey.startsWith("bank.")) return BANK_COLUMNS;
   if (reviewKey.startsWith("mapping.")) return MAPPING_COLUMNS;
   return [];
@@ -110,7 +139,7 @@ export function columnsOf(reviewKey: string): { col: string; label: string }[] {
  */
 export function isColumnKey(key: string): boolean {
   const p = key.split(".");
-  return p.length === 3 && (p[0] === "contact" || p[0] === "bank" || p[0] === "mapping");
+  return p.length === 3 && (p[0] === "contact" || p[0] === "bank" || p[0] === "mapping" || p[0] === "address");
 }
 
 /** Seluruh kolom yang bisa diubah dari satu key yang terbuka. */
@@ -130,4 +159,20 @@ export function fixKeysOf(reviewKey: string): string[] {
 export function rowKeyOf(key: string): string {
   const p = key.split(".");
   return p.length === 3 ? `${p[0]}.${p[1]}` : key;
+}
+
+/**
+ * Peran satu kolom wilayah alamat tambahan di layar perbaikan:
+ *
+ *   "lead"     — Provinsi: tempat pemilih wilayah bertingkat digambar
+ *   "follower" — Kota s.d. Kelurahan: ikut dipilih lewat pemilih itu
+ *   null       — kolom biasa
+ *
+ * Hanya untuk alamat di Indonesia (negara kosong dianggap Indonesia). Alamat
+ * luar negeri mengetik wilayahnya bebas, kolom per kolom.
+ */
+export function addressRegionRole(reviewKey: string, col: string, country: string): "lead" | "follower" | null {
+  if (!reviewKey.startsWith("address.") || !ADDRESS_REGION_COLUMNS.includes(col)) return null;
+  if ((country || "ID") !== "ID") return null;
+  return col === "province" ? "lead" : "follower";
 }

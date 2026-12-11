@@ -107,7 +107,7 @@ export function validateValue(
     return tf("{label} hanya boleh angka", { label });
   if (rule.input === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))
     return t("Format email tidak valid");
-  if (rule.options?.length && !rule.options.includes(v))
+  if (rule.options?.length && !rule.options.includes(v) && !rule.allow_other)
     return tf("{label} harus dipilih dari daftar", { label });
   return null;
 }
@@ -133,7 +133,14 @@ export function FieldEditor({
   // Daftar yang diatur superadmin: nilainya tetap kode, yang dibaca namanya
   // (Head Office → Kantor Pusat). Didahulukan dari rule.options, yang hanya
   // memuat kodenya.
-  if (rule?.source === "address_type" || rule?.source === "contact_type") {
+  if (
+    rule?.source === "address_type" ||
+    rule?.source === "address_purpose" ||
+    rule?.source === "contact_type" ||
+    rule?.source === "business_category" ||
+    rule?.source === "department" ||
+    rule?.source === "job_title"
+  ) {
     return (
       <OptionSelect
         list={rule.source}
@@ -141,6 +148,12 @@ export function FieldEditor({
         value={value}
         onChange={onChange}
         placeholder={tf("Pilih {label}", { label: t(rule.label) })}
+        allowManualOther={rule.allow_other}
+        manualPlaceholder={
+          rule.source === "department" ? t("Ketik departemen") :
+          rule.source === "job_title" ? t("Ketik jabatan") : undefined
+        }
+        manualMaxLength={rule.max_len}
       />
     );
   }
@@ -246,12 +259,23 @@ export function isAddressKey(fixKey: string) {
  * lama tidak ditemukan (mis. wilayah yang berganti nama), dropdown di bawahnya
  * dibiarkan kosong dan supplier memilih ulang dari atas.
  */
+/**
+ * Nama wilayah dicocokkan tanpa membedakan huruf besar/kecil. Data lama dan
+ * hasil impor Excel sering berhuruf besar semua ("DENPASAR BARAT"), sementara
+ * daftar wilayah memakai "Denpasar Barat" — tanpa ini kecamatannya tidak
+ * dikenali dan kelurahan terkunci dengan "Pilih kecamatan dulu".
+ */
+const sameName = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
+
 export function AddressEditor({
   values,
   onChange,
   editable,
+  prefix = "vendor",
+  labelClassName,
+  required,
 }: {
-  /** Nilai saat ini per key, mis. { "vendor.province": "Jawa Barat" } */
+  /** Nilai saat ini per key, mis. { `${prefix}.province`: "Jawa Barat" } */
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
   /**
@@ -261,6 +285,17 @@ export function AddressEditor({
    * memilih kota tanpa melihat provinsinya tidak masuk akal, tetapi terkunci.
    */
   editable?: (key: string) => boolean;
+  /**
+   * Awalan key keempat tingkat: "vendor" untuk Alamat Utama, "address.<id>"
+   * (atau address.baru<N>) untuk alamat tambahan.
+   */
+  prefix?: string;
+  /**
+   * Gaya label & tanda wajib, supaya di formulir registrasi editor ini tampil
+   * sama dengan isian di sekitarnya. Tanpa ini: label kecil layar perbaikan.
+   */
+  labelClassName?: string;
+  required?: boolean;
 }) {
   const { t } = useI18n();
   const can = (k: string) => (editable ? editable(k) : true);
@@ -269,10 +304,10 @@ export function AddressEditor({
   const put = (key: string, value: string) => {
     if (can(key)) onChange(key, value);
   };
-  const province = values["vendor.province"] ?? "";
-  const city = values["vendor.city"] ?? "";
-  const district = values["vendor.district"] ?? "";
-  const village = values["vendor.village"] ?? "";
+  const province = values[`${prefix}.province`] ?? "";
+  const city = values[`${prefix}.city`] ?? "";
+  const district = values[`${prefix}.district`] ?? "";
+  const village = values[`${prefix}.village`] ?? "";
 
   const [provinces, setProvinces] = useState<Wilayah[]>([]);
   // Kota disimpan bersama kode provinsinya, supaya daftar provinsi lain tidak
@@ -292,7 +327,7 @@ export function AddressEditor({
   }, []);
 
   const provinceCode = useMemo(
-    () => provinces.find((p) => p.name === province)?.code ?? "",
+    () => provinces.find((p) => sameName(p.name, province))?.code ?? "",
     [provinces, province]
   );
 
@@ -309,7 +344,7 @@ export function AddressEditor({
   }, [provinceCode]);
   const cities = loadedCities.province === provinceCode ? loadedCities.list : NO_WILAYAH;
 
-  const cityCode = useMemo(() => cities.find((c) => c.name === city)?.code ?? "", [cities, city]);
+  const cityCode = useMemo(() => cities.find((c) => sameName(c.name, city))?.code ?? "", [cities, city]);
 
   const [districts, setDistricts] = useState<Wilayah[]>([]);
   const [villages, setVillages] = useState<Wilayah[]>([]);
@@ -341,7 +376,7 @@ export function AddressEditor({
   }, [cityCode]);
 
   const districtCode = useMemo(
-    () => districts.find((d) => d.name === district)?.code ?? "",
+    () => districts.find((d) => sameName(d.name, district))?.code ?? "",
     [districts, district]
   );
 
@@ -371,61 +406,61 @@ export function AddressEditor({
   // Mengganti tingkat atas mengosongkan tingkat di bawahnya, supaya tidak
   // tersisa kecamatan dari kota yang lama.
   const pickProvince = (code: string) => {
-    put("vendor.province", provinces.find((p) => p.code === code)?.name ?? "");
-    put("vendor.city", "");
-    put("vendor.district", "");
-    put("vendor.village", "");
+    put(`${prefix}.province`, provinces.find((p) => p.code === code)?.name ?? "");
+    put(`${prefix}.city`, "");
+    put(`${prefix}.district`, "");
+    put(`${prefix}.village`, "");
   };
   const pickCity = (code: string) => {
-    put("vendor.city", cities.find((c) => c.code === code)?.name ?? "");
-    put("vendor.district", "");
-    put("vendor.village", "");
+    put(`${prefix}.city`, cities.find((c) => c.code === code)?.name ?? "");
+    put(`${prefix}.district`, "");
+    put(`${prefix}.village`, "");
   };
   const pickDistrict = (code: string) => {
-    put("vendor.district", districts.find((d) => d.code === code)?.name ?? "");
-    put("vendor.village", "");
+    put(`${prefix}.district`, districts.find((d) => d.code === code)?.name ?? "");
+    put(`${prefix}.village`, "");
   };
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <Labeled label={t("Provinsi")}>
+    <div className={`grid grid-cols-1 sm:grid-cols-2 ${labelClassName ? "gap-4" : "gap-3"}`}>
+      <Labeled className={labelClassName} required={required} label={t("Provinsi")}>
         <SearchableSelect
           options={provinces.map((p) => ({ value: p.code, label: p.name }))}
           selected={provinceCode}
           displayLabel={province}
           onSelect={pickProvince}
           placeholder={t("Pilih Provinsi")}
-          disabled={!can("vendor.province")}
+          disabled={!can(`${prefix}.province`)}
         />
       </Labeled>
-      <Labeled label={t("Kota/Kabupaten")}>
+      <Labeled className={labelClassName} required={required} label={t("Kota/Kabupaten")}>
         <SearchableSelect
           options={cities.map((c) => ({ value: c.code, label: c.name }))}
           selected={cityCode}
           displayLabel={city}
           onSelect={pickCity}
           placeholder={provinceCode ? t("Pilih Kota/Kabupaten") : t("Pilih provinsi dulu")}
-          disabled={!provinceCode || !can("vendor.city")}
+          disabled={!provinceCode || !can(`${prefix}.city`)}
         />
       </Labeled>
-      <Labeled label={t("Kecamatan")}>
+      <Labeled className={labelClassName} required={required} label={t("Kecamatan")}>
         <SearchableSelect
           options={districts.map((d) => ({ value: d.code, label: d.name }))}
           selected={districtCode}
           displayLabel={district}
           onSelect={pickDistrict}
           placeholder={cityCode ? t("Pilih Kecamatan") : t("Pilih kota dulu")}
-          disabled={!cityCode || !can("vendor.district")}
+          disabled={!cityCode || !can(`${prefix}.district`)}
           loading={loadingD}
         />
       </Labeled>
-      <Labeled label={t("Kelurahan/Desa")}>
+      <Labeled className={labelClassName} required={required} label={t("Kelurahan/Desa")}>
         <SearchableSelect
           options={villages.map((v) => ({ value: v.name, label: v.name }))}
           selected={village}
-          onSelect={(v) => put("vendor.village", v)}
+          onSelect={(v) => put(`${prefix}.village`, v)}
           placeholder={districtCode ? t("Pilih Kelurahan/Desa") : t("Pilih kecamatan dulu")}
-          disabled={!districtCode || !can("vendor.village")}
+          disabled={!districtCode || !can(`${prefix}.village`)}
           loading={loadingV}
         />
       </Labeled>
@@ -447,6 +482,9 @@ function OptionSelect({
   value,
   onChange,
   placeholder,
+  allowManualOther,
+  manualPlaceholder,
+  manualMaxLength,
 }: {
   list: OptionList;
   fallback?: Option[];
@@ -455,22 +493,60 @@ function OptionSelect({
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  allowManualOther?: boolean;
+  manualPlaceholder?: string;
+  manualMaxLength?: number;
 }) {
   const opts = useOptions(list, fallback);
+  const otherOption = allowManualOther
+    ? opts.find((o) => o.name.trim().toLowerCase() === "other")
+    : undefined;
+  const otherValue = otherOption ? pick(otherOption) : "";
+  const isOtherSelected =
+    !!otherValue &&
+    (value === otherValue || (!!value && !opts.some((o) => pick(o) === value)));
+  const selected = isOtherSelected && value !== otherValue ? otherValue : value;
+  const manualValue = isOtherSelected && value !== otherValue ? value : "";
   return (
-    <SearchableSelect
-      options={opts.map((o) => ({ value: pick(o), label: label(o) }))}
-      selected={value}
-      onSelect={onChange}
-      placeholder={placeholder}
-    />
+    <>
+      <SearchableSelect
+        options={opts.map((o) => ({ value: pick(o), label: label(o) }))}
+        selected={selected}
+        onSelect={(next) =>
+          onChange(next === otherValue && isOtherSelected && value !== otherValue ? value : next)
+        }
+        placeholder={placeholder}
+      />
+      {isOtherSelected && (
+        <input
+          className={`${fixInputCls} mt-2`}
+          maxLength={manualMaxLength}
+          value={manualValue}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={manualPlaceholder}
+        />
+      )}
+    </>
   );
 }
 
-function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+function Labeled({
+  label,
+  children,
+  className,
+  required,
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  required?: boolean;
+}) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-zinc-500">{label}</span>
+      <span className={className ?? "mb-1 block text-[11px] font-semibold text-zinc-500"}>
+        {label}
+        {required && <span className="text-jne-red"> *</span>}
+      </span>
       {children}
     </label>
   );

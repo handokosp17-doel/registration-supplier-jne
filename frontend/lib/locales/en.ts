@@ -370,6 +370,15 @@ export const en: Record<string, string> = {
   // frontend, jadi pemeriksa tidak bisa membuktikan pemakaiannya dan harus
   // berhenti melaporkannya sebagai tidak terpakai.
   "Nama Supplier": "Company Name",
+  "Alamat Tambahan": "Additional Address",
+  "Alamat Baru": "New Address",
+  "Kantor Utama": "Main Office",
+  "Kantor Penagihan": "Billing Office",
+  "Kantor Pengiriman": "Shipping Office",
+  "Kantor Pajak": "Tax Office",
+  "Kantor Pembayaran": "Remittance Office",
+  "Kantor Korespondensi": "Correspondence Office",
+  "Kantor Terdaftar": "Registered Office",
   "Tipe Supplier": "Company Type",
   "Jenis Alamat": "Address Type",
   "Alamat Lengkap": "Full Address",
@@ -539,6 +548,12 @@ export const en: Record<string, string> = {
   "Tipe Kontak Utama": "Primary Contact Type",
   "Pilih tipe kontak": "Select a contact type",
   "Nama orang atau contact person": "A person's name or contact person",
+  "Departemen": "Department",
+  "Kategori Bisnis": "Business Category",
+  "Pilih Kategori Bisnis": "Select a business category",
+  "Web": "Website",
+  "mis. www.supplier.co.id": "e.g. www.supplier.co.id",
+  "Jabatan": "Job Title",
   "mis. 081234567890": "e.g. 081234567890",
   "Opsional": "Optional",
   "Apakah ada kontak kedua?": "Is there a second contact?",
@@ -890,6 +905,7 @@ export const en: Record<string, string> = {
   "Sesuai kode bukti potong yang dimiliki supplier. Contoh untuk objek pajak ini: {kode}.":
     "The withholding slip code the supplier uses. Example for this tax object: {kode}.",
   "Swift Code": "SWIFT Code",
+  "Cabang Bank": "Bank Branch",
   "mis. CENAIDJA": "e.g. CENAIDJA",
   "Kode SWIFT/BIC bank, 8 atau 11 karakter: 4 huruf kode bank + 2 huruf kode negara + 2 karakter lokasi (+ 3 karakter cabang, opsional). Tertera di buku rekening atau situs bank.":
     "The bank's SWIFT/BIC code, 8 or 11 characters: 4-letter bank code + 2-letter country code + 2-character location (+ optional 3-character branch). Shown in the passbook or on the bank's website.",
@@ -1067,6 +1083,8 @@ export const en: Record<string, string> = {
   "Jenis Dokumen": "Document Type",
   "Pilih jenis dokumen…": "Choose a document type…",
   "Lainnya": "Other",
+  "Ketik departemen": "Type a department",
+  "Ketik jabatan": "Type a job title",
   "Dokumen Lainnya": "Other Document",
   "Nama dokumen, mis. Sertifikat ISO 9001": "Document name, e.g. ISO 9001 Certificate",
   "No. Dokumen": "Document No.",
@@ -1083,4 +1101,38 @@ export const en: Record<string, string> = {
   "Berkas untuk \"{doc}\" belum dipilih.": "No file chosen for \"{doc}\".",
   "Dokumen \"{doc}\": Tanggal Berakhir tidak boleh sebelum Tanggal Terbit.":
     "Document \"{doc}\": Expiry Date cannot be before Issue Date.",
+  // Email Perusahaan & Email CP (Data Model 2026-12)
+  "Email Perusahaan": "Company Email",
+  "Email CP": "Contact Email",
+  "Email CP belum diisi": "Contact email not filled in yet",
+  "Email CP{suffix} wajib diisi.": "Contact email{suffix} is required.",
+  "Format Email CP{suffix} tidak valid.": "Contact email{suffix} is not a valid email address.",
+  "Format {label} tidak valid.": "{label} is not a valid email address.",
+  "Email kerja kontak ini — bukan email perusahaan": "This contact's work email — not the company email",
+  "mis. budi.santoso@supplier.co.id": "e.g. budi.santoso@supplier.co.id",
+  "mis. info@supplier.co.id": "e.g. info@supplier.co.id",
+  // Alamat lebih dari satu + Peruntukan Alamat (Data Model 2026-12)
+  "Alamat Utama": "Primary Address",
+  "Alamat #{n}": "Address #{n}",
+  "Alamat #{n}: Kode Pos harus 5 angka.": "Address #{n}: Postal Code must be 5 digits.",
+  "Alamat #{n}: {label} wajib diisi.": "Address #{n}: {label} is required.",
+  "Hapus alamat": "Remove address",
+  "Peruntukan Alamat": "Address Purpose",
+  "Tambah Alamat": "Add Address",
+  "Tambahkan bila ada kantor lain atas nama perusahaan yang sama, mis. alamat penagihan yang berbeda dari alamat pengiriman PO.":
+    "Add one if the same company has another office, e.g. a billing address that differs from the PO delivery address.",
+  // Kolom yang ikut diisi ulang & berkas wajib karena perbaikan (UAT 2026-12)
+  "Ikut diisi ulang": "Refill required",
+  "Ikut diisi ulang karena {field} ditolak — isinya bergantung pada data itu, jadi periksa dan pilih ulang bila perlu.":
+    "Reopened because {field} was rejected — its value depends on that data, so check it and choose again if needed.",
+  "Berkas wajib karena perubahan": "Documents required by your changes",
+  "Data yang Anda ubah tercetak di berkas di bawah ini, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.":
+    "The data you changed is printed on the documents below, so they must be uploaded again — even if the file is the same. Without them the registration cannot be resubmitted.",
+  "Karena {fields} diubah.": "Because {fields} was changed.",
+  "Sudah diunggah": "Uploaded",
+  "Unggah Dokumen": "Upload Document",
+  "Unggah dulu berkas wajib karena perubahan": "Upload the documents required by your changes first",
+  "{n} berkas wajib belum diunggah": "{n} required document(s) not uploaded yet",
+  "Perubahan yang Anda ajukan": "Change you requested",
+  "Ikut diperiksa": "Checked along",
 };

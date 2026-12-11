@@ -10,6 +10,7 @@ package export
 // satu kolom dengan dua nama memaksanya menerjemahkan bolak-balik.
 //
 //	Vendor Master   — satu baris per supplier
+//	Address         — satu baris per alamat (Alamat Utama + alamat tambahan)
 //	Contact Person  — satu baris per kontak
 //	Vendor Tax      — satu baris per objek pajak
 //	Bank Account    — satu baris per rekening (pembayaran tunai: satu baris tanpa rekening)
@@ -125,7 +126,8 @@ func Excel(c *gin.Context) {
 		hariIni: ditarik,
 	}
 	for _, tulis := range []func([]model.Vendor) error{
-		w.writeVendorMaster, w.writeContacts, w.writeTaxMapping, w.writeBankAccounts, w.writeDocuments,
+		w.writeVendorMaster, w.writeAddresses, w.writeContacts, w.writeTaxMapping, w.writeBankAccounts,
+		w.writeDocuments,
 	} {
 		if err := tulis(vendors); err != nil {
 			httpx.Internal(c, "export.Excel/sheet", err)
@@ -312,6 +314,8 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 			"Kode Pos":                 v.PostalCode,
 			"Alamat Lengkap":           v.Address,
 			"Fax":                      v.Fax,
+			"Kategori Bisnis":          v.BusinessCategory,
+			"Web":                      v.WebURL,
 			"Email":                    v.Email,
 			importer.KolomPaymentTerms: v.PaymentTerms,
 			"Nama Sesuai NPWP":         v.NpwpName,
@@ -328,6 +332,83 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 		})
 	}
 	return w.tulis(importer.SheetVendor, header, rows)
+}
+
+// ================= Sheet: Address =================
+
+// SheetAddress = satu baris per alamat supplier, padanan sheet "Supplier
+// Address" di templat Oracle (Data Model 2026-12, alamat Multiple).
+//
+// Sheet ini hanya ada di export, belum di templat impor: berkas impor tetap
+// membawa satu alamat di Vendor Master. Vendor Master pun tetap memuat Alamat
+// Utama apa adanya, supaya pembaca lama tidak perlu berubah.
+const SheetAddress = "Address"
+
+// KolomAddressName = nama alamat untuk Oracle (Address Name), yang harus unik
+// per supplier. Jenis Alamat yang sama dipakai lebih dari sekali diberi nomor:
+// Branch Office, Branch Office 2, Branch Office 3.
+const KolomAddressName = "Address Name"
+
+var judulAddress = []string{
+	importer.KolomKunciEkspor, KolomSupplierID, "Nama Supplier", "No", KolomAddressName,
+	"Jenis Alamat", "Peruntukan Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan",
+	"Kelurahan/Desa", "Kode Pos", "Alamat Lengkap", "Alamat Utama",
+}
+
+// AddressNames memberi setiap alamat nama yang unik per supplier, menurut
+// urutannya: kemunculan pertama sebuah jenis memakai namanya apa adanya,
+// berikutnya diberi nomor urut jenis itu.
+func AddressNames(types []string) []string {
+	seen := map[string]int{}
+	out := make([]string, len(types))
+	for i, t := range types {
+		seen[t]++
+		if seen[t] == 1 {
+			out[i] = t
+		} else {
+			out[i] = fmt.Sprintf("%s %d", t, seen[t])
+		}
+	}
+	return out
+}
+
+func (w *workbook) writeAddresses(vendors []model.Vendor) error {
+	rows := []baris{}
+	for _, v := range vendors {
+		semua := append([]model.VendorAddress{{
+			AddressType: v.AddressType, AddressPurpose: v.AddressPurpose, Country: v.Country,
+			Province: v.Province, City: v.City, District: v.District, Village: v.Village,
+			PostalCode: v.PostalCode, Address: v.Address,
+		}}, v.Addresses...)
+		jenis := make([]string, len(semua))
+		for i, a := range semua {
+			jenis[i] = a.AddressType
+		}
+		namaAlamat := AddressNames(jenis)
+		for i, a := range semua {
+			r := baris{
+				importer.KolomKunciEkspor: v.RegistrationNo,
+				KolomSupplierID:           v.VendorCode,
+				"Nama Supplier":           v.VendorName,
+				"No":                      strconv.Itoa(i + 1),
+				KolomAddressName:          namaAlamat[i],
+				"Jenis Alamat":            w.nama.jenisAlamat(a.AddressType),
+				"Peruntukan Alamat":       a.AddressPurpose,
+				"Negara":                  w.nama.negara(a.Country),
+				"Provinsi":                a.Province,
+				"Kota/Kabupaten":          a.City,
+				"Kecamatan":               a.District,
+				"Kelurahan/Desa":          a.Village,
+				"Kode Pos":                a.PostalCode,
+				"Alamat Lengkap":          a.Address,
+			}
+			if i == 0 {
+				r["Alamat Utama"] = "Ya"
+			}
+			rows = append(rows, r)
+		}
+	}
+	return w.tulis(SheetAddress, judulAddress, rows)
 }
 
 // ================= Sheet 2: Contact Person =================
@@ -347,6 +428,7 @@ func (w *workbook) writeContacts(vendors []model.Vendor) error {
 				"Nama Belakang":            ct.LastName,
 				importer.KolomNomorKontak1: ct.Phone,
 				importer.KolomNomorKontak2: ct.Phone2,
+				importer.KolomEmailCP:      ct.Email,
 			}
 			// Kontak pertama adalah kontak utama, sama seperti di formulir.
 			if i == 0 {
@@ -424,6 +506,7 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 				"Nama Pemilik Rekening":   acc.AccountName,
 				"Nomor Rekening Bank":     acc.AccountNo,
 				"Swift Code":              acc.SwiftCode,
+				"Bank Branch":             acc.BankBranch,
 				"Nama Bank":               acc.BankName,
 			}
 			if i == 0 {

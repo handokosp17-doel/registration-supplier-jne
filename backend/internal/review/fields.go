@@ -73,6 +73,7 @@ func buildInto(b *fieldBuilder, v *model.Vendor) {
 	b.add("vendor_name", "Nama Supplier", v.VendorName)
 	b.add("record_type", "Tipe Supplier", v.RecordType)
 	b.add("address_type", "Jenis Alamat", v.AddressType)
+	b.addOptional("address_purpose", "Peruntukan Alamat", v.AddressPurpose)
 	b.add("address", "Alamat Lengkap", v.Address)
 	b.add("country", "Negara", v.Country)
 	b.add("province", "Provinsi", v.Province)
@@ -80,8 +81,16 @@ func buildInto(b *fieldBuilder, v *model.Vendor) {
 	b.add("district", "Kecamatan", v.District)
 	b.add("village", "Kelurahan/Desa", v.Village)
 	b.add("postal_code", "Kode Pos", v.PostalCode)
-	b.add("email", "Email", v.Email)
+	// Alamat tambahan: satu kartu per alamat, diputuskan sekali — seperti
+	// rekening. Nomornya melanjutkan Alamat Utama (#1) di atas.
+	for i, a := range v.Addresses {
+		b.push(addressField(a, i))
+	}
+	b.add("email", "Email Perusahaan", v.Email)
 	b.addOptional("fax", "Fax", v.Fax)
+
+	b.add("business_category", "Kategori Bisnis", v.BusinessCategory)
+	b.addOptional("web_url", "Web", v.WebURL)
 
 	b.section(groupContact, workflow.ScopeIdentity)
 	for i, ct := range v.Contacts {
@@ -148,17 +157,44 @@ func contactField(ct model.Contact, index int) model.FieldRef {
 	details.add("Nama Depan", ct.FirstName)
 	details.add("Nama Belakang", ct.LastName)
 	details.add("Tipe Kontak", ct.ContactType)
+	details.add("Departemen", ct.Department)
+	details.add("Jabatan", ct.JobTitle)
 	// Nomor kontak tampil tersamar (0812•••••789) sampai tombol lihat ditekan.
 	details.addMasked("Nomor Kontak 1", ct.Phone)
 	details.addMasked("Nomor Kontak 2", ct.Phone2)
+	// Email CP: email kerja PIC ini sendiri, terpisah dari Email Perusahaan.
+	// Registrasi sebelum kolom ini ada tidak memilikinya; baris kosong tidak
+	// ditampilkan (detailList.add melewatkannya).
+	details.add("Email CP", ct.Email)
 
 	return model.FieldRef{
-		Key:   fmt.Sprintf("contact.%d", ct.ID),
-		Label: label,
-		// Email tidak ikut: satu supplier punya satu email di level vendor, dan
-		// kolom email per kontak tidak pernah diisi form registrasi. Menampilkan
-		// kolom yang selalu kosong hanya membuat reviewer mengira ada yang lupa.
-		Value:   join(ct.Name, ct.ContactType, ct.Phone, ct.Phone2),
+		Key:     fmt.Sprintf("contact.%d", ct.ID),
+		Label:   label,
+		Value:   join(ct.Name, ct.ContactType, ct.Email, ct.Phone, ct.Phone2),
+		Details: details,
+	}
+}
+
+// addressField menyusun satu alamat tambahan menjadi satu field.
+//
+// index dihitung dari alamat tambahan pertama (0), tetapi labelnya mulai #2:
+// Alamat Utama selalu #1, sama seperti kartunya di formulir.
+func addressField(a model.VendorAddress, index int) model.FieldRef {
+	details := detailList{}
+	details.add("Jenis Alamat", a.AddressType)
+	details.add("Peruntukan Alamat", a.AddressPurpose)
+	details.add("Negara", a.Country)
+	details.add("Provinsi", a.Province)
+	details.add("Kota/Kabupaten", a.City)
+	details.add("Kecamatan", a.District)
+	details.add("Kelurahan/Desa", a.Village)
+	details.add("Kode Pos", a.PostalCode)
+	details.add("Alamat Lengkap", a.Address)
+
+	return model.FieldRef{
+		Key:     fmt.Sprintf("address.%d", a.ID),
+		Label:   fmt.Sprintf("Alamat #%d", index+2),
+		Value:   join(a.AddressType, a.AddressPurpose, a.Address, a.City, a.PostalCode),
 		Details: details,
 	}
 }
@@ -196,6 +232,7 @@ func bankAccountField(acc model.BankAccount, index int) model.FieldRef {
 	details.add("Mata Uang", acc.Currency)
 	details.add("Negara Bank", acc.Country)
 	details.add("Swift Code", acc.SwiftCode)
+	details.add("Cabang Bank", acc.BankBranch)
 	details.add("Nama Bank", acc.BankName)
 
 	return model.FieldRef{
@@ -652,7 +689,7 @@ func OwnershipKeyOf(key string) string {
 	switch parts[0] {
 	case "vendor":
 		return key
-	case "contact", "mapping", "bank":
+	case "contact", "mapping", "bank", "address":
 		return parts[0]
 	default:
 		return ""
@@ -677,13 +714,15 @@ func OwnershipCatalog() []OwnershipItem {
 		Province: isi, City: isi, District: isi, Village: isi, PostalCode: isi, Email: isi, Fax: isi,
 		NpwpName: isi, Npwp16: isi, NpwpNitku: isi, NpwpAddress: isi, PkpStatus: isi, PaymentMethod: isi,
 		Contacts:     []model.Contact{{Name: isi}},
+		Addresses:    []model.VendorAddress{{Address: isi}},
 		Mappings:     []model.TaxMapping{{TaxCategory: isi}},
 		BankAccounts: []model.BankAccount{{AccountNo: isi}},
 	}
 	b := &fieldBuilder{keepEmpty: true, defaults: true}
 	buildInto(b, v)
 
-	label := map[string]string{"contact": "Contact Person", "mapping": "Objek Pajak", "bank": "Rekening Bank"}
+	label := map[string]string{"contact": "Contact Person", "mapping": "Objek Pajak", "bank": "Rekening Bank",
+		"address": "Alamat Tambahan"}
 	out := []OwnershipItem{}
 	for _, f := range b.out {
 		item := OwnershipKeyOf(f.Key)

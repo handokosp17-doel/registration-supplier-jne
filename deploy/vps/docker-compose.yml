@@ -50,6 +50,9 @@ services:
       - ./backend.env
     environment:
       # Nilai di sini menimpa backend.env.
+      # Satu sumber untuk backend & frontend: tautan email ke konsol harus
+      # sama persis dengan alamat yang dilayani frontend.
+      STAFF_PATH: ${STAFF_PATH:?isi STAFF_PATH di .env}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
       STORAGE_DRIVER: s3
       S3_ENDPOINT: http://objectstore:8333
@@ -72,6 +75,9 @@ services:
   frontend:
     image: fadhilnur/jne-frontend:${FRONTEND_TAG:?isi FRONTEND_TAG di .env, mis. v1}
     restart: unless-stopped
+    environment:
+      # Alamat konsol staf, dibaca saat berjalan — tidak ada di dalam image.
+      STAFF_PATH: ${STAFF_PATH:?isi STAFF_PATH di .env}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

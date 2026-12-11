@@ -174,6 +174,8 @@ var kolomVendor = []struct {
 	{"Postal Code", "vendor.postal_code"},
 	{"Email", "vendor.email"},
 	{"Fax", "vendor.fax"},
+	{"Business Category", "vendor.business_category"},
+	{"Web", "vendor.web_url"},
 	{"NPWP Name", "vendor.npwp_name"},
 	{"NPWP 16 / TIN", "vendor.npwp_16"},
 	{"NPWP Address", "vendor.npwp_address"},
@@ -194,6 +196,7 @@ var kolomBank = []struct {
 	{"Bank Currency", "bank.bank_currency"},
 	{"Bank Country", "bank.bank_country"},
 	{"Swift Code", "bank.bank_swift_code"},
+	{"Bank Branch", "bank.bank_branch"},
 }
 
 // kolomKontak memetakan judul kolom sheet Contact Person.
@@ -726,6 +729,21 @@ func attach(res *Result, s sheetRows, seen map[string]int, add func(*Row, map[st
 // yang tanpa sheet ini tidak punya tempat.
 func periksaKontak(r *Row, nama func(sheet, kolom string) string) {
 	for i, ct := range r.Contacts {
+		// Email CP kosong memakai Email Perusahaan: berkas yang disusun sebelum
+		// kolomnya ada tetap sah, dan kontaknya tetap punya alamat yang bisa
+		// dihubungi. Diisi di sini supaya yang disimpan sama dengan yang
+		// diperiksa.
+		//
+		// Bila Email Perusahaan pun kosong, kesalahannya sudah dilaporkan di
+		// kolom itu; mengulanginya per kontak hanya menggandakan pesan.
+		if strings.TrimSpace(ct["Email"]) == "" {
+			ct["Email"] = strings.TrimSpace(r.Data["Email"])
+		}
+		if ct["Email"] != "" {
+			if err := periksaKolom(ct, "Email", "contact.email", nama(SheetContact, "Email")); err != "" {
+				r.Errors = append(r.Errors, fmt.Sprintf("Kontak #%d · %s", i+1, err))
+			}
+		}
 		for _, k := range kolomKontak {
 			if err := periksaKolom(ct, k.judul, k.rule, nama(SheetContact, k.judul)); err != "" {
 				r.Errors = append(r.Errors, fmt.Sprintf("Kontak #%d · %s", i+1, err))

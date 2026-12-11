@@ -84,6 +84,19 @@ func Create(c *gin.Context) {
 		httpx.BadRequest(c, "Minimal satu rekening bank wajib diisi — pembayaran hanya lewat transfer bank")
 		return
 	}
+	// Kategori Bisnis (wajib, dari daftar) dan Web (opsional, format URL)
+	// diperiksa di server juga, bukan hanya di formulir.
+	in.BusinessCategory = strings.TrimSpace(in.BusinessCategory)
+	in.WebURL = strings.TrimSpace(in.WebURL)
+	for _, f := range []struct{ rule, val string }{
+		{"vendor.business_category", in.BusinessCategory},
+		{"vendor.web_url", in.WebURL},
+	} {
+		if err := ValidateRuleValue(f.rule, f.val); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
+	}
 	ensureSingleDefault(in.Mappings)
 
 	tx, err := database.DB.Begin()
@@ -125,20 +138,22 @@ func Create(c *gin.Context) {
 		(vendor_name, record_type, vendor_tax_category, address_type, address, country, province, city,
 		 district, village, postal_code,
 		 contact_name, contact_type, email, phone, mobile, fax, primary_contact,
+		 business_category, web_url,
 		 npwp_name, npwp_address, npwp_16, npwp_nitku, pkp_status,
 		 payment_method, bank_name, bank_account_name, bank_account_number, bank_currency, bank_country, bank_group,
 		 owner_user_id, status, review_stage,
 		 imported_by, imported_at, submitted_at, reviewed_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,0,
-		        $33,
-		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
-		        CASE WHEN $33 = '' THEN NULL ELSE now() END,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,0,
+		        $35,
+		        CASE WHEN $35 = '' THEN NULL ELSE now() END,
+		        CASE WHEN $35 = '' THEN NULL ELSE now() END,
 		        NULL)
 		RETURNING id`,
 		in.VendorName, in.RecordType, in.VendorTaxCategory, in.AddressType, in.Address,
 		countryOr(in.Country), in.Province, in.City, in.District, in.Village, in.PostalCode,
 		in.ContactName, in.ContactType, in.Email,
 		in.Phone, in.Mobile, in.Fax, in.PrimaryContact,
+		in.BusinessCategory, in.WebURL,
 		in.NpwpName, in.NpwpAddress, in.Npwp16, in.NpwpNitku, in.PkpStatus,
 		// Kolom bank sengaja dikosongkan di sini. Isinya disalin dari rekening
 		// utama oleh syncPrimaryBankFromAccounts di bawah, supaya hanya ada satu
@@ -153,9 +168,15 @@ func Create(c *gin.Context) {
 
 	// Nomor registrasi internal — Vendor ID final tetap di-generate ERP nanti.
 	registrationNo := RegistrationNo(vendorID)
-	if _, err := tx.Exec(`UPDATE vendors SET registration_no = $1 WHERE id = $2`,
-		registrationNo, vendorID); err != nil {
+	if _, err := tx.Exec(`UPDATE vendors SET registration_no = $1, address_purpose = $3 WHERE id = $2`,
+		registrationNo, vendorID, strings.TrimSpace(in.AddressPurpose)); err != nil {
 		httpx.Internal(c, "vendor.Create/regno", err)
+		return
+	}
+
+	// Alamat tambahan (kartu #2 dst.). Alamat Utama sudah masuk kolom vendors.
+	if err := insertAddresses(tx, vendorID, in.Addresses); err != nil {
+		httpx.BadRequest(c, err.Error())
 		return
 	}
 
@@ -205,11 +226,29 @@ func Create(c *gin.Context) {
 		if full == "" && ct.Email == "" && ct.Phone == "" {
 			continue // lewati kontak kosong
 		}
+		ct.Email = strings.TrimSpace(ct.Email)
+		if ct.Email != "" {
+			if err := ValidateRuleValue("contact.email", ct.Email); err != nil {
+				httpx.BadRequest(c, fmt.Sprintf("Kontak #%d: %s", i+1, err.Error()))
+				return
+			}
+		}
+		// Pilihan dropdown, bukan teks bebas: registrasi juga masuk lewat input
+		// tim internal, yang tidak melewati kotak pilihan di formulir.
+		for _, f := range []struct{ rule, val string }{
+			{"contact.department", ct.Department},
+			{"contact.job_title", ct.JobTitle},
+		} {
+			if err := ValidateRuleValue(f.rule, f.val); err != nil {
+				httpx.BadRequest(c, fmt.Sprintf("Kontak #%d: %s", i+1, err.Error()))
+				return
+			}
+		}
 		if _, err := tx.Exec(`INSERT INTO vendor_contacts
-			(vendor_id, first_name, last_name, name, contact_type, email, phone, phone2, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			(vendor_id, first_name, last_name, name, contact_type, department, job_title, email, phone, phone2, sort_order)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 			vendorID, ct.FirstName, ct.LastName, full,
-			ct.ContactType, ct.Email, ct.Phone, ct.Phone2, i); err != nil {
+			ct.ContactType, strings.TrimSpace(ct.Department), strings.TrimSpace(ct.JobTitle), ct.Email, ct.Phone, ct.Phone2, i); err != nil {
 			httpx.Internal(c, "vendor.Create/contacts", err)
 			return
 		}
@@ -230,10 +269,10 @@ func Create(c *gin.Context) {
 		var accountID int
 		if err := tx.QueryRow(`INSERT INTO vendor_bank_accounts
 			(vendor_id, bank_group, bank_code3, bank_name, bank_account_name,
-			 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			 bank_account_number, bank_currency, bank_country, sort_order, bank_swift_code, bank_branch)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
 			vendorID, b.BankGroup, b.Code3, BankDisplayName(b.Code3, b.AccountNo),
-			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i, NormalizeSwift(b.SwiftCode),
+			b.AccountName, b.AccountNo, b.Currency, countryOr(b.Country), i, NormalizeSwift(b.SwiftCode), b.BankBranch,
 		).Scan(&accountID); err != nil {
 			httpx.Internal(c, "vendor.Create/bank", err)
 			return
@@ -561,4 +600,43 @@ func LinkAccount(vendorID int, email, name string) AccountLink {
 // lahir dengan nomor yang sama karena dua orang menyunting dua berkas.
 func RegistrationNo(vendorID int) string {
 	return fmt.Sprintf("REG-%s-%05d", time.Now().Format("2006"), vendorID)
+}
+
+// insertAddresses menyimpan alamat tambahan dari form registrasi.
+//
+// Kartu yang seluruhnya kosong dilewati, sama seperti kontak kosong. Kartu yang
+// terisi sebagian ditolak dengan menyebut nomornya — Alamat Utama #1, jadi
+// alamat tambahan pertama #2.
+func insertAddresses(tx *sql.Tx, vendorID int, list []model.AddressInput) error {
+	order := 0
+	for i, a := range list {
+		nomor := i + 2
+		a.Address = strings.TrimSpace(a.Address)
+		a.PostalCode = strings.TrimSpace(a.PostalCode)
+		if a.AddressType == "" && a.Address == "" && a.City == "" && a.PostalCode == "" {
+			continue
+		}
+		periksa := []struct{ rule, value string }{
+			{"address.address_type", a.AddressType},
+			{"address.address_purpose", a.AddressPurpose},
+			{"address.city", a.City},
+			{"address.postal_code", a.PostalCode},
+			{"address.address", a.Address},
+		}
+		for _, p := range periksa {
+			if err := ValidateRuleValue(p.rule, p.value); err != nil {
+				return fmt.Errorf("Alamat #%d: %s", nomor, err.Error())
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO vendor_addresses
+			(vendor_id, address_type, address_purpose, country, province, city, district, village,
+			 postal_code, address, sort_order)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			vendorID, a.AddressType, strings.TrimSpace(a.AddressPurpose), countryOr(a.Country),
+			a.Province, a.City, a.District, a.Village, a.PostalCode, a.Address, order); err != nil {
+			return fmt.Errorf("Alamat #%d gagal disimpan", nomor)
+		}
+		order++
+	}
+	return nil
 }

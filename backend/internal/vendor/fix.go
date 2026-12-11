@@ -25,9 +25,10 @@ import (
 // vendorEditableColumns membatasi kolom yang boleh diubah supplier.
 // Kolom master ERP (vendor_code, payment_terms, dst.) sengaja tidak ada di sini.
 var vendorEditableColumns = map[string]bool{
-	"vendor_name": true, "record_type": true, "address_type": true, "address": true,
+	"vendor_name": true, "record_type": true, "address_type": true, "address_purpose": true, "address": true,
 	"country": true, "province": true, "city": true, "district": true, "village": true,
 	"postal_code": true, "email": true, "fax": true,
+	"business_category": true, "web_url": true,
 	"npwp_name": true, "npwp_address": true, "npwp_16": true, "npwp_nitku": true, "pkp_status": true,
 	// Kolom bank_* di tabel vendors tidak ada di sini. Sejak rekening pindah ke
 	// tabelnya sendiri, kolom itu hanya salinan rekening utama — menulisinya
@@ -43,7 +44,7 @@ var vendorEditableColumns = map[string]bool{
 var bankEditableColumns = map[string]bool{
 	"bank_group": true, "bank_code3": true,
 	"bank_account_name": true, "bank_account_number": true,
-	"bank_currency": true, "bank_country": true, "bank_swift_code": true,
+	"bank_currency": true, "bank_country": true, "bank_swift_code": true, "bank_branch": true,
 }
 
 // `name` sengaja TIDAK ada di sini: ia turunan dari first_name + last_name,
@@ -51,9 +52,15 @@ var bankEditableColumns = map[string]bool{
 // `email` tidak ada di sini: email supplier tunggal dan disimpan di level
 // vendor. Kolom email per kontak tetap ada di tabel tetapi tidak pernah diisi
 // maupun diubah dari mana pun.
+// Kolom alamat tambahan yang boleh diubah — seluruh isinya.
+var addressEditableColumns = map[string]bool{
+	"address_type": true, "address_purpose": true, "country": true, "province": true,
+	"city": true, "district": true, "village": true, "postal_code": true, "address": true,
+}
+
 var contactEditableColumns = map[string]bool{
 	"first_name": true, "last_name": true,
-	"contact_type": true, "phone": true, "phone2": true,
+	"contact_type": true, "department": true, "job_title": true, "phone": true, "phone2": true, "email": true,
 }
 
 // applyFieldFix menerapkan satu perbaikan. Error yang dikembalikan sudah berupa
@@ -137,6 +144,12 @@ func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor str
 		}
 		err = fixContactColumn(tx, vendorID, parts[1], parts[2], value)
 
+	case len(parts) == 3 && parts[0] == "address":
+		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
+			before = currentFieldValue(tx, "vendor_addresses", parts[2], "id", id, vendorID)
+		}
+		err = fixAddressColumn(tx, vendorID, parts[1], parts[2], value)
+
 	case len(parts) == 3 && parts[0] == "bank":
 		if id, convErr := strconv.Atoi(parts[1]); convErr == nil {
 			before = currentFieldValue(tx, "vendor_bank_accounts", parts[2], "id", id, vendorID)
@@ -210,6 +223,29 @@ func fixContactColumn(tx *sql.Tx, vendorID int, rawID, column, value string) err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errors.New("Kontak tidak ditemukan pada registrasi ini")
+	}
+	return nil
+}
+
+func fixAddressColumn(tx *sql.Tx, vendorID int, rawID, column, value string) error {
+	addressID, err := strconv.Atoi(rawID)
+	if err != nil {
+		return fmt.Errorf("Alamat tidak valid: address.%s", rawID)
+	}
+	if !addressEditableColumns[column] {
+		return fmt.Errorf("Field alamat tidak bisa diubah: %s", column)
+	}
+	if column == "country" {
+		value = countryOr(value)
+	}
+	// Nama kolom berasal dari whitelist di atas, jadi aman diinterpolasi.
+	query := fmt.Sprintf(`UPDATE vendor_addresses SET %s = $1 WHERE id = $2 AND vendor_id = $3`, column)
+	res, err := tx.Exec(query, value, addressID, vendorID)
+	if err != nil {
+		return errors.New("Gagal menyimpan perubahan alamat")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("Alamat tidak ditemukan pada registrasi ini")
 	}
 	return nil
 }

@@ -188,6 +188,11 @@ CREATE TABLE IF NOT EXISTS vendors (
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS primary_contact TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS fax TEXT NOT NULL DEFAULT '';
 
+-- Kategori bisnis (daftar business_category) dan situs web perusahaan
+-- (Data Model 2026-12). '' = belum diisi, untuk registrasi yang lahir sebelumnya.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS business_category TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS web_url TEXT NOT NULL DEFAULT '';
+
 -- Kecamatan & kelurahan. Sejak awal keduanya diisi dan divalidasi di form
 -- registrasi, tetapi tidak punya kolom sehingga nilainya terbuang saat disimpan.
 ALTER TABLE vendors ADD COLUMN IF NOT EXISTS district TEXT NOT NULL DEFAULT '';
@@ -345,6 +350,7 @@ CREATE TABLE IF NOT EXISTS vendor_bank_accounts (
 CREATE INDEX IF NOT EXISTS idx_bank_accounts_vendor ON vendor_bank_accounts (vendor_id, sort_order, id);
 -- Kode SWIFT/BIC bank (Data Model: Vendor Bank › Swift Code).
 ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_swift_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_bank_accounts ADD COLUMN IF NOT EXISTS bank_branch TEXT NOT NULL DEFAULT '';
 
 -- Rekening tunggal yang sudah tersimpan dipindahkan menjadi baris pertama.
 -- Hanya menyentuh vendor yang belum punya baris sama sekali, jadi aman
@@ -402,12 +408,48 @@ ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS phone2 TEXT NOT NULL DEFAUL
 ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS first_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEFAULT '';
 
+-- Departemen dan jabatan contact person. Isinya kode dari daftar dropdown
+-- "department" dan "job_title" (internal/options), diatur superadmin — jadi
+-- sengaja tanpa CHECK: pilihan yang ditambah atau dinonaktifkan dari layar
+-- admin tidak boleh membentur aturan di tingkat tabel.
+--
+-- '' = belum diisi. Kontak yang sudah ada sebelum kolom ini lahir tetap sah,
+-- dan keduanya tidak wajib diisi di formulir.
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT '';
+ALTER TABLE vendor_contacts ADD COLUMN IF NOT EXISTS job_title TEXT NOT NULL DEFAULT '';
+
 -- Isi lama dipecah sekali: kata pertama jadi nama depan, sisanya nama belakang.
 -- Hanya menyentuh baris yang belum pernah dipecah, jadi aman dijalankan ulang.
 UPDATE vendor_contacts
 SET first_name = split_part(name, ' ', 1),
     last_name  = ltrim(substr(name, length(split_part(name, ' ', 1)) + 1))
-WHERE first_name = '' AND name <> '';`
+WHERE first_name = '' AND name <> '';
+
+-- Alamat lebih dari satu (Data Model 2026-12): satu supplier bisa punya kantor
+-- lain atas nama perusahaan yang sama, mis. alamat penagihan yang berbeda dari
+-- alamat kirim PO.
+--
+-- Alamat Utama TETAP di kolom vendors (address_type, address, country, ...):
+-- email, ringkasan, Vendor Master, dan seluruh jalur perbaikan membacanya dari
+-- sana. Tabel ini hanya memuat alamat tambahan — kartu #2 dan seterusnya —
+-- jadi registrasi lama tidak perlu dipindahkan sama sekali.
+ALTER TABLE vendors ADD COLUMN IF NOT EXISTS address_purpose TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS vendor_addresses (
+	id SERIAL PRIMARY KEY,
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	address_type TEXT NOT NULL DEFAULT '',
+	address_purpose TEXT NOT NULL DEFAULT '',
+	country TEXT NOT NULL DEFAULT 'ID',
+	province TEXT NOT NULL DEFAULT '',
+	city TEXT NOT NULL DEFAULT '',
+	district TEXT NOT NULL DEFAULT '',
+	village TEXT NOT NULL DEFAULT '',
+	postal_code TEXT NOT NULL DEFAULT '',
+	address TEXT NOT NULL DEFAULT '',
+	sort_order INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_vendor_addresses_vendor ON vendor_addresses (vendor_id, sort_order, id);`
 
 // ---------- Alur persetujuan ----------
 

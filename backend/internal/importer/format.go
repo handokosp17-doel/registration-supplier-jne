@@ -44,6 +44,7 @@ var aliasKolom = map[string]map[string]string{
 		"Kelurahan/Desa":    "Village",
 		"Kode Pos":          "Postal Code",
 		"Alamat Lengkap":    "Address",
+		"Kategori Bisnis":   "Business Category",
 		"Nama Sesuai NPWP":  "NPWP Name",
 		"NPWP 16 Digit/TIN": "NPWP 16 / TIN",
 		"Alamat NPWP":       "NPWP Address",
@@ -57,6 +58,7 @@ var aliasKolom = map[string]map[string]string{
 		"Nama Belakang":   "Last Name",
 		KolomNomorKontak1: "Phone",
 		KolomNomorKontak2: "Phone 2",
+		KolomEmailCP:      "Email",
 		// Judul sebelum 2026-11-25. Berkas yang sudah diisi dengan judul lama
 		// tetap harus bisa diunggah.
 		"Nomor Handphone 1": "Phone",
@@ -86,6 +88,7 @@ var aliasKolom = map[string]map[string]string{
 		"Mata Uang":             "Bank Currency",
 		"Nama Pemilik Rekening": "Bank Account Name",
 		"Nomor Rekening Bank":   "Bank Account Number",
+		"Cabang Bank":           "Bank Branch",
 		"Nama Bank":             "Bank Name",
 	},
 }
@@ -96,6 +99,8 @@ var aliasKolom = map[string]map[string]string{
 const (
 	KolomNomorKontak1 = "Nomor Kontak 1"
 	KolomNomorKontak2 = "Nomor Kontak 2"
+	// KolomEmailCP = email kerja satu contact person (Data Model: Email CP).
+	KolomEmailCP = "Email CP"
 )
 
 // KolomKunciEkspor = judul kolom kunci pada berkas hasil Export, yang judulnya

@@ -40,8 +40,8 @@ cek("kontak lain tetap terkunci",
 const { columnsOf, fixKeysOf, isColumnKey } = await import("../lib/fieldColumns.ts");
 
 console.log("\nPermintaan ubah data — kolom yang bisa diisi:");
-cek("rekening punya 6 kolom (termasuk Swift Code)", fixKeysOf("bank.4").length, 6);
-cek("kontak punya 5 kolom", fixKeysOf("contact.7").length, 5);
+cek("rekening punya 7 kolom (termasuk Swift Code & Cabang Bank)", fixKeysOf("bank.4").length, 7);
+cek("kontak punya 8 kolom (termasuk Email CP, Departemen, Jabatan)", fixKeysOf("contact.7").length, 8);
 // Objek pajak punya tiga kolom, dan hanya tiga: tabelnya memang hanya
 // menyimpan tiga hal. Enam kolom yang tampil di layar — Jenis Transaksi, Objek
 // Pajak, Kualifikasi, Tarif, Kategori PPh, Dokumen Wajib — semuanya dibaca
@@ -194,13 +194,152 @@ cek("vendor barang + jasa masuk dua kelompok",
     grupVendor(["Pembelian Barang / Material", "Jasa"]).sort(), ["Barang", "Jasa"]);
 cek("vendor tanpa objek pajak tidak berkelompok", grupVendor([]), []);
 
-// ── Kontak: email dicabut ─────────────────────────────────────────────
+// ── Kontak: Email CP per kontak, Email Perusahaan di level vendor ─────
 //
+// Data Model 2026-12 memecah email jadi dua: Email Perusahaan (satu per
+// supplier, vendor.email, langkah 1) dan Email CP (wajib di tiap kontak).
 // Dibaca dari lib/fieldColumns.ts — tempat daftar kolom sekarang tinggal.
 const fk = fs.readFileSync("lib/fieldColumns.ts", "utf8");
 const kontakCols = [...fk.matchAll(/\{ col: "(\w+)", label:/g)].map(m => m[1]);
 console.log("\nKolom kontak:");
-cek("email tidak ada di kolom kontak", kontakCols.includes("email"), false);
+cek("Email CP ada di kolom kontak", kontakCols.includes("email"), true);
+{
+  const form = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const rules = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const langkah = (n) => (form.match(new RegExp(`\\{step === ${n} && \\(([\\s\\S]*?)\\n          \\)\\}`)) ?? ["", ""])[1];
+  cek("Email Perusahaan diisi di langkah 1", /label=\{t\("Email Perusahaan"\)\} required/.test(langkah(1)), true);
+  cek("langkah 2 tidak lagi memuat email level vendor", /set\("email"/.test(langkah(2)), false);
+  cek("Email CP wajib di tiap kartu kontak", /label=\{t\("Email CP"\)\} required/.test(form), true);
+  cek("Email CP dikirim, bukan dikosongkan", /email: ct\.email\.trim\(\)/.test(form) && !/email: "",\n\s+phone: ct\.phone/.test(form), true);
+  cek("Email CP divalidasi per kontak", /Email CP\{suffix\} wajib diisi/.test(form), true);
+  cek("draf lama tanpa Email CP tetap terbaca", /d\.contacts\.map\(\(c\) => \(\{ \.\.\.emptyContact\(\), \.\.\.c \}\)\)/.test(form), true);
+  cek("server: contact.email wajib & berformat", /"contact\.email": \{[\s\S]*?Required: true[\s\S]*?pattern: reEmail/.test(rules), true);
+  cek("server: label vendor.email = Email Perusahaan", /"vendor\.email": \{\n\t\tLabel: "Email Perusahaan"/.test(rules), true);
+}
+
+// ── Alamat lebih dari satu + Peruntukan Alamat (Data Model 2026-12) ───
+//
+// Alamat Utama tetap kolom vendors (address_*); kartu #2 dst. disimpan di
+// vendor_addresses dan diperlakukan sebagai baris majemuk address.<id>,
+// sama seperti kontak dan rekening.
+console.log("\nAlamat lebih dari satu:");
+{
+  const form = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const card = fs.readFileSync("components/ExtraAddressCard.tsx", "utf8");
+  const go = (f) => fs.readFileSync(`../backend/internal/${f}`, "utf8");
+  const migrate = go("database/migrate.go");
+  const rules = go("vendor/rules.go");
+  const addrow = go("vendor/addrow.go");
+  const handler = go("vendor/handler.go");
+  const excel = go("export/excel.go");
+  const fields = go("review/fields.go");
+  const fixgo = go("vendor/fix.go");
+  const store = go("vendor/store.go");
+
+  cek("tabel vendor_addresses ada", /CREATE TABLE IF NOT EXISTS vendor_addresses/.test(migrate), true);
+  cek("kolom vendors.address_purpose ada", /ALTER TABLE vendors ADD COLUMN IF NOT EXISTS address_purpose/.test(migrate), true);
+  cek("daftar dropdown Peruntukan Alamat terdaftar", /Key: "address_purpose"/.test(go("options/options.go")), true);
+  const seed = fs.readFileSync("../backend/internal/options/seed/address_purpose.csv", "utf8").trim().split("\n").slice(1).map(l => l.split(",")[0]);
+  cek("seed Peruntukan Alamat = 8 nilai Data Model", seed,
+      ["Main Office","Billing Office","Shipping Office","Tax Office","Remittance Office","Correspondence Office","Registered Office","Other"]);
+  cek("Peruntukan Alamat opsional (Utama & tambahan)",
+      /"vendor\.address_purpose": \{[^}]*Required/.test(rules) || /"address\.address_purpose": \{[^}]*Required/.test(rules), false);
+  cek("address dikenali sebagai baris majemuk", /case "contact", "mapping", "bank", "address":/.test(rules), true);
+  cek("alamat baru bisa diajukan lewat permintaan ubah", /"address": \{"address_type", "country", "province", "city", "postal_code", "address"\}/.test(addrow), true);
+  cek("perbaikan alamat tambahan lewat writeField", /parts\[0\] == "address"[\s\S]*?fixAddressColumn/.test(fixgo), true);
+  cek("alamat tambahan disimpan saat registrasi", /insertAddresses\(tx, vendorID, in\.Addresses\)/.test(handler), true);
+  cek("alamat tambahan dibaca di LoadByID & daftar", (store.match(/attachAddresses\(index\)/g) ?? []).length, 2);
+  cek("panel verifikasi: satu kartu per alamat tambahan", /Key:\s+fmt\.Sprintf\("address\.%d", a\.ID\)/.test(fields), true);
+  cek("export: sheet Address satu baris per alamat", /const SheetAddress = "Address"/.test(excel) && /w\.writeAddresses/.test(excel), true);
+
+  const fc = await import("../lib/fieldColumns.ts");
+  cek("alamat tambahan punya 9 kolom", fc.fixKeysOf("address.5").length, 9);
+  cek("wilayah alamat di Indonesia: Provinsi memimpin", fc.addressRegionRole("address.5", "province", "ID"), "lead");
+  cek("wilayah alamat di Indonesia: Kota ikut", fc.addressRegionRole("address.5", "city", ""), "follower");
+  cek("alamat luar negeri diketik per kolom", fc.addressRegionRole("address.5", "province", "SG"), null);
+  const fkeys = fs.readFileSync("app/supplier/registrations/[id]/fieldKeys.ts", "utf8");
+  const wajibServer = (addrow.match(/"address": \{([^}]*)\}/) ?? ["", ""])[1].match(/"(\w+)"/g)?.map(x => x.replaceAll('"', ""));
+  const wajibLayar = (fkeys.match(/address: \[([^\]]*)\]/) ?? ["", ""])[1].match(/"(\w+)"/g)?.map(x => x.replaceAll('"', ""));
+  cek("kolom wajib alamat baru: layar = server", wajibLayar, wajibServer);
+  const kontakServer = (addrow.match(/"contact": \{([^}]*)\}/) ?? ["", ""])[1].match(/"(\w+)"/g)?.map(x => x.replaceAll('"', ""));
+  const kontakLayar = (fkeys.match(/contact: \[([^\]]*)\]/) ?? ["", ""])[1].match(/"(\w+)"/g)?.map(x => x.replaceAll('"', ""));
+  cek("kolom wajib kontak baru: layar = server (termasuk Email CP)", kontakLayar, kontakServer);
+
+  cek("formulir: kartu #1 Alamat Utama", /\{t\("Alamat Utama"\)\}/.test(form), true);
+  cek("formulir: Peruntukan sejajar Jenis Alamat di kartu utama", /label=\{t\("Jenis Alamat"\)\} required>[\s\S]{0,500}label=\{t\("Peruntukan Alamat"\)\}>/.test(form), true);
+  cek("formulir: tombol Tambah Alamat", /\{t\("Tambah Alamat"\)\}/.test(form), true);
+  cek("formulir: alamat tambahan dikirim", /addresses: extraAddresses\.map/.test(form), true);
+  cek("formulir: alamat tambahan ikut draf", /extraAddresses,\n\s+banks: banks\.map\(stripBank\)/.test(form), true);
+  cek("formulir: alamat tambahan divalidasi (mulai #2)", /extraAddressError\(extraAddresses\[i\], i \+ 2/.test(form), true);
+  cek("kartu tambahan: Jenis Alamat wajib, Peruntukan opsional",
+      /\{label\(t\("Jenis Alamat"\), true\)\}/.test(card) && /\{label\(t\("Peruntukan Alamat"\)\)\}/.test(card), true);
+  cek("kartu tambahan: wilayah Indonesia lewat AddressEditor", /<AddressEditor/.test(card), true);
+  cek("kartu tambahan: label sama gaya dengan Alamat Utama", /labelClassName=\{labelCls\}/.test(card) && /labelCls=\{labelCls\}/.test(form), true);
+  cek("ringkasan: Peruntukan Alamat Utama tepat setelah Jenis Alamat",
+      /label=\{t\("Jenis Alamat"\)\} value=\{form\.address_type[^\n]*\n\s*<SummaryItem\n\s*label=\{t\("Peruntukan Alamat"\)\}/.test(form), true);
+  cek("formulir staf tidak menampilkan tombol bahasa (area staf dikunci ID)", /\{!internal && <LanguageToggle \/>\}/.test(form), true);
+  const supFix = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  cek("perbaikan supplier: Negara terkunci tampil nama, bukan kode", /col === "country" \|\| col === "bank_country"\) return raw \? countryName\(raw\)/.test(supFix), true);
+  const corr = go("vendor/correction.go");
+  cek("riwayat koreksi: satu baris majemuk disebut sekali", /func labelList[\s\S]{0,600}if sudah\[l\]/.test(corr), true);
+}
+
+// ── Kolom turunan & berkas wajib saat perbaikan (UAT 2026-12) ──────────
+//
+// "Kalau ada kesalahan yang mempengaruhi yang lain, yang lain ikut diperbaiki":
+// kolom yang bergantung pada kolom ditolak ikut dibuka (kota → kecamatan,
+// kelurahan, kode pos), dan isian yang tercetak di berkas (NPWP, Status PKP,
+// rekening) mewajibkan berkasnya diunggah ulang sebelum kirim ulang.
+console.log("\nKolom turunan & berkas wajib saat perbaikan:");
+{
+  const go = (f) => fs.readFileSync(`../backend/internal/${f}`, "utf8");
+  const deps = go("vendor/dependents.go");
+  const fixdocs = go("vendor/fixdocs.go");
+  const docneeds = go("vendor/docneeds.go");
+  const reg = go("vendor/registration.go");
+  const review = go("review/handler.go");
+  const page = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  const panel = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+  const types = fs.readFileSync("lib/types.ts", "utf8");
+
+  cek("rantai wilayah negara → provinsi → kota → kecamatan → kelurahan → kode pos",
+      /regionChain = \[\]string\{"country", "province", "city", "district", "village", "postal_code"\}/.test(deps), true);
+  cek("NPWP 16 → NITKU", /"npwp_16": \{"npwp_nitku"\}/.test(deps), true);
+  cek("Negara Bank → Bank Grup, Mata Uang, Swift", /"bank_country": \{"bank_group", "bank_currency", "bank_swift_code"\}/.test(deps), true);
+  cek("Objek Pajak → Sertifikat Khusus, Kode BOQ, Keterangan", /"pph_reference_id": \{"special_provision_id", "kode_boq", "note"\}/.test(deps), true);
+  cek("Tipe Supplier → objek pajak setiap baris", /p\[1\] == "record_type"[\s\S]*?mapping\.%d\.pph_reference_id/.test(deps), true);
+  cek("penolakan membuka kolom turunan", /vendor\.UnlockForRejection\(tx, v, rejectedKeys\(allFields, decisions\)\)/.test(review), true);
+  cek("kolom turunan berasal UnlockDependent", /Unlock\(db, v\.ID, depKeys, UnlockDependent, nil\)/.test(deps), true);
+  cek("panel staf menerima daftar kolom turunan", /"field_dependents": vendor\.DependentsPreview\(v, fields\)/.test(review), true);
+  cek("panel staf menyebut yang ikut dibuka", /Ikut dibuka untuk supplier: /.test(panel), true);
+
+  cek("nama pemilik rekening menuntut buku rekening baru",
+      /bankChangeCols = \[\]string\{"bank_account_number", "bank_group", "bank_account_name"\}/.test(docneeds), true);
+  cek("Status PKP berganti menuntut berkas status baru walau jenisnya pernah ada",
+      /usul\["vendor\.pkp_status"\]; ok && strings\.TrimSpace\(x\) != strings\.TrimSpace\(v\.PkpStatus\)/.test(docneeds), true);
+  cek("perbaikan memakai aturan dokumen yang sama (DocNeedsForChange)", /DocNeedsForChange\(before, usul, refs, provs\)/.test(fixdocs), true);
+  cek("berkas sah hanya bila diunggah setelah data penyebabnya diubah", /!t\.Before\(sejak\)/.test(fixdocs), true);
+  cek("kirim ulang ditahan berkas wajib", /pendingFixDocs\(needs\); kurang != ""/.test(reg), true);
+  cek("GetMine mengirim dependent_of & fix_doc_needs",
+      /"dependent_of": DependentReasons\(v, unlocked\)/.test(reg) && /"fix_doc_needs": fixDocs/.test(reg), true);
+
+  cek("alasan buka 'dependent' dikenal layar", /"rejected" \| "requested" \| "block" \| "dependent"/.test(types), true);
+  cek("kartu majemuk memakai alasan paling mendesak", /\["rejected", "requested", "dependent", "block"\]/.test(page), true);
+  cek("kolom turunan tidak berlabel Ditolak", /const flagged = open && partial && reason === "rejected" && !linked;/.test(page), true);
+  cek("panel Berkas wajib karena perubahan ada", /id="berkas-wajib"/.test(page), true);
+  cek("tombol kirim ulang menunggu berkas wajib", /pendingReview === 0 && pendingDocs === 0/.test(page), true);
+  cek("unggah berkas baru (bukan pengganti) bila dokumennya belum ada",
+      /if \(documentId\) fd\.append\("replace_document_id"/.test(page), true);
+
+  // Temuan uji UAT: tiga cacat yang muncul di skenario ini.
+  cek("kode bank boleh ditulis bersama Bank Grup yang terbuka",
+      /strings\.HasSuffix\(fixKey, "\.bank_code3"\)[\s\S]*?\.bank_group"\)/.test(go("vendor/unlock.go")), true);
+  cek("buku rekening lepas diganti bila rekeningnya cuma satu",
+      /lepas != nil && len\(v\.BankAccounts\) == 1 && v\.BankAccounts\[0\]\.ID == \*bank/.test(docneeds), true);
+  const fe = fs.readFileSync("components/FieldEditor.tsx", "utf8");
+  cek("nama wilayah dicocokkan tanpa beda huruf besar/kecil",
+      (fe.match(/sameName\([a-z]\.name, (province|city|district)\)/g) ?? []).length, 3);
+}
 cek("nama, tipe, dan dua nomor tetap ada",
     ["first_name","last_name","contact_type","phone","phone2"].every(c => kontakCols.includes(c)), true);
 
@@ -1109,7 +1248,7 @@ cek("daftar kolom tidak disalin, tapi diimpor", /from "@\/lib\/fieldColumns"/.te
 console.log("\nMenandai kolom yang ditolak:");
 
 const sup3 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
-cek("kolom ditolak diberi label merah", /const flagged = open && partial && reason === "rejected";/.test(sup3), true);
+cek("kolom ditolak diberi label merah", /const flagged = open && partial && reason === "rejected"/.test(sup3), true);
 // Saat MENGAJUKAN perubahan tidak ada yang ditolak siapa pun; menandainya
 // merah di sana hanya menuduh tanpa sebab.
 cek("hanya pada perbaikan, bukan pengajuan", /flagged = open && partial && reason === "rejected"/.test(sup3), true);
@@ -1191,8 +1330,8 @@ cek("hitungannya dari dokumen wajib keadaan SESUDAH perubahan",
 cek("objek pajak & Sertifikat Khusus yang dipilih ikut dihitung",
     /mapping\.%d\.pph_reference_id/.test(dn) && /mapping\.%d\.special_provision_id/.test(dn), true);
 cek("rekening baru menuntut dokumennya", /for i, row := range newBankRows\(usul\)/.test(dn), true);
-cek("nomor / bank rekening diganti menuntut berkas baru",
-    /var bankChangeCols = \[\]string\{"bank_account_number", "bank_group"\}/.test(dn), true);
+cek("nomor / bank / nama pemilik rekening diganti menuntut berkas baru",
+    /var bankChangeCols = \[\]string\{"bank_account_number", "bank_group", "bank_account_name"\}/.test(dn), true);
 cek("berkas harus benar-benar terlampir", /if p\.StoredName == "" \{\n\t\t\tcontinue/.test(ed), true);
 cek("buku rekening rekening baru terikat ke rekeningnya saat disetujui",
     /bank, err := docOwnerBank\(a\.owner, idBaru\)/.test(ed) && /RETURNING id/.test(
@@ -2329,7 +2468,7 @@ cek("penandanya diisi", /imported_by, imported_at, submitted_at/.test(vHandlerSA
 cek("supplier biasa tetap lahir sebagai draft",
     /statusAwal := workflow\.StatusDraft/.test(vHandlerSA2), true);
 cek("tanpa penanda, kolom waktunya tetap kosong",
-    /CASE WHEN \$33 = '' THEN NULL ELSE now\(\) END/.test(vHandlerSA2), true);
+    /CASE WHEN \$35 = '' THEN NULL ELSE now\(\) END/.test(vHandlerSA2), true);
 // Tautannya hanya untuk yang berhak; backend tetap penjaga sesungguhnya.
 cek("tautan input hanya untuk Procurement", /staffUrl\("\/registrations\/new"\)/.test(dsh2), true);
 
@@ -4315,7 +4454,7 @@ console.log("\nDokumen bank & metode bayar:");
   const adaTunai = (x, y) => /"Cash"/.test(x) || /value: "Cash"/.test(y) || /isCash/.test(y);
   cek("opsi Tunai dicabut (server & formulir)", adaTunai(rl, frmB), false);
   cek("mutasi: Tunai dipasang lagi tertangkap", adaTunai(rl.replace('Options: []string{"Bank Transfer"}', 'Options: []string{"Bank Transfer", "Cash"}'), frmB), true);
-  cek("draf lama bertunai dipaksa transfer", /setForm\(\{ \.\.\.d\.form, payment_method: "Bank Transfer" \}\)/.test(frmB), true);
+  cek("draf lama bertunai dipaksa transfer", /setForm\(\{ \.\.\.INITIAL_FORM, \.\.\.d\.form, payment_method: "Bank Transfer" \}\)/.test(frmB), true);
   cek("terjemahan label baru ada", enB.includes(`"${SURAT}":`), true);
 }
 
@@ -4748,8 +4887,8 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   // Template impor
   cek("templat: Business Relationship setelah Nama Supplier",
       /\{judul: "Nama Supplier",[\s\S]{0,400}\{judul: KolomHubungan, wajib: Wajib/.test(tpl), true);
-  cek("templat: Payment Terms setelah Email, boleh kosong",
-      /\{judul: "Email",[^\n]*\n\t*\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
+  cek("templat: Kategori Bisnis & Web setelah Email, lalu Payment Terms (boleh kosong)",
+      /\{judul: "Email",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
   cek("templat: kolom BOQ bernama Kode Pajak dalam BOQ", /KolomKodeBoqTpl = "Kode Pajak dalam BOQ"/.test(tm), true);
   cek("judul BOQ lama tetap dikenali pembaca",
       /"Kode Bukti Potong Pajak \/ Kode Pajak BOQ": "Kode Pajak BOQ"/.test(fs.readFileSync("../backend/internal/importer/format.go", "utf8")), true);
@@ -4972,6 +5111,79 @@ console.log("\nCatatan UAT 26/11 (2) — daftar email a–n & pop-up tolak:");
   // langsung di barisnya) — pop-up hanya untuk penolakan permintaan.
   cek("13: penolakan data per field tidak memakai pop-up", !/RejectReasonDialog/.test(rp) && /placeholder="Alasan penolakan \(wajib\)/.test(rp), true);
   cek("13: tombol Tolak di pop-up mati tanpa alasan", /const missingNote = !note\.trim\(\);/.test(rjd), true);
+}
+
+// ---------------------------------------------------------------------------
+// Alamat konsol staf dibaca saat BERJALAN (3 Des 2026)
+//
+// Dulu NEXT_PUBLIC_STAFF_PATH ditanam ke JavaScript browser saat build: alamat
+// konsol terkirim ke setiap supplier yang membuka formulir registrasi, dan ikut
+// terbawa di image Docker. Sekarang server membaca STAFF_PATH dari environment
+// dan browser mengambilnya dari URL yang sedang dibuka.
+console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build:");
+{
+  const sp = fs.readFileSync("lib/staffPath.ts", "utf8");
+  const px = fs.readFileSync("proxy.ts", "utf8");
+  const il = fs.readFileSync("app/internal/layout.tsx", "utf8");
+  const df = fs.readFileSync("Dockerfile", "utf8");
+  const rl = fs.readFileSync("scripts/release.sh", "utf8");
+  const wf = fs.readFileSync("../.github/workflows/ci-cd.yml", "utf8");
+  const dc = fs.readFileSync("../deploy/vps/docker-compose.yml", "utf8");
+
+  // Next.js menanam process.env.NEXT_PUBLIC_X yang ditulis harfiah ke bundel
+  // browser. Satu baris seperti itu di lib/staffPath.ts membocorkan alamatnya lagi.
+  cek("staffPath tidak menulis NEXT_PUBLIC_STAFF_PATH harfiah", /process\.env\.NEXT_PUBLIC_STAFF_PATH/.test(sp), false);
+  cek("server membaca STAFF_PATH saat berjalan", /process\.env\.STAFF_PATH/.test(sp), true);
+  cek("browser memakai segmen pertama URL", /window\.location\.pathname\.split\("\/"\)\[1\]/.test(sp), true);
+  cek("tidak ada lagi konstanta STAFF_PATH yang diekspor", /export const STAFF_PATH/.test(sp), false);
+  cek("middleware.ts sudah menjadi proxy.ts (Node.js)", fs.existsSync("middleware.ts"), false);
+  cek("proxy membaca alamat setiap permintaan", /export function proxy\(/.test(px) && /\$\{staffPathFromEnv\(\)\}/.test(px), true);
+  cek("halaman staf dirender per permintaan", /await connection\(\);/.test(il), true);
+  cek("image frontend tidak menerima alamat konsol", /STAFF_PATH/.test(df.replace(/^#.*$/gm, "")), false);
+  cek("rilis frontend tanpa alamat konsol", /build-arg/.test(rl), false);
+  cek("CI tidak lagi butuh secret alamat konsol", /secrets\.NEXT_PUBLIC_STAFF_PATH/.test(wf), false);
+  cek("frontend & backend VPS memakai STAFF_PATH yang sama",
+      (dc.match(/STAFF_PATH: \$\{STAFF_PATH:\?isi STAFF_PATH di \.env\}/g) ?? []).length === 2, true);
+}
+
+// ---------------------------------------------------------------------------
+// Data Model 2026-12: Kategori Bisnis & Web (header), Departemen & Jabatan
+// (kontak), Cabang Bank (rekening).
+// ---------------------------------------------------------------------------
+{
+  console.log("\nData Model 2026-12 — field baru:");
+  const fr = fs.readFileSync("app/supplier/registrations/new/page.tsx", "utf8");
+  const rg = fs.readFileSync("../backend/internal/vendor/rules.go", "utf8");
+  const opt = fs.readFileSync("../backend/internal/options/options.go", "utf8");
+  const hd = fs.readFileSync("../backend/internal/vendor/handler.go", "utf8");
+  const ad = fs.readFileSync("../backend/internal/vendor/addrow.go", "utf8");
+  const seed = (n) => fs.readFileSync(`../backend/internal/options/seed/${n}.csv`, "utf8");
+  cek("Kategori Bisnis wajib dan diambil dari daftar business_category",
+      /"vendor\.business_category": \{\s*Label: "Kategori Bisnis", Input: InputSelect, Required: true,\s*Source: "business_category", list: "business_category"/.test(rg), true);
+  cek("daftar business_category terdaftar di options", /Key: "business_category", Label: "Kategori Bisnis"/.test(opt), true);
+  cek("seed Kategori Bisnis berisi 9 pilihan Data Model", seed("business_category").trim().split("\n").length, 10);
+  cek("Web opsional dengan format URL", /"vendor\.web_url": \{\s*Label: "Web", Input: InputText, MaxLen: 255,\s*pattern: reURL/.test(rg), true);
+  cek("formulir: Kategori Bisnis wajib, sejajar Email Perusahaan",
+      /<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,600}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Web"\)\}>/.test(fr), true);
+  cek("formulir: Web diperiksa dengan pola yang sama dengan server",
+      fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
+  cek("draf lama dipulihkan di atas INITIAL_FORM (kolom baru tidak undefined)",
+      fr.includes('setForm({ ...INITIAL_FORM, ...d.form, payment_method: "Bank Transfer" });'), true);
+  cek("server: Kategori Bisnis & Web diperiksa saat registrasi dibuat",
+      /\{"vendor\.business_category", in\.BusinessCategory\},\s*\{"vendor\.web_url", in\.WebURL\},/.test(hd), true);
+  cek("formulir: Kategori Bisnis wajib dipilih di langkah 1",
+      fr.includes('if (!form.business_category) return tf("{label} wajib dipilih.", { label: t("Kategori Bisnis") });'), true);
+  // Departemen & Jabatan disimpan sebagai nilai yang terbaca, bukan kode
+  // (sama seperti Tipe Kontak), supaya layar staf dan ekspor tidak memuat dept003.
+  cek("seed Departemen: kode = nama", /^Finance & Accounting,,Finance & Accounting$/m.test(seed("department")), true);
+  cek("seed Jabatan: kode = nama", /^Director,,Director$/m.test(seed("job_title")), true);
+  // Jumlah kolom INSERT kontak harus sama dengan nilainya (sempat 11 kolom, 9 nilai).
+  cek("INSERT kontak saat registrasi: 11 kolom, 11 nilai",
+      /department, job_title, email, phone, phone2, sort_order\)\n\t+VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11\)/.test(hd), true);
+  cek("INSERT kontak baru (perbaikan): 11 kolom, 11 nilai",
+      /department, job_title, email, phone, phone2, sort_order\)\n\t+VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\n/.test(ad), true);
+  cek("Cabang Bank opsional: tidak diwajibkan saat menambah rekening",
+      /"bank": \{[^}]*"bank_branch"/.test(ad), false);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
