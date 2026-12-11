@@ -2327,7 +2327,9 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       const d = saved.data;
       setStep(d.step);
       // Draf lama bisa masih memilih Tunai, yang sudah tidak tersedia.
-      setForm({ ...d.form, payment_method: "Bank Transfer" });
+      // Draf sebelum Kategori Bisnis & Web ada tidak memuat kolomnya;
+      // INITIAL_FORM mengisinya dengan "" supaya .trim() tidak gagal.
+      setForm({ ...INITIAL_FORM, ...d.form, payment_method: "Bank Transfer" });
       // Draf sebelum Email CP ada tidak memuat kolomnya.
       setContacts(d.contacts.map((c) => ({ ...emptyContact(), ...c })));
       setExtraAddresses((d.extraAddresses ?? []).map((a) => ({ ...emptyExtraAddress(), ...a })));

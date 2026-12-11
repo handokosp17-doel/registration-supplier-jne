@@ -4454,7 +4454,7 @@ console.log("\nDokumen bank & metode bayar:");
   const adaTunai = (x, y) => /"Cash"/.test(x) || /value: "Cash"/.test(y) || /isCash/.test(y);
   cek("opsi Tunai dicabut (server & formulir)", adaTunai(rl, frmB), false);
   cek("mutasi: Tunai dipasang lagi tertangkap", adaTunai(rl.replace('Options: []string{"Bank Transfer"}', 'Options: []string{"Bank Transfer", "Cash"}'), frmB), true);
-  cek("draf lama bertunai dipaksa transfer", /setForm\(\{ \.\.\.d\.form, payment_method: "Bank Transfer" \}\)/.test(frmB), true);
+  cek("draf lama bertunai dipaksa transfer", /setForm\(\{ \.\.\.INITIAL_FORM, \.\.\.d\.form, payment_method: "Bank Transfer" \}\)/.test(frmB), true);
   cek("terjemahan label baru ada", enB.includes(`"${SURAT}":`), true);
 }
 
@@ -5167,6 +5167,8 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
       /<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,600}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Web"\)\}>/.test(fr), true);
   cek("formulir: Web diperiksa dengan pola yang sama dengan server",
       fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
+  cek("draf lama dipulihkan di atas INITIAL_FORM (kolom baru tidak undefined)",
+      fr.includes('setForm({ ...INITIAL_FORM, ...d.form, payment_method: "Bank Transfer" });'), true);
   cek("formulir: Kategori Bisnis wajib dipilih di langkah 1",
       fr.includes('if (!form.business_category) return tf("{label} wajib dipilih.", { label: t("Kategori Bisnis") });'), true);
   // Departemen & Jabatan disimpan sebagai nilai yang terbaca, bukan kode
