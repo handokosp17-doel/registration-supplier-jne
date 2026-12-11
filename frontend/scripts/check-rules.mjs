@@ -5169,6 +5169,8 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
       fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
   cek("draf lama dipulihkan di atas INITIAL_FORM (kolom baru tidak undefined)",
       fr.includes('setForm({ ...INITIAL_FORM, ...d.form, payment_method: "Bank Transfer" });'), true);
+  cek("server: Kategori Bisnis & Web diperiksa saat registrasi dibuat",
+      /\{"vendor\.business_category", in\.BusinessCategory\},\s*\{"vendor\.web_url", in\.WebURL\},/.test(hd), true);
   cek("formulir: Kategori Bisnis wajib dipilih di langkah 1",
       fr.includes('if (!form.business_category) return tf("{label} wajib dipilih.", { label: t("Kategori Bisnis") });'), true);
   // Departemen & Jabatan disimpan sebagai nilai yang terbaca, bukan kode

@@ -84,6 +84,19 @@ func Create(c *gin.Context) {
 		httpx.BadRequest(c, "Minimal satu rekening bank wajib diisi — pembayaran hanya lewat transfer bank")
 		return
 	}
+	// Kategori Bisnis (wajib, dari daftar) dan Web (opsional, format URL)
+	// diperiksa di server juga, bukan hanya di formulir.
+	in.BusinessCategory = strings.TrimSpace(in.BusinessCategory)
+	in.WebURL = strings.TrimSpace(in.WebURL)
+	for _, f := range []struct{ rule, val string }{
+		{"vendor.business_category", in.BusinessCategory},
+		{"vendor.web_url", in.WebURL},
+	} {
+		if err := ValidateRuleValue(f.rule, f.val); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
+	}
 	ensureSingleDefault(in.Mappings)
 
 	tx, err := database.DB.Begin()
