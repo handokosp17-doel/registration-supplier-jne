@@ -71,8 +71,9 @@ var Lists = []List{
 	// Peruntukan Alamat (Data Model 2026-12, site purpose di Oracle). Kodenya
 	// istilah Oracle, namanya yang tampil di formulir.
 	{Key: "address_purpose", Label: "Peruntukan Alamat", CodeLabel: "Nilai (ERP)"},
-	{Key: "contact_type", Label: "Tipe Kontak", CodeLabel: "Nilai", NameIsCode: true,
-		locked: set("Finance")},
+	// Tipe Kontak = fungsi urusan PIC (Data Model 2026-12), bukan jabatannya.
+	// Jabatan ada di daftar job_title.
+	{Key: "contact_type", Label: "Tipe Kontak", CodeLabel: "Nilai", NameIsCode: true},
 	// Departemen dan jabatan contact person memakai pilihan yang sama. Dua
 	// daftar terpisah, bukan satu: superadmin bisa mengubah salah satunya
 	// tanpa memengaruhi yang lain.
@@ -272,23 +273,67 @@ func Seed() {
 		log.Printf("database: seed dropdown %s — %d baris", l.Key, count)
 	}
 
-	// Pilihan yang ditambahkan ke berkas seed SETELAH database berjalan. Seed
-	// di atas hanya mengisi daftar yang masih kosong, jadi pilihan baru perlu
-	// dimasukkan sendiri — sekali saja (data_fixes), supaya pilihan yang
-	// kemudian dihapus superadmin tidak muncul lagi setiap restart.
-	tambahSekali("dropdown contact_type + Marketing (2026-11-10)", "contact_type", "Marketing", "Marketing")
+	// Pilihan yang berubah SETELAH database berjalan. Seed di atas hanya
+	// mengisi daftar yang masih kosong, jadi perubahannya dijalankan sendiri —
+	// sekali saja (data_fixes), supaya pilihan yang kemudian diubah superadmin
+	// tidak kembali setiap restart.
+	gantiTipeKontakSekali()
 }
 
-// tambahSekali menambahkan satu pilihan ke daftar yang sudah terisi, sekali
-// per database.
-func tambahSekali(fix, list, code, name string) {
+// TipeKontakLama memetakan Tipe Kontak lama (jabatan/divisi) ke 7 fungsi
+// Data Model 2026-12. Owner dan Director adalah jabatan: tipenya menjadi
+// General Contact dan jabatannya dipindah ke Job Title (jabatanDariTipeLama).
+var TipeKontakLama = map[string]string{
+	"Owner":       "General Contact",
+	"Director":    "General Contact",
+	"Finance":     "Invoice & Billing",
+	"Sales":       "Sales & Commercial",
+	"Marketing":   "Sales & Commercial",
+	"Legal":       "Legal & Contract",
+	"Operational": "Order & Delivery",
+}
+
+var jabatanDariTipeLama = map[string]string{
+	"Owner":    "Owner / Business Owner",
+	"Director": "Director",
+}
+
+// gantiTipeKontakSekali mengganti daftar Tipe Kontak lama dengan 7 fungsi
+// dari seed, sekali per database: pilihan lama dinonaktifkan (bukan dihapus,
+// supaya riwayat tetap terbaca) dan kontak yang sudah tersimpan dipindah ke
+// nilai barunya. Semua dalam satu transaksi: gagal di tengah = tidak ada
+// yang berubah, dan dicoba lagi saat restart berikutnya.
+func gantiTipeKontakSekali() {
+	const fix = "dropdown contact_type -> 7 fungsi (Data Model 2026-12)"
+	raw, err := seedFS.ReadFile("seed/contact_type.csv")
+	if err != nil {
+		log.Printf("options: %s dilewati: %v", fix, err)
+		return
+	}
+	rows, err := csv.NewReader(bytes.NewReader(raw)).ReadAll()
+	if err != nil || len(rows) < 2 {
+		log.Printf("options: %s dilewati: seed tidak terbaca: %v", fix, err)
+		return
+	}
+	baru := make([]string, 0, len(rows)-1)
+	for _, r := range rows[1:] {
+		baru = append(baru, r[0])
+	}
+
 	if _, err := database.DB.Exec(`CREATE TABLE IF NOT EXISTS data_fixes (
 		name TEXT PRIMARY KEY,
 		applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		log.Printf("options: data_fixes tidak bisa dibuat, %s dilewati: %v", fix, err)
 		return
 	}
-	res, err := database.DB.Exec(`INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, fix)
+	tx, err := database.DB.Begin()
+	if err != nil {
+		log.Printf("options: %s dilewati: %v", fix, err)
+		return
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, fix)
 	if err != nil {
 		log.Printf("options: %s dilewati: %v", fix, err)
 		return
@@ -296,14 +341,50 @@ func tambahSekali(fix, list, code, name string) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return // sudah pernah
 	}
-	if _, err := database.DB.Exec(`
-		INSERT INTO dropdown_options (list, code, parent_code, name, sort_order)
-		VALUES ($1, $2, '', $3,
-			(SELECT COALESCE(max(sort_order), -1) + 1 FROM dropdown_options WHERE list = $1 AND parent_code = ''))
-		ON CONFLICT (list, code) DO NOTHING`, list, code, name); err != nil {
-		log.Printf("options: %s gagal: %v", fix, err)
-		_, _ = database.DB.Exec(`DELETE FROM data_fixes WHERE name = $1`, fix)
+
+	langkah := func(q string, args ...any) error {
+		_, err := tx.Exec(q, args...)
+		return err
 	}
+	if err := langkah(`UPDATE dropdown_options SET active = FALSE, locked = FALSE
+		WHERE list = 'contact_type' AND NOT (code = ANY($1))`, pq.Array(baru)); err != nil {
+		log.Printf("options: %s gagal: %v", fix, err)
+		return
+	}
+	for i, code := range baru {
+		if err := langkah(`INSERT INTO dropdown_options (list, code, parent_code, name, sort_order, active)
+			VALUES ('contact_type', $1, '', $1, $2, TRUE)
+			ON CONFLICT (list, code) DO UPDATE SET active = TRUE, sort_order = EXCLUDED.sort_order`, code, i); err != nil {
+			log.Printf("options: %s gagal: %v", fix, err)
+			return
+		}
+	}
+	for lama, jabatan := range jabatanDariTipeLama {
+		if err := langkah(`UPDATE vendor_contacts SET job_title = $2
+			WHERE contact_type = $1 AND job_title = ''`, lama, jabatan); err != nil {
+			log.Printf("options: %s gagal: %v", fix, err)
+			return
+		}
+	}
+	var kontak int64
+	for lama, baruNya := range TipeKontakLama {
+		r, err := tx.Exec(`UPDATE vendor_contacts SET contact_type = $2 WHERE contact_type = $1`, lama, baruNya)
+		if err != nil {
+			log.Printf("options: %s gagal: %v", fix, err)
+			return
+		}
+		n, _ := r.RowsAffected()
+		kontak += n
+		if err := langkah(`UPDATE vendors SET contact_type = $2 WHERE contact_type = $1`, lama, baruNya); err != nil {
+			log.Printf("options: %s gagal: %v", fix, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("options: %s gagal: %v", fix, err)
+		return
+	}
+	log.Printf("database: %s — %d kontak dipindah", fix, kontak)
 }
 
 func seedList(l List) (int, error) {
