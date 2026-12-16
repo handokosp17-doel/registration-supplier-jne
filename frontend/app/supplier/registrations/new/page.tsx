@@ -412,7 +412,7 @@ function Field({
 // ===== Langkah wizard =====
 const STEPS = [
   "Data Supplier",
-  "Kontak Supplier",
+  "Contact Person",
   "Nama & Identitas Pajak",
   "Data Bank",
   "Dokumen",
@@ -2699,6 +2699,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 <Field label={t("Web")}>
                   <input type="text" inputMode="url" className={inputCls} value={form.web_url} onChange={(e) => set("web_url", e.target.value)} placeholder={t("mis. www.supplier.co.id")} />
                 </Field>
+                {/* Fax (satu untuk seluruh supplier), bersama Email Perusahaan & Web. */}
+                <Field label={t("Fax")}>
+                  <input className={inputCls} value={form.fax} onChange={(e) => set("fax", e.target.value)} placeholder={t("Opsional")} />
+                </Field>
               </div>
 
               {/* Alamat: kartu berulang, sama seperti Objek Pajak (langkah 3)
@@ -2877,10 +2881,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
             </section>
           )}
 
-          {/* ===== Langkah 2: Kontak Supplier ===== */}
+          {/* ===== Langkah 2: Contact Person ===== */}
           {step === 2 && (
             <section className={section}>
-              <h2 className={sectionTitle}>{t("2. Kontak Supplier")}</h2>
+              <h2 className={sectionTitle}>{t("2. Contact Person")}</h2>
               <p className="mb-4 text-xs text-zinc-500">
                 Isi kontak utama. Bila ada, tambahkan kontak kedua &amp; ketiga (maks. {MAX_CONTACTS} kontak).
               </p>
@@ -2919,13 +2923,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   </div>
                 )}
 
-                {/* Fax (satu untuk seluruh supplier). Email Perusahaan ada di
-                    langkah 1; email tiap kontak di kartunya masing-masing. */}
-                <div className="grid grid-cols-1 gap-4 border-t border-jne-border/50 pt-4 sm:grid-cols-2">
-                  <Field label={t("Fax")}>
-                    <input className={inputCls} value={form.fax} onChange={(e) => set("fax", e.target.value)} placeholder={t("Opsional")} />
-                  </Field>
-                </div>
               </div>
             </section>
           )}
@@ -3548,6 +3545,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   <SummaryItem label={t("Kategori Bisnis")} value={form.business_category ? t(form.business_category) : ""} />
                   <SummaryItem label={t("Email Perusahaan")} value={form.email} />
                   <SummaryItem label={t("Web")} value={form.web_url} />
+                  <SummaryItem label={t("Fax")} value={form.fax} />
                   <SummaryItem label={t("Jenis Alamat")} value={form.address_type ? t(addressTypeLabel(form.address_type)) : ""} />
                   <SummaryItem
                     label={t("Peruntukan Alamat")}
@@ -3584,10 +3582,10 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   ))}
                 </SummaryGroup>
 
-                {/* 2. Kontak Supplier */}
+                {/* 2. Contact Person */}
                 <div>
                   <div className="mb-2 border-b border-jne-border/50 pb-1.5 text-xs font-bold uppercase tracking-wide text-jne-navy">
-                    2. Kontak Supplier ({contacts.length})
+                    {t("2. Contact Person")} ({contacts.length})
                   </div>
                   <div className="flex flex-col gap-2">
                     {contacts.map((ct, i) => (
@@ -3615,9 +3613,6 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                         </div>
                       </div>
                     ))}
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <SummaryItem label={t("Fax")} value={form.fax} />
                   </div>
                 </div>
 

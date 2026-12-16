@@ -223,7 +223,6 @@ export const en: Record<string, string> = {
   "Lanjut →": "Next →",
   "Kirim Pendaftaran": "Submit Registration",
   "Data Supplier": "Company Details",
-  "Kontak Supplier": "Company Contacts",
   "Metode Pembayaran": "Payment Method",
   "Dokumen": "Documents",
   "Kirim": "Submit",
@@ -519,7 +518,7 @@ export const en: Record<string, string> = {
 
   // ---------- Formulir registrasi: judul langkah ----------
   "1. Data Supplier": "1. Company Details",
-  "2. Kontak Supplier": "2. Company Contacts",
+  "2. Contact Person": "2. Contact Person",
   "3. Nama & Identitas Pajak": "3. Tax Name & Category",
   "4. Data Bank": "4. Payment Method",
   "5. Upload Document": "5. Documents to Upload",
