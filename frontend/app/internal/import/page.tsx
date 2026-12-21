@@ -24,8 +24,8 @@
 // objek di akhir. Berkas lima ratus vendor butuh waktu, dan layar yang hanya
 // berputar selama itu tidak memberi tahu apa pun.
 //
-// Empat sheet dibaca: Vendor Master, Vendor Tax, Contact Person, Bank Account.
-// Dokumen tidak lewat berkas impor — sheet Vendor Documents hasil Export
+// Lima sheet dibaca: Vendor Master, Address, Contact Person, Vendor Tax, Bank
+// Account. Dokumen tidak lewat berkas impor — sheet Dokumen hasil Export
 // diabaikan. Dokumen wajibnya dihitung dari isian vendornya, dan berkas beserta
 // nomor dan masa berlakunya diunggah di kartu Dokumen Vendor setelah vendornya
 // masuk. Vendor hasil impor tetap masuk antrean verifikasi tiga tim, dengan
@@ -305,17 +305,18 @@ function Importer() {
         <h2 className="text-sm font-bold text-jne-navy">Berkas</h2>
         <p className="mt-1 max-w-3xl text-xs leading-relaxed text-zinc-500">
           Gunakan <span className="font-semibold text-jne-navy">templat</span> di bawah, atau berkas{" "}
-          <span className="font-semibold text-jne-navy">hasil Export</span> yang disunting. Keempat sheetnya dibaca:{" "}
+          <span className="font-semibold text-jne-navy">hasil Export</span> yang disunting. Kelima sheetnya dibaca:{" "}
           <span className="font-mono text-[11px]">Vendor Master</span>,{" "}
-          <span className="font-mono text-[11px]">Vendor Tax</span>,{" "}
-          <span className="font-mono text-[11px]">Contact Person</span>, dan{" "}
+          <span className="font-mono text-[11px]">Address</span>,{" "}
+          <span className="font-mono text-[11px]">Contact Person</span>,{" "}
+          <span className="font-mono text-[11px]">Vendor Tax</span>, dan{" "}
           <span className="font-mono text-[11px]">Bank Account</span>. Kolom dicocokkan menurut judulnya, bukan
-          urutannya. Sheet <span className="font-mono text-[11px]">Vendor Documents</span> tidak perlu diisi — bila
-          ada, diabaikan.
+          urutannya. Sheet <span className="font-mono text-[11px]">Dokumen</span> tidak perlu diisi — bila ada,
+          diabaikan.
         </p>
         <p className="mt-2 max-w-3xl text-xs leading-relaxed text-zinc-500">
           Kolom <span className="font-mono text-[11px]">Row Key</span> hanya menghubungkan satu vendor dengan
-          baris-barisnya di sheet lain — pakai angka yang sama di sheet Tax, Contact, dan Bank. Pada templat, baris
+          baris-barisnya di sheet lain — pakai angka yang sama di sheet Address, Contact, Tax, dan Bank. Pada templat, baris
           ber-Row Key <span className="font-mono text-[11px]">1</span> hanya contoh dan tidak ikut diimpor: isi mulai
           dari <span className="font-mono text-[11px]">2</span> tanpa menghapus contohnya.{" "}
           <span className="font-semibold text-jne-navy">Nomor registrasinya dibuat sistem</span> setelah tersimpan,

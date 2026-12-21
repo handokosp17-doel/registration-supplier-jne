@@ -1039,7 +1039,7 @@ server. Seluruh logika ada di `internal/`.
 | `vendor/` | Inti registrasi supplier, dirinci di tabel berikutnya. |
 | `review/` | Verifikasi per field oleh tim internal: memecah registrasi jadi daftar field (`fields.go`), simpan keputusan + riwayat + kunci (`store.go`), selesaikan bagian & tentukan status akhir (`handler.go`). |
 | `importer/` | Impor massal supplier dari Excel: unduh templat, periksa berkas, simpan baris valid, unduh baris bermasalah. |
-| `export/` | Ekspor supplier yang disetujui ke Excel 5 sheet (Vendor Master, Vendor Tax, Contact Person, Bank Account, Vendor Documents), dengan filter tanggal. |
+| `export/` | Ekspor supplier yang disetujui ke Excel 6 sheet (Vendor Master, Address, Contact Person, Vendor Tax, Bank Account, Dokumen), mengikuti template export Procurement 2026-12-17, dengan filter tanggal. |
 | `options/` | Isi dropdown (jenis usaha, bank, wilayah, dll.) yang bisa diedit superadmin; `seed/` berisi data awalnya. |
 | `mailer/` | Pengiriman email (SMTP, Brevo, atau Gmail API), antrean kirim ulang (`outbox.go`), dan **seluruh templat isi email** (`templates.go`). |
 | `emailqueue/` | Endpoint untuk melihat antrean email yang gagal/tertunda di dashboard staf. |

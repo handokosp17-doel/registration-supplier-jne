@@ -33,12 +33,15 @@ type Row struct {
 	Line int
 	// Key = kunci penghubung antar sheet (kolom "Row Key"). BUKAN nomor
 	// registrasi: nomornya dibuat sistem setelah barisnya tersimpan.
-	Key      string
-	Data     map[string]string
-	Banks    []map[string]string
-	Taxes    []map[string]string
-	Contacts []map[string]string
-	Errors   []string
+	Key  string
+	Data map[string]string
+	// Addresses = baris sheet Address, alamat utama di depan. Kosong pada
+	// berkas lama yang menulis satu alamat di Vendor Master.
+	Addresses []map[string]string
+	Banks     []map[string]string
+	Taxes     []map[string]string
+	Contacts  []map[string]string
+	Errors    []string
 
 	// TaxRefs = id baris pph_reference untuk tiap elemen Taxes, sejajar
 	// indeksnya. Diisi saat pemeriksaan, dipakai saat penyimpanan.
@@ -165,6 +168,7 @@ var kolomVendor = []struct {
 	{"Vendor Name", "vendor.vendor_name"},
 	{"Record Type", "vendor.record_type"},
 	{"Address Type", "vendor.address_type"},
+	{"Address Purpose", "vendor.address_purpose"},
 	{"Address", "vendor.address"},
 	{"Country", "vendor.country"},
 	{"Province", "vendor.province"},
@@ -213,6 +217,36 @@ var kolomKontak = []struct {
 	{"Contact Type", "contact.contact_type"},
 	{"Phone", "contact.phone"},
 	{"Phone 2", "contact.phone2"},
+	{"Department", "contact.department"},
+	{"Job Title", "contact.job_title"},
+}
+
+// kolomAlamat = kolom satu alamat, judul kanonik. Alamat utama disalin ke
+// kolom yang sama di Vendor Master (lengkapiDariAnak) dan diperiksa dengan
+// aturan vendor.*; alamat berikutnya diperiksa dengan aturan address.*.
+var kolomAlamat = []struct {
+	judul, rule string
+}{
+	{"Address Type", "address.address_type"},
+	{"Address Purpose", "address.address_purpose"},
+	{"Country", "address.country"},
+	{"Province", "address.province"},
+	{"City", "address.city"},
+	{"District", "address.district"},
+	{"Village", "address.village"},
+	{"Postal Code", "address.postal_code"},
+	{"Address", "address.address"},
+}
+
+// adalahKolomAlamat menjawab apakah sebuah kolom Vendor Master bagian dari
+// alamat utama.
+func adalahKolomAlamat(judul string) bool {
+	for _, k := range kolomAlamat {
+		if k.judul == judul {
+			return true
+		}
+	}
+	return false
 }
 
 // Check memeriksa seluruh berkas. Tidak menyentuh database sama sekali.
@@ -253,6 +287,8 @@ func Check(f *File, ref Reference) Result {
 		res.Rows = append(res.Rows, row)
 	}
 
+	attach(&res, f.Address, seen, func(r *Row, m map[string]string) { r.Addresses = append(r.Addresses, salin(m)) },
+		SheetAddress)
 	attach(&res, f.Bank, seen, func(r *Row, m map[string]string) { r.Banks = append(r.Banks, salin(m)) },
 		SheetBank)
 	attach(&res, f.Tax, seen, func(r *Row, m map[string]string) { r.Taxes = append(r.Taxes, salin(m)) },
@@ -264,10 +300,27 @@ func Check(f *File, ref Reference) Result {
 		row := &res.Rows[i]
 		data := row.Data
 
+		// Baris bertanda Ya di kolom Alamat/Kontak/Rekening Utama dipindah ke
+		// depan: yang pertama itulah yang disalin ke Vendor Master dan
+		// disimpan sebagai yang utama, sama seperti di formulir.
+		row.Addresses = utamaDulu(row, row.Addresses, "alamat", KolomAlamatUtama)
+		row.Contacts = utamaDulu(row, row.Contacts, "kontak", KolomKontakUtama)
+		row.Banks = utamaDulu(row, row.Banks, "rekening", KolomRekeningUtama)
+
 		lengkapiDariAnak(row, nama)
 		terjemahkanVendor(row, ref.Pilihan, nama)
 
+		tanpaAlamat := len(row.Addresses) == 0 && strings.TrimSpace(data["Address"]) == "" &&
+			strings.TrimSpace(data["Address Type"]) == ""
+		if tanpaAlamat {
+			row.Errors = append(row.Errors, fmt.Sprintf(
+				"Tidak ada alamat: tambahkan barisnya di sheet %s", SheetAddress))
+		}
+
 		for _, k := range kolomVendor {
+			if adalahKolomAlamat(k.judul) && tanpaAlamat {
+				continue
+			}
 			// Kolom kontak di Vendor Master hanya salinan kontak pertama. Bila
 			// sheet Contact Person memuat barisnya, kontak itulah yang diperiksa
 			// (periksaKontak) — memeriksanya dua kali hanya menggandakan pesan.
@@ -282,6 +335,9 @@ func Check(f *File, ref Reference) Result {
 				continue
 			}
 			if err := periksaKolom(data, k.judul, k.rule, nama(SheetVendor, k.judul)); err != "" {
+				if adalahKolomAlamat(k.judul) && len(row.Addresses) > 0 {
+					err = "Alamat #1 · " + err
+				}
 				row.Errors = append(row.Errors, err)
 			}
 		}
@@ -374,6 +430,7 @@ func Check(f *File, ref Reference) Result {
 	// terhadap vendornya: subjek pajak harus cocok dengan tipe suppliernya, dan
 	// vendor tanpa rekening sama sekali tidak bisa dibayar.
 	for i := range res.Rows {
+		periksaAlamat(&res.Rows[i], ref.Pilihan, nama)
 		periksaBank(&res.Rows[i], ref.Pilihan, nama)
 		periksaPajak(&res.Rows[i], ref, nama)
 		periksaKontak(&res.Rows[i], nama)
@@ -468,6 +525,64 @@ func periksaBank(r *Row, p *Pilihan, nama func(sheet, kolom string) string) {
 			dipakai[strings.ToUpper(no)] = i + 1
 		}
 	}
+}
+
+// utamaDulu memindahkan baris bertanda Ya di kolom Utama ke depan.
+//
+// Kosong dibaca Tidak. Bila tidak satu pun bertanda Ya, urutan berkas
+// dipertahankan dan baris pertama menjadi yang utama — berkas lama yang belum
+// punya kolomnya tetap sah. Lebih dari satu Ya ditolak: yang mana yang
+// dimaksud tidak bisa ditebak, dan salah pilih berarti rekening pembayaran
+// atau alamat penagihan yang keliru.
+func utamaDulu(r *Row, baris []map[string]string, apa, judul string) []map[string]string {
+	utama := -1
+	for i, b := range baris {
+		switch strings.ToLower(strings.TrimSpace(b[KolomUtama])) {
+		case "", "tidak", "no":
+		case "ya", "yes":
+			if utama >= 0 {
+				r.Errors = append(r.Errors, fmt.Sprintf(
+					"%s: lebih dari satu %s bertanda Ya (baris #%d dan #%d) — pilih satu", judul, apa, utama+1, i+1))
+				return baris
+			}
+			utama = i
+		default:
+			r.Errors = append(r.Errors, fmt.Sprintf(
+				"%s %s baris #%d: %q tidak dikenal — isi Ya atau Tidak", judul, apa, i+1, b[KolomUtama]))
+		}
+	}
+	if utama <= 0 {
+		return baris
+	}
+	out := append([]map[string]string{baris[utama]}, baris[:utama]...)
+	return append(out, baris[utama+1:]...)
+}
+
+// periksaAlamat memeriksa alamat kedua dan seterusnya. Alamat utama sudah
+// disalin ke Vendor Master dan diperiksa bersama kolom vendor lainnya.
+func periksaAlamat(r *Row, p *Pilihan, nama func(sheet, kolom string) string) {
+	for i := 1; i < len(r.Addresses); i++ {
+		a := r.Addresses[i]
+		for _, salah := range terjemahkanAlamat(a, p) {
+			r.Errors = append(r.Errors, fmt.Sprintf("Alamat #%d · %s", i+1, salah))
+		}
+		for _, k := range kolomAlamat {
+			// Kolom yang sama dengan yang diperiksa formulir untuk alamat
+			// tambahan (vendor.insertAddresses): wilayahnya tidak dituntut,
+			// karena alamat tambahan boleh di luar negeri.
+			if !alamatTambahanDiperiksa[k.judul] {
+				continue
+			}
+			if err := periksaKolom(a, k.judul, k.rule, nama(SheetAddress, k.judul)); err != "" {
+				r.Errors = append(r.Errors, fmt.Sprintf("Alamat #%d · %s", i+1, err))
+			}
+		}
+	}
+}
+
+// alamatTambahanDiperiksa = kolom alamat tambahan yang diperiksa formulir.
+var alamatTambahanDiperiksa = map[string]bool{
+	"Address Type": true, "Address Purpose": true, "City": true, "Postal Code": true, "Address": true,
 }
 
 // npwpIndonesiaSah: tepat 16 angka.

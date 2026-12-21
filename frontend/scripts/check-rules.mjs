@@ -250,7 +250,7 @@ console.log("\nAlamat lebih dari satu:");
   cek("alamat tambahan disimpan saat registrasi", /insertAddresses\(tx, vendorID, in\.Addresses\)/.test(handler), true);
   cek("alamat tambahan dibaca di LoadByID & daftar", (store.match(/attachAddresses\(index\)/g) ?? []).length, 2);
   cek("panel verifikasi: satu kartu per alamat tambahan", /Key:\s+fmt\.Sprintf\("address\.%d", a\.ID\)/.test(fields), true);
-  cek("export: sheet Address satu baris per alamat", /const SheetAddress = "Address"/.test(excel) && /w\.writeAddresses/.test(excel), true);
+  cek("export: sheet Address satu baris per alamat", /const SheetAddress = importer\.SheetAddress/.test(excel) && /w\.writeAddresses/.test(excel), true);
 
   const fc = await import("../lib/fieldColumns.ts");
   cek("alamat tambahan punya 9 kolom", fc.fixKeysOf("address.5").length, 9);
@@ -2348,9 +2348,9 @@ cek("objek pajak tidak menambah baris referensi",
 // Layar menyebutkan apa yang dilakukan dan tidak dilakukan impor ini.
 cek("dokumen disebut diunggah setelah vendornya masuk",
     /Dokumen diunggah setelah vendornya masuk\./.test(impPage), true);
-cek("sheet Vendor Documents disebut diabaikan", /tidak perlu diisi — bila\s*\n?\s*ada, diabaikan/.test(impPage), true);
-cek("keempat sheet disebut di layar",
-    /Keempat sheetnya dibaca:/.test(impPage), true);
+cek("sheet Dokumen disebut diabaikan", /tidak perlu diisi — bila\s*\n?\s*ada,\s*\n?\s*diabaikan/.test(impPage), true);
+cek("kelima sheet disebut di layar",
+    /Kelima sheetnya dibaca:/.test(impPage), true);
 cek("aturan yang lolos-masuk disebut di layar", /Yang lolos tetap masuk\./.test(impPage), true);
 cek("verifikasi tiga tim disebut tetap berlaku",
     /Vendor hasil impor tetap melewati verifikasi tiga tim/.test(impPage), true);
@@ -3892,8 +3892,10 @@ cek("Row Key dijelaskan bukan nomor registrasi",
   cek("judul lama tetap terbaca",
       /"Kualifikasi\/Kondisi":\s+KolomKualifikasi,/.test(fmtB) && /"Sertifikat Khusus":\s+KolomSertifikat,/.test(fmtB) &&
         /"Kode Pajak dalam BOQ":\s+"Kode Pajak BOQ",/.test(fmtB), true);
-  cek("Petunjuk mengikuti urutan formulir (kontak sebelum Fax)",
-      /tambah\(SheetContact, "Tipe Kontak"[\s\S]*?\)\n\ttambah\(SheetVendor, "Fax"/.test(tplM), true);
+  // Templat Procurement 2026-12-18: kolom bersama ("All Sheet") lebih dulu,
+  // lalu per sheet menurut urutan sheetnya.
+  cek("Petunjuk mengikuti templat 2026-12-18 (All Sheet, lalu per sheet)",
+      /tambah\(SheetSemua, SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier"\)\n\ttambah\(SheetVendor, SheetVendor,[\s\S]*?\)\n\ttambah\(SheetAddress, SheetAddress,[\s\S]*?\)\n\ttambah\(SheetContact, SheetContact,/.test(tplM), true);
   cek("nama sertifikat versi masterfile diterima",
       /!samaLabelMasterfile\(sp\.Code, isi\)/.test(fs.readFileSync("../backend/internal/importer/validate.go", "utf8")), true);
   cek("catatan sheet Bank menyebut rekening, bukan kontak",
@@ -4970,8 +4972,18 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   // Template impor
   cek("templat: Business Relationship setelah Nama Supplier",
       /\{judul: "Nama Supplier",[\s\S]{0,400}\{judul: KolomHubungan, wajib: Wajib/.test(tpl), true);
-  cek("templat: Kategori Bisnis & Web setelah Email, lalu Payment Terms (boleh kosong)",
-      /\{judul: "Email",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
+  // Urutan Vendor Master impor = export 2026-12-17: Kategori Bisnis & Web
+  // setelah Tipe Supplier, Payment Terms lalu Metode Pembayaran setelah Email.
+  cek("templat: Kategori Bisnis & Web setelah Tipe Supplier; Payment Terms & Metode Pembayaran setelah Email",
+      /\{judul: "Tipe Supplier",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: "Email",[^\n]*\n\t*\{judul: KolomPaymentTerms, wajib: Opsional,[\s\S]{0,400}\{judul: "Metode Pembayaran",/.test(tpl), true);
+  cek("templat: sheet Address berisi Alamat Peruntukkan & Alamat Utama",
+      /sheet:\s+SheetAddress,/.test(tpl) && /\{judul: KolomPeruntukan, rule: "vendor\.address_purpose"/.test(tpl) &&
+        /kolomUtama\(KolomAlamatUtama, "alamat"\)/.test(tpl), true);
+  cek("templat: Kontak Utama & Rekening Utama, Cabang Bank diimpor",
+      /kolomUtama\(KolomKontakUtama, "kontak"\)/.test(tpl) && /kolomUtama\(KolomRekeningUtama, "rekening"\)/.test(tpl) &&
+        /\{judul: KolomCabangBank, rule: "bank\.bank_branch"/.test(tpl), true);
+  cek("impor: baris bertanda Ya menjadi yang utama", /row\.Addresses = utamaDulu\(/.test(vl) &&
+      /row\.Contacts = utamaDulu\(/.test(vl) && /row\.Banks = utamaDulu\(/.test(vl), true);
   cek("templat: kolom BOQ bernama Kode Pajak dalam BOQ", /KolomKodeBoqTpl = "Kode Pajak dalam BOQ"/.test(tm), true);
   cek("judul BOQ lama tetap dikenali pembaca",
       /"Kode Bukti Potong Pajak \/ Kode Pajak BOQ": "Kode Pajak BOQ"/.test(fs.readFileSync("../backend/internal/importer/format.go", "utf8")), true);
@@ -4998,7 +5010,7 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   cek("first_approved_at diisi trigger, tidak pernah dikosongkan",
       /IF NEW\.first_approved_at IS NULL AND NEW\.status = 'approved' THEN/.test(mg), true);
   cek("export: kolom tambahan lama sudah dibuang", /"Sales Tax Group"|"Pay Group"|"Sumber Data"|"Masa Berlaku Data"|"Tautan Buku Rekening"|"Dokumen PKS \/ Penawaran"/.test(ex), false);
-  cek("export: Kontak Utama & Rekening Utama", /r\["Kontak Utama"\] = "Ya"/.test(ex) && /r\["Rekening Utama"\] = "Ya"/.test(ex), true);
+  cek("export: Kontak Utama & Rekening Utama", /r\[importer\.KolomKontakUtama\] = "Ya"/.test(ex) && /r\[importer\.KolomRekeningUtama\] = "Ya"/.test(ex), true);
   cek("export: No dokumen = urutan dalam jenis yang sama", /urut\[d\.DocType\]\+\+/.test(ex), true);
 
   // Nomor dokumen wajib
@@ -5087,10 +5099,16 @@ console.log("\nCatatan UAT 25/11 — Nomor Kontak, masking, export, kasus negati
   }
 
   // Export: Supplier ID di semua sheet, Ownership Data di Dokumen
-  cek("export: Supplier ID disisipkan setelah Nomor Registrasi", /importer\.KolomKunciEkspor: \{importer\.KolomKunciEkspor, KolomSupplierID\},/.test(exK), true);
-  cek("export: Contact/Bank memakai Supplier ID", /judulEkspor\(importer\.SheetContact, denganSupplierID, "Kontak Utama"\)/.test(exK) &&
-      /judulEkspor\(importer\.SheetBank, denganSupplierID, "Rekening Utama"\)/.test(exK), true);
-  cek("export: Vendor Tax memakai Supplier ID", /importer\.KolomKunciEkspor:  denganSupplierID\[importer\.KolomKunciEkspor\],/.test(exK), true);
+  // Templat export 2026-12-17: Supplier ID tepat setelah Nomor Registrasi di
+  // Address, Contact Person, dan Bank Account; Vendor Tax mendapatkannya dari
+  // templat impor, yang kini menulis Supplier ID di setiap sheet.
+  cek("export: Supplier ID setelah Nomor Registrasi (Address/Contact/Bank)",
+      ["judulAddress", "judulKontak", "judulBank"].every((n) =>
+        new RegExp(`var ${n} = \\[\\]string\\{\\n\\timporter\\.KolomKunciEkspor, KolomSupplierID,`).test(exK)), true);
+  cek("export: Vendor Tax memakai Supplier ID dari templat",
+      /kolomKunci\(\), kolomSupplierIDBantu\(\), kolomNamaBantu\(\), kolomNo\("objek pajak"\)/.test(tplK), true);
+  cek("export: Metode Pembayaran di Vendor Master, bukan Bank Account",
+      /"Metode Pembayaran":\s+v\.PaymentMethod,/.test(exK) && !/var judulBank = [^}]*"Metode Pembayaran"/.test(exK), true);
   cek("export: urutan sheet Dokumen ikut templat Procurement",
       /importer\.KolomKunciEkspor, KolomOwnership, KolomSupplierID, "Nama Supplier", "No",/.test(exK), true);
   cek("export: Ownership Data dari pembagian tim dokumen", /workflow\.DepartmentOfScope\(review\.ScopeOfDocument\(docType\)\)/.test(exK), true);

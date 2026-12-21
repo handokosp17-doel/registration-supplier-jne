@@ -36,8 +36,11 @@ KUNCI_CONTOH = "1"
 
 
 def vendor(**kolom):
-    """Satu baris Vendor Master dengan nilai bawaan yang sudah sah."""
+    """Satu vendor dengan nilai bawaan yang sudah sah. Kolom alamatnya dipindah
+    ke sheet Address saat berkasnya ditulis (lihat pisah_alamat)."""
     baris = {
+        "Business Relationship": "Spend Authorized",
+        "Kategori Bisnis": "Logistics & Transportation",
         "Jenis Alamat": "Kantor Pusat",
         "Negara": "Indonesia",
     }
@@ -147,7 +150,7 @@ SALAH = [
 ]
 
 KOLOM_KONTAK = ["Row Key", "Nama Supplier", "No", "Tipe Kontak", "Nama Depan",
-                "Nama Belakang", "Nomor Handphone 1", "Nomor Handphone 2"]
+                "Nama Belakang", "Nomor Kontak 1", "Nomor Kontak 2"]
 CONTACT = [
     ["2", "PT Sinar Logistik Nusantara", "1", "Invoice & Billing", "Rina", "Wijaya", "081234567890", "0215550101"],
     # Kontak kedua: yang tanpa sheet ini tidak punya tempat.
@@ -162,7 +165,7 @@ CONTACT = [
 ]
 
 KOLOM_PAJAK = ["Row Key", "Nama Supplier", "No", "Subjek Pajak Supplier", "Jenis Transaksi Pajak",
-               "Objek Pajak Supplier", "Kualifikasi/Kondisi", "Keterangan", "Sertifikat Khusus",
+               "Objek Pajak Supplier", "Kualifikasi/Kondisi Kontruksi", "Keterangan", "Sertifikat Khusus Pajak",
                "Kode Pajak dalam BOQ"]
 TAX = [
     # Benar: objek tunggal, kualifikasinya tidak wajib.
@@ -180,18 +183,18 @@ TAX = [
 ]
 
 KOLOM_BANK = ["Row Key", "Nama Supplier", "No", "Negara Bank", "Metode Pembayaran", "Bank Group",
-              "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank", "Bank Branch"]
+              "Mata Uang", "Nama Pemilik Rekening", "Nomor Rekening Bank", "Cabang Bank", "Swift Code"]
 BANK = [
     ["2", "PT Sinar Logistik Nusantara", "1", "Indonesia", "Bank Transfer", "BCA", "IDR - Rupiah",
-     "PT Sinar Logistik Nusantara", "1234554321", ""],
+     "PT Sinar Logistik Nusantara", "1234554321", "", "CENAIDJAXXX"],
     ["3", "CV Karya Abadi Mandiri", "1", "Indonesia", "Bank Transfer", "Bank Mandiri", "IDR - Rupiah",
-     "CV Karya Abadi Mandiri", "1300098765", ""],
+     "CV Karya Abadi Mandiri", "1300098765", "", "BMRIIDJA"],
     ["4", "Budi Santoso", "1", "Indonesia", "Bank Transfer", "BRI", "IDR - Rupiah",
-     "Budi Santoso", "0021511223", ""],
+     "Budi Santoso", "0021511223", "", "BRINIDJA"],
     ["5", "PT Harapan Jaya Sentosa", "1", "Indonesia", "Bank Transfer", "BNI", "IDR - Rupiah",
-     "PT Harapan Jaya Sentosa", "0099833445", ""],
+     "PT Harapan Jaya Sentosa", "0099833445", "", "BNINIDJA"],
     ["6", "UD Tiga Saudara", "1", "Indonesia", "Bank Transfer", "BCA", "IDR - Rupiah",
-     "Joko Prasetyo", "556677889"],
+     "Joko Prasetyo", "556677889", "", "CENAIDJAXXX"],
 ]
 
 
@@ -226,9 +229,27 @@ def isi(ws, rows):
             raise SystemExit(f"Sheet {ws.title!r} tidak punya kolom {sorted(hilang)} — templatnya berubah?")
 
 
+# Kolom alamat: sejak templat 2026-12-18 ditulis di sheet Address.
+KOLOM_ALAMAT = ["Jenis Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa",
+                "Kode Pos", "Alamat Lengkap"]
+
+
+def pisah_alamat(vendors):
+    """(baris Vendor Master tanpa alamat, baris sheet Address)."""
+    master, alamat = [], []
+    for v in vendors:
+        a = {k: v[k] for k in KOLOM_ALAMAT if k in v}
+        a.update({"Row Key": v["Row Key"], "Nama Supplier": v["Nama Supplier"], "Alamat Utama": "Ya"})
+        alamat.append(a)
+        master.append({k: x for k, x in v.items() if k not in KOLOM_ALAMAT})
+    return master, alamat
+
+
 def main(templat, tujuan):
     wb = load_workbook(templat)
-    isi(wb["Vendor Master"], BENAR + SALAH)
+    master, alamat = pisah_alamat(BENAR + SALAH)
+    isi(wb["Vendor Master"], master)
+    isi(wb["Address"], alamat)
     isi(wb["Contact Person"], [dict(zip(KOLOM_KONTAK, r)) for r in CONTACT])
     isi(wb["Vendor Tax"], [dict(zip(KOLOM_PAJAK, r)) for r in TAX])
     isi(wb["Bank Account"], [dict(zip(KOLOM_BANK, r)) for r in BANK])

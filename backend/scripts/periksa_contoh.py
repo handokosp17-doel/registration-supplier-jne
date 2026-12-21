@@ -198,7 +198,8 @@ PARSE_GO = AKAR / "internal/importer/parse.go"
 
 def baca_konstanta():
     """Konstanta string importer (KolomKunci, KunciContoh, KolomSertifikat, ...)."""
-    src = "".join(f.read_text() for f in (PARSE_GO, FORMAT_GO, TEMPLATE_GO, VALIDATE_GO))
+    src = "".join(f.read_text() for f in (PARSE_GO, FORMAT_GO, TEMPLATE_GO, VALIDATE_GO,
+                                          AKAR / "internal/importer/template_master.go"))
     return dict(re.findall(r'\b((?:Kolom|Kunci)\w+)\s*=\s*"([^"]*)"', src))
 
 
@@ -207,13 +208,15 @@ def baca_alias(konst):
     src = FORMAT_GO.read_text()
     mulai = src.index("var aliasKolom = ")
     akhir = src.index("\n}\n", mulai)
-    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax",
+    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax", "SheetAddress": "Address",
             "SheetContact": "Contact Person", "SheetBank": "Bank Account"}
     out = {}
     for m in re.finditer(r"(Sheet\w+): \{(.*?)\n\t\}", src[mulai:akhir], re.S):
+        # Kuncinya boleh teks ("Nama Supplier") atau konstanta (KolomCabangBank).
         out[nama[m.group(1)]] = {
-            a: (b or konst[c])
-            for a, b, c in re.findall(r'"([^"]+)":\s+(?:"([^"]*)"|(\w+)),', m.group(2))
+            (a or konst[a2]): (b or konst[c])
+            for a, a2, b, c in re.findall(
+                r'(?:"([^"]+)"|\b(Kolom\w+)):\s+(?:"([^"]*)"|(\w+)),', m.group(2))
         }
     return out
 
@@ -232,13 +235,20 @@ def baca_templat():
     konst = baca_konstanta()
     alias = baca_alias(konst)
 
+    # Konstanta paket vendor yang dipakai contoh (vendor.RelationshipSpendAuthorized).
+    vendor_konst = dict(re.findall(
+        r'\b(\w+)\s*=\s*"([^"]*)"',
+        "".join(f.read_text() for f in (AKAR / "internal/vendor").glob("*.go"))))
+
     def nilai(tok):
+        if tok.startswith("vendor."):
+            return vendor_konst.get(tok[len("vendor."):], tok)
         return konst.get(tok, tok)
 
     def kolom(isi):
         """(judul, contoh) dari isi literal kolomTpl{...}."""
         j = re.search(r'judul: (?:"([^"]*)"|(\w+))', isi)
-        c = re.search(r'contoh: (?:"([^"]*)"|(\w+))', isi)
+        c = re.search(r'contoh: (?:"([^"]*)"|([\w.]+))', isi)
         judul = j.group(1) if j.group(1) is not None else nilai(j.group(2))
         contoh = "" if not c else (c.group(1) if c.group(1) is not None else nilai(c.group(2)))
         return judul, contoh
@@ -249,7 +259,7 @@ def baca_templat():
         for m in re.finditer(r"func (kolom\w+)\([^)]*\) kolomTpl \{\n\treturn kolomTpl\{(.*?)\n\}", src, re.S)
     }
 
-    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax",
+    nama = {"SheetVendor": "Vendor Master", "SheetTax": "Vendor Tax", "SheetAddress": "Address",
             "SheetContact": "Contact Person", "SheetBank": "Bank Account"}
     badan = src[src.index("func susunLembar()"):]
     badan = badan[:badan.index("\n}\n")]
@@ -288,14 +298,31 @@ def dari_templat():
 # ke nilai simpanannya lewat dropdown di database (importer/normalize.go).
 # Skrip ini tidak menyentuh database, jadi pada mode templat kolom-kolom ini
 # tidak dinilai di sini.
-DITERJEMAHKAN = {"Country", "Address Type", "Bank Country", "Bank Group", "Bank Currency"}
+DITERJEMAHKAN = {"Country", "Address Type", "Address Purpose", "Bank Country", "Bank Group", "Bank Currency"}
+
+# Kolom satu alamat (sheet Address), judul kanonik — sama dengan kolomAlamat
+# di validate.go.
+KOLOM_ALAMAT = ["Address Type", "Address Purpose", "Country", "Province", "City", "District",
+                "Village", "Postal Code", "Address"]
 
 
-def lengkapi_dari_anak(vendors, contacts, taxes, banks):
+def utama_dulu(baris):
+    """Sama dengan importer.utamaDulu: baris bertanda Ya di depan."""
+    ya = [b for b in baris if (b.get("Primary") or "").strip().lower() in ("ya", "yes")]
+    if not ya:
+        return baris
+    return [ya[0]] + [b for b in baris if b is not ya[0]]
+
+
+def lengkapi_dari_anak(vendors, contacts, taxes, banks, addresses=()):
     """Sama dengan importer.lengkapiDariAnak: kolom tingkat vendor yang pada
     templat ditulis di sheet anaknya."""
     for _, d in vendors:
         k = kunci(d)
+        alamat = utama_dulu([a for _, a in addresses if kunci(a) == k])
+        if alamat:
+            for kol in KOLOM_ALAMAT:
+                d[kol] = alamat[0].get(kol, "")
         if not d.get("Vendor Tax Category"):
             kat = {t.get("Vendor Tax Category", "") for _, t in taxes if kunci(t) == k} - {""}
             if len(kat) == 1:
@@ -319,7 +346,8 @@ def main(path):
         banks = lembar.get("Bank Account", [])
         taxes = lembar.get("Vendor Tax", [])
         contacts = lembar.get("Contact Person", [])
-        lengkapi_dari_anak(vendors, contacts, taxes, banks)
+        addresses = lembar.get("Address", [])
+        lengkapi_dari_anak(vendors, contacts, taxes, banks, addresses)
         if not vendors:
             print("Baris contoh templat tidak terbaca — bentuk template.go berubah?")
             return 1
@@ -329,8 +357,9 @@ def main(path):
         banks = list(rows(wb["Bank Account"])) if "Bank Account" in wb.sheetnames else []
         taxes = list(rows(wb["Vendor Tax"])) if "Vendor Tax" in wb.sheetnames else []
         contacts = list(rows(wb["Contact Person"])) if "Contact Person" in wb.sheetnames else []
+        addresses = list(rows(wb["Address"])) if "Address" in wb.sheetnames else []
         if bentuk_templat(wb["Vendor Master"]) > 1:
-            lengkapi_dari_anak(vendors, contacts, taxes, banks)
+            lengkapi_dari_anak(vendors, contacts, taxes, banks, addresses)
     # Berkas berbentuk templat menulis pilihan seperti tampilannya di portal;
     # terjemahannya butuh database (lihat DITERJEMAHKAN).
     terjemah = path == "--templat" or bentuk_templat(load_workbook(path)["Vendor Master"]) > 1

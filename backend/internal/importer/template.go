@@ -78,6 +78,20 @@ func kolomNamaBantu() kolomTpl {
 		ket: "Hanya untuk memudahkan membaca; tidak diimpor. Yang menghubungkan adalah Row Key."}
 }
 
+// kolomSupplierIDBantu = Supplier ID di sheet anak: bantu membaca saja, sama
+// seperti Nama Supplier. Kode vendornya dibaca dari sheet Vendor Master.
+func kolomSupplierIDBantu() kolomTpl {
+	return kolomTpl{judul: "Supplier ID", wajib: Opsional,
+		ket: "Hanya untuk memudahkan membaca; tidak diimpor. Yang menghubungkan adalah Row Key."}
+}
+
+// kolomUtama = penanda baris utama (Alamat/Kontak/Rekening Utama).
+func kolomUtama(judul, apa string) kolomTpl {
+	return kolomTpl{judul: judul, wajib: Opsional, format: "Ya / Tidak", contoh: "Ya",
+		ket: fmt.Sprintf("Ya untuk %s utama — satu per supplier; Tidak untuk yang lain. Bila tidak ada yang Ya, "+
+			"baris pertama menjadi %s utama.", apa, apa)}
+}
+
 func kolomNo(apa string) kolomTpl {
 	return kolomTpl{judul: "No", wajib: Opsional, contoh: "1",
 		ket: fmt.Sprintf("Urutan %s bila supplier punya lebih dari satu. Baris pertama menjadi %s utama.", apa, apa)}
@@ -105,25 +119,18 @@ func susunLembar() []lembarTpl {
 						vendor.RelationshipProspective + " = sudah terdaftar tetapi belum boleh ditransaksikan; " +
 						vendor.RelationshipSpendAuthorized + " = boleh menerima PO dan pembayaran."},
 				{judul: "Tipe Supplier", rule: "vendor.record_type", contoh: "Corporate"},
-				{judul: "Jenis Alamat", rule: "vendor.address_type", contoh: "Kantor Pusat",
-					ket: pilihanPortal("address_type")},
-				{judul: "Negara", rule: "vendor.country", contoh: "Indonesia", ket: ketFormulir},
-				{judul: "Provinsi", rule: "vendor.province", contoh: "DKI Jakarta", ket: ketFormulir},
-				{judul: "Kota/Kabupaten", rule: "vendor.city", contoh: "Kota Jakarta Timur", ket: ketFormulir},
-				{judul: "Kecamatan", rule: "vendor.district", contoh: "Cakung", ket: ketFormulir},
-				{judul: "Kelurahan/Desa", rule: "vendor.village", contoh: "Pulo Gadung", ket: ketFormulir},
-				{judul: "Kode Pos", rule: "vendor.postal_code", contoh: "13920", ket: " "},
-				{judul: "Alamat Lengkap", rule: "vendor.address", contoh: "Jl. Contoh No. 1", ket: "Alamat Lengkap"},
-				{judul: "Fax", rule: "vendor.fax", ket: " "},
-				{judul: "Email", rule: "vendor.email", contoh: "finance@contoh.co.id", ket: "Sesuai format email."},
 				{judul: "Kategori Bisnis", rule: "vendor.business_category", contoh: "Logistics & Transportation",
 					ket: pilihanPortal("business_category")},
 				{judul: "Web", rule: "vendor.web_url", contoh: "www.contoh.co.id",
 					ket: "Opsional. Alamat situs web resmi perusahaan, boleh tanpa https://."},
+				{judul: "Fax", rule: "vendor.fax", ket: " "},
+				{judul: "Email", rule: "vendor.email", contoh: "finance@contoh.co.id", ket: "Sesuai format email."},
 				{judul: KolomPaymentTerms, wajib: Opsional, contoh: vendor.DefaultPaymentTerms,
 					format: "D + 3 digit jumlah hari",
 					ket: "Kosongkan untuk default " + vendor.DefaultPaymentTerms + " (30 hari). Boleh ditulis jumlah " +
 						"harinya saja, mis. 45 menjadi D045."},
+				{judul: "Metode Pembayaran", wajib: "Default Bank Transfer", contoh: "Bank Transfer",
+					ket: "Pilihan: Bank Transfer. Kosongkan untuk Bank Transfer."},
 				{judul: "Nama Sesuai NPWP", rule: "vendor.npwp_name", contoh: "PT Contoh Sejahtera", ket: " "},
 				{judul: "NPWP 16 Digit/TIN", rule: "vendor.npwp_16", contoh: "0912345678901234",
 					format: "16 digit untuk NPWP",
@@ -135,10 +142,31 @@ func susunLembar() []lembarTpl {
 			},
 		},
 		{
+			sheet:   SheetAddress,
+			catatan: "- Satu baris per alamat. Tandai satu alamat utama dengan \"Ya\" di kolom Alamat Utama",
+			kolom: []kolomTpl{
+				kolomKunci(), kolomSupplierIDBantu(), kolomNamaBantu(),
+				{judul: "Jenis Alamat", rule: "vendor.address_type", contoh: "Kantor Pusat",
+					ket: pilihanPortal("address_type")},
+				{judul: "Negara", rule: "vendor.country", contoh: "Indonesia", ket: ketFormulir},
+				{judul: "Provinsi", rule: "vendor.province", contoh: "DKI Jakarta", ket: ketFormulir},
+				{judul: "Kota/Kabupaten", rule: "vendor.city", contoh: "Kota Jakarta Timur", ket: ketFormulir},
+				{judul: "Kecamatan", rule: "vendor.district", contoh: "Cakung", ket: ketFormulir},
+				{judul: "Kelurahan/Desa", rule: "vendor.village", contoh: "Pulo Gadung", ket: ketFormulir},
+				{judul: "Kode Pos", rule: "vendor.postal_code", contoh: "13920", ket: " "},
+				{judul: "Alamat Lengkap", rule: "vendor.address", contoh: "Jl. Contoh No. 1", ket: "Alamat Lengkap"},
+				{judul: KolomPeruntukan, rule: "vendor.address_purpose", contoh: "Kantor Utama",
+					ket: pilihanPortal("address_purpose")},
+				kolomUtama(KolomAlamatUtama, "alamat"),
+			},
+			contohLain: [][]string{{KunciContoh, "", "PT Contoh Sejahtera", "Kantor Cabang", "Indonesia", "Jawa Barat",
+				"Kota Bandung", "Sumur Bandung", "Braga", "40111", "Jl. Braga No. 10", "Kantor Penagihan", "Tidak"}},
+		},
+		{
 			sheet:   SheetContact,
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan kontak jika supplier memiliki lebih dari 1 kontak",
 			kolom: []kolomTpl{
-				kolomKunci(), kolomNamaBantu(), kolomNo("kontak"),
+				kolomKunci(), kolomSupplierIDBantu(), kolomNamaBantu(), kolomNo("kontak"),
 				{judul: "Tipe Kontak", rule: "contact.contact_type", contoh: "Invoice & Billing"},
 				{judul: "Nama Depan", rule: "contact.first_name", contoh: "Joko", ket: " "},
 				{judul: "Nama Belakang", rule: "contact.last_name", contoh: "Nurdin", ket: " "},
@@ -146,15 +174,17 @@ func susunLembar() []lembarTpl {
 				{judul: KolomNomorKontak2, rule: "contact.phone2", ket: " "},
 				{judul: KolomEmailCP, rule: "contact.email", contoh: "joko@contoh.co.id",
 					ket: "Email kerja kontak ini. Kosong = memakai Email Perusahaan di sheet Vendor Master."},
+				kolomUtama(KolomKontakUtama, "kontak"),
 			},
-			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Sales & Commercial", "Dedi", "Setyawan", "08352374848", "", "dedi@contoh.co.id"}},
+			contohLain: [][]string{{KunciContoh, "", "PT Contoh Sejahtera", "2", "Sales & Commercial", "Dedi", "Setyawan",
+				"08352374848", "", "dedi@contoh.co.id", "Tidak"}},
 		},
 		{
 			sheet: SheetTax,
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan jenis transaksi jika supplier memiliki lebih dari " +
 				"1 jenis transaksi, lalu sesuaikan mappingan jenis transaksi sesuai dengan yang ada di dalam portal",
 			kolom: []kolomTpl{
-				kolomKunci(), kolomNamaBantu(), kolomNo("objek pajak"),
+				kolomKunci(), kolomSupplierIDBantu(), kolomNamaBantu(), kolomNo("objek pajak"),
 				{judul: "Subjek Pajak Supplier", wajib: Wajib, contoh: "Badan", ket: ketMappingTax},
 				{judul: "Jenis Transaksi Pajak", wajib: Wajib, contoh: "Jasa", ket: ketMappingTax},
 				{judul: "Objek Pajak Supplier", wajib: "Mandatory jika Jenis transaksi memiliki mappingan objek pajak",
@@ -175,17 +205,17 @@ func susunLembar() []lembarTpl {
 				{judul: "Tarif PPh & Kategori PPh", wajib: Abaikan,
 					ket: "Dihitung sistem dari objek pajak dan Sertifikat Khususnya. Diisi atau tidak, hasilnya sama."},
 			},
-			contohLain: [][]string{{KunciContoh, "PT Contoh Sejahtera", "2", "Badan", "Jasa", "Jasa Teknik",
+			contohLain: [][]string{{KunciContoh, "", "PT Contoh Sejahtera", "2", "Badan", "Jasa", "Jasa Teknik",
 				"", "", "", "24-104-01", ""}},
 		},
 		{
 			sheet:   SheetBank,
 			catatan: "- Gunakan kolom \"No\" untuk penanda urutan rekening jika supplier memiliki lebih dari 1 rekening",
 			kolom: []kolomTpl{
-				kolomKunci(), kolomNamaBantu(), kolomNo("rekening"),
+				kolomKunci(), kolomSupplierIDBantu(), kolomNamaBantu(), kolomNo("rekening"),
 				{judul: "Negara Bank", rule: "bank.bank_country", contoh: "Indonesia", ket: ketDropdownPortal},
 				{judul: "Metode Pembayaran", wajib: "Default Bank Transfer", contoh: "Bank Transfer",
-					ket: "Pilihan: Bank Transfer"},
+					ket: "Pilihan: Bank Transfer. Dipakai bila kolom yang sama di sheet " + SheetVendor + " kosong."},
 				{judul: "Bank Group", rule: "bank.bank_group", contoh: "Bank Central Asia (BCA)",
 					ket: ketDropdownPortal + " (lihat sheet " + SheetDropdown + ")."},
 				{judul: "Mata Uang", rule: "bank.bank_currency", contoh: "IDR - Rupiah", ket: ketDropdownPortal},
@@ -194,9 +224,11 @@ func susunLembar() []lembarTpl {
 				{judul: "Nomor Rekening Bank", rule: "bank.bank_account_number", contoh: "7236726338", ket: " "},
 				{judul: "Swift Code", rule: "bank.bank_swift_code", contoh: "CENAIDJAXXX",
 					ket: "Sesuaikan dengan kode swift code yang dimiliki oleh bank supplier (8 atau 11 huruf/angka)."},
-				{judul: "Bank Branch", rule: "bank.bank_branch", wajib: Abaikan},
+				{judul: KolomCabangBank, rule: "bank.bank_branch", contoh: "KCU Sudirman",
+					ket: "Kantor cabang tempat rekening dibuka, mis. KCU Sudirman."},
 				{judul: "Nama Bank", wajib: Abaikan,
 					ket: "Dibuat sistem dari singkatan bank dan 5 digit terakhir nomor rekening, mis. BCA_26338."},
+				kolomUtama(KolomRekeningUtama, "rekening"),
 			},
 		},
 	}
@@ -378,24 +410,35 @@ var tata = map[string]tataLembar{
 			"Negara": 17.81640625, "Provinsi": 17, "Kota/Kabupaten": 23.08984375,
 			"Kecamatan": 26.36328125, "Kelurahan/Desa": 20, "Kode Pos": 14.08984375,
 			"Alamat Lengkap": 19.08984375, "Fax": 7.54296875, "Email": 17.1796875, "Kategori Bisnis": 24, "Web": 20, KolomPaymentTerms: 15,
-			"Nama Sesuai NPWP": 24.26953125, "NPWP 16 Digit/TIN": 21.26953125, "NITKU": 12.26953125,
+			"Metode Pembayaran": 19,
+			"Nama Sesuai NPWP":  24.26953125, "NPWP 16 Digit/TIN": 21.26953125, "NITKU": 12.26953125,
 			"Alamat NPWP": 16.1796875, "Status PKP": 12.7265625,
 		},
 		tinggi: [2]float64{18.5, 18.5},
 		tengah: map[string]bool{KolomKunci: true},
 	},
+	SheetAddress: {
+		lebar: map[string]float64{
+			KolomKunci: 7.90625, "Supplier ID": 9.90625, "Nama Supplier": 17.81640625, "Jenis Alamat": 19,
+			"Negara": 17.81640625, "Provinsi": 17, "Kota/Kabupaten": 23.08984375,
+			"Kecamatan": 26.36328125, "Kelurahan/Desa": 20, "Kode Pos": 14.08984375,
+			"Alamat Lengkap": 40, KolomPeruntukan: 21, KolomAlamatUtama: 13,
+		},
+		tinggi: [2]float64{18.5, 18.5},
+		tengah: map[string]bool{KolomKunci: true, KolomAlamatUtama: true},
+	},
 	SheetContact: {
 		lebar: map[string]float64{
-			KolomKunci: 7.81640625, "Nama Supplier": 17.81640625, "No": 3.1796875,
+			KolomKunci: 7.81640625, "Supplier ID": 9.90625, "Nama Supplier": 17.81640625, "No": 3.1796875,
 			"Tipe Kontak": 10.81640625, "Nama Depan": 12.08984375, "Nama Belakang": 13.81640625,
-			KolomNomorKontak1: 19, KolomNomorKontak2: 18.54296875,
+			KolomNomorKontak1: 19, KolomNomorKontak2: 18.54296875, KolomEmailCP: 24, KolomKontakUtama: 13,
 		},
 		tinggi: [2]float64{18.5, 14},
-		tengah: map[string]bool{KolomKunci: true, "No": true},
+		tengah: map[string]bool{KolomKunci: true, "No": true, KolomKontakUtama: true},
 	},
 	SheetTax: {
 		lebar: map[string]float64{
-			KolomKunci: 11.453125, "Nama Supplier": 17.81640625, "No": 3.1796875,
+			KolomKunci: 11.453125, "Supplier ID": 9.90625, "Nama Supplier": 17.81640625, "No": 3.1796875,
 			"Subjek Pajak Supplier": 19, "Jenis Transaksi Pajak": 18.453125,
 			"Objek Pajak Supplier": 18.36328125, KolomKualifikasiTpl: 16.26953125,
 			"Keterangan": 10.453125, KolomSertifikatTpl: 15, KolomKodeBoqTpl: 20.26953125,
@@ -405,10 +448,10 @@ var tata = map[string]tataLembar{
 		tengah: map[string]bool{KolomKunci: true},
 	},
 	SheetBank: {
-		lebar:       map[string]float64{KolomKunci: 7},
+		lebar:       map[string]float64{KolomKunci: 7, "No": 3.1796875, KolomRekeningUtama: 14},
 		lebarBawaan: 19.26953125,
 		tinggi:      [2]float64{18.5, 18.5},
-		tengah:      map[string]bool{KolomKunci: true},
+		tengah:      map[string]bool{KolomKunci: true, "No": true, KolomRekeningUtama: true},
 	},
 }
 
@@ -478,7 +521,7 @@ func tulisPetunjuk(wb *excelize.File, lembar []lembarTpl, g gayaTpl) error {
 		if !ok {
 			return fmt.Errorf("petunjuk: kolom %s / %s tidak ada di templat", u.sheet, u.judul)
 		}
-		rows = append(rows, barisPetunjuk(u.sheet, k))
+		rows = append(rows, barisPetunjuk(u.tampil, k))
 	}
 	rows = append(rows, []string{"Dokumen", "(tidak lewat berkas ini)", "", "",
 		"Dokumen tidak diisi di berkas impor. Setelah suppliernya masuk, kartu Dokumen Vendor di halaman " +
@@ -491,7 +534,7 @@ func tulisPetunjuk(wb *excelize.File, lembar []lembarTpl, g gayaTpl) error {
 			vendor.DocSKB + " wajib menyebut Berlaku Dari dan Berlaku Sampai."})
 
 	if err := tulisLembar(wb, SheetPetunjuk,
-		[]string{"Isi hanya kolom/field di bawah ini pada sheet Vendor Master, Contact Person, Vendor Tax, dan Bank Account", ""},
+		[]string{"Isi hanya kolom/field di bawah ini pada sheet Vendor Master, Address, Contact Person, Vendor Tax, dan Bank Account", ""},
 		[]string{"Sheet", "Kolom", "Mandatory?", "Format", "Keterangan"}, rows, g); err != nil {
 		return err
 	}

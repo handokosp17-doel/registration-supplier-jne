@@ -498,7 +498,8 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 			business_unit, sales_tax_group, payment_terms, pay_group,
 			-- reviewed_at sengaja NULL: belum ada satu pun tim yang memutuskan.
 			-- Isinya menunggu verifikasi, sama seperti registrasi mana pun.
-			status, submitted_at, imported_by, imported_at
+			status, submitted_at, imported_by, imported_at,
+			address_purpose
 		) VALUES (
 			$1,$2,$3,
 			$4,$5,$6,$7,$8,$9,$10,$11,
@@ -509,7 +510,8 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 			$28,$29,
 			$30,$31,$32,
 			$33,$34,$35,$36,
-			$37, now(), $38, now()
+			$37, now(), $38, now(),
+			$39
 		) RETURNING id`,
 		d["Vendor Name"], d["Record Type"], d["Vendor Tax Category"],
 		d["Address Type"], d["Address"], countryOr(d["Country"]), d["Province"], d["City"],
@@ -525,6 +527,7 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		// Masuk antrean verifikasi, bukan langsung disetujui — yang mengetik
 		// bukan yang memeriksa, apa pun jalur masuknya.
 		workflow.StatusSubmitted, staf,
+		strings.TrimSpace(d["Address Purpose"]),
 	).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -567,10 +570,28 @@ func simpanVendor(tx dbTx, row Row, staf string) (int, error) {
 		}
 		if _, err := tx.Exec(`
 			INSERT INTO vendor_contacts
-				(vendor_id, name, first_name, last_name, contact_type, email, phone, phone2, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+				(vendor_id, name, first_name, last_name, contact_type, email, phone, phone2, sort_order,
+				 department, job_title)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 			id, penuh, strings.TrimSpace(ct["First Name"]), strings.TrimSpace(ct["Last Name"]),
-			ct["Contact Type"], emailKontak(ct, d), ct["Phone"], ct["Phone 2"], i); err != nil {
+			ct["Contact Type"], emailKontak(ct, d), ct["Phone"], ct["Phone 2"], i,
+			strings.TrimSpace(ct["Department"]), strings.TrimSpace(ct["Job Title"])); err != nil {
+			return 0, err
+		}
+	}
+
+	// Alamat kedua dan seterusnya dari sheet Address. Alamat utamanya sudah
+	// tersimpan di kolom vendors di atas (lengkapiDariAnak menyalinnya ke sana),
+	// sama dengan formulir: vendor_addresses hanya memuat alamat tambahan.
+	for i := 1; i < len(row.Addresses); i++ {
+		a := row.Addresses[i]
+		if _, err := tx.Exec(`
+			INSERT INTO vendor_addresses
+				(vendor_id, address_type, address_purpose, country, province, city, district, village,
+				 postal_code, address, sort_order)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			id, a["Address Type"], strings.TrimSpace(a["Address Purpose"]), countryOr(a["Country"]),
+			a["Province"], a["City"], a["District"], a["Village"], a["Postal Code"], a["Address"], i-1); err != nil {
 			return 0, err
 		}
 	}
