@@ -115,7 +115,16 @@ func newFileKey(master []byte) (fileKey, error) {
 }
 
 // newKeyring menyusun kunci dari env. current kosong = enkripsi mati (nil, nil).
-func newKeyring(current string, old []string) (*keyring, error) {
+//
+// Entri kosong di old dibuang lebih dulu: FILE_ENCRYPTION_OLD_KEYS yang tidak
+// diisi dibaca strings.Split sebagai [""], bukan daftar kosong.
+func newKeyring(current string, oldRaw []string) (*keyring, error) {
+	var old []string
+	for _, o := range oldRaw {
+		if o = strings.TrimSpace(o); o != "" {
+			old = append(old, o)
+		}
+	}
 	if strings.TrimSpace(current) == "" {
 		if len(old) > 0 {
 			return nil, errors.New("FILE_ENCRYPTION_OLD_KEYS diisi tetapi FILE_ENCRYPTION_KEY kosong — " +
@@ -133,9 +142,6 @@ func newKeyring(current string, old []string) (*keyring, error) {
 	}
 	r := &keyring{current: cur, byID: map[[keyIDLen]byte]fileKey{cur.id: cur}}
 	for i, o := range old {
-		if strings.TrimSpace(o) == "" {
-			continue
-		}
 		b, err := parseKey(o)
 		if err != nil {
 			return nil, fmt.Errorf("FILE_ENCRYPTION_OLD_KEYS #%d: %w", i+1, err)

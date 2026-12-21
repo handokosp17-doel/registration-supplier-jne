@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -97,6 +98,14 @@ func TestBentukKunci(t *testing.T) {
 	}
 	if r, err := newKeyring("", nil); r != nil || err != nil {
 		t.Fatal("kunci kosong harus berarti enkripsi mati")
+	}
+	// Bentuk yang sebenarnya datang dari config saat kedua env kosong:
+	// strings.Split("", ",") = [""]. Pernah menghentikan backend produksi.
+	if r, err := newKeyring("", strings.Split("", ",")); r != nil || err != nil {
+		t.Fatalf("env kunci lama kosong harus berarti enkripsi mati: %v", err)
+	}
+	if r, err := newKeyring(kunciAcak(t), strings.Split(" , ", ",")); err != nil || len(r.byID) != 1 {
+		t.Fatalf("entri kosong di kunci lama harus dibuang: %v", err)
 	}
 	if _, err := newKeyring("", []string{kunciAcak(t)}); err == nil {
 		t.Fatal("kunci lama tanpa kunci aktif harus ditolak")
