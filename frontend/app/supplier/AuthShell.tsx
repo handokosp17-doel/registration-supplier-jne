@@ -9,6 +9,7 @@
 import Image from "next/image";
 import PublicNavbar from "@/components/PublicNavbar";
 import { useI18n } from "@/lib/i18n";
+import { translateAuthMessage } from "@/lib/authMessages";
 import PasswordField from "@/components/PasswordField";
 
 export default function AuthShell({
@@ -32,6 +33,9 @@ export default function AuthShell({
   /** Baris tautan di bawah kartu, mis. "Belum punya akun? Daftar". */
   footer?: React.ReactNode;
 }) {
+  // Pesan hijau dan merah sering datang dari server dalam Bahasa Indonesia.
+  // Diterjemahkan di sini, sekali, supaya tidak ada halaman yang lupa.
+  const tr = useI18n();
   return (
     <div className="flex min-h-screen flex-col bg-jne-bg">
       {/* Navbar yang sama dipakai beranda dan seluruh halaman autentikasi. */}
@@ -55,13 +59,13 @@ export default function AuthShell({
 
             {notice && (
               <div className="mb-4 rounded-lg border border-success-200 bg-success-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-success-800">
-                {notice}
+                {translateAuthMessage(notice, tr)}
               </div>
             )}
 
             {error && (
               <div className="mb-4 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-jne-red">
-                {error}
+                {translateAuthMessage(error, tr)}
                 {errorAction}
               </div>
             )}

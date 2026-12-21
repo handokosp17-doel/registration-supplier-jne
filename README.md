@@ -483,8 +483,8 @@ sebagai komentar di `backend/.env.example`.
 | `COOKIE_DOMAIN` | — | Domain cookie, misalnya `.vendor.jne.co.id`. Kosong = hanya host backend. |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | **ganti** | Akun superadmin bawaan. Backend memperingatkan bila password masih nilai contoh. |
 | `REVIEWER_PASSWORD` | **ganti** | Password awal akun `jne_<role>`. Kalau kosong, nilainya sama dengan `ADMIN_PASSWORD`. |
-| `STAFF_DEFAULT_PASSWORD` | **ganti** | Password awal akun yang dibuat superadmin. Wajib diganti pemiliknya saat login pertama. |
-| `STAFF_ACTIVATION_TTL_HOURS` | — | Masa berlaku tautan aktivasi staf, dalam jam. |
+| `STAFF_ACTIVATION_TTL_HOURS` | — | Masa berlaku tautan aktivasi staf, dalam jam. Di tautan itu pemiliknya membuat password sendiri (tidak ada lagi password default). |
+| `STAFF_PASSWORD_RESET_TTL_HOURS` | — | Masa berlaku tautan reset password staf yang dikirim superadmin, dalam jam (bawaan 24). |
 | `REVIEW_STAGES` | — | Tim verifikator, maksimal 3, misalnya `procurement,tax,treasury`. Isi `admin` bila satu orang memegang semua bagian. |
 
 **Akun supplier**
@@ -492,9 +492,10 @@ sebagai komentar di `backend/.env.example`.
 | Variabel | Produksi | Fungsi |
 | --- | --- | --- |
 | `REQUIRE_EMAIL_VERIFICATION` | `true` | Wajib memasukkan kode aktivasi sebelum bisa masuk. |
-| `EMAIL_VERIFICATION_TTL_MINUTES` | — | Umur kode aktivasi, dalam **menit**. (`EMAIL_VERIFICATION_TTL_HOURS` yang lama sudah tidak dibaca.) |
+| `EMAIL_VERIFICATION_TTL_MINUTES` | — | Umur kode aktivasi, dalam **menit**. Bawaan 10. (`EMAIL_VERIFICATION_TTL_HOURS` yang lama sudah tidak dibaca.) |
 | `VERIFICATION_RESEND_COOLDOWN_MINUTES` | — | Jeda minimum antar kirim ulang kode. |
 | `PASSWORD_RESET_TTL_HOURS` | — | Umur tautan reset password. |
+| `PASSWORD_RESET_COOLDOWN_MINUTES` | — | Jeda minimum antar email "Lupa password" untuk satu akun. Bawaan 2 menit. |
 | `MIN_PASSWORD_LENGTH` | — | Panjang password minimum. |
 | `ALLOWED_EMAIL_DOMAINS` | — | Batasi domain email pendaftar, dipisah koma. Kosong = semua domain boleh. |
 
@@ -855,11 +856,12 @@ Nilai status ada di `workflow/workflow.go`. Kolomnya adalah `vendors.status`.
 | Langkah | Frontend | API | Backend | Tabel |
 | --- | --- | --- | --- | --- |
 | Superadmin membuat akun staf | `app/internal/admin/page.tsx` | `POST /api/admin/users` | `admin/users.go` → `mailer/templates.go` (`StaffActivationEmail`) | `admin_users`, `email_outbox` |
-| Aktivasi lewat tautan email | `app/internal/activate/page.tsx` | `POST /api/auth/staff/activate` | `auth/staff_account.go` | `admin_users` |
+| Aktivasi lewat tautan email: pemilik membuat password sendiri | `app/internal/activate/page.tsx` | `GET /api/auth/staff/activation-info`, `POST /api/auth/staff/activate` | `auth/staff_account.go` | `admin_users` |
+| Staf lupa password: superadmin mengirim tautan reset (halaman yang sama) | `app/internal/admin/page.tsx` → `app/internal/activate/page.tsx` | `POST /api/admin/users/:id/password-link` | `admin/users.go` (`SendPasswordLink`) → `mailer/templates.go` (`StaffPasswordResetEmail`) | `admin_users`, `email_outbox` |
 | Masuk | `app/internal/login/page.tsx`, `lib/adminAuth.ts` | `POST /api/auth/login` | `auth/staff_handler.go`, `auth/throttle.go`, `auth/cookie.go` (cookie `jne_staff`) | `admin_users` |
 | Buka `/login` saat masih masuk → langsung ke dashboard | `app/internal/login/page.tsx`, `lib/useAuthGuard.ts` | `GET /api/auth/me` | `auth/staff_handler.go` | `admin_users` |
-| Wajib ganti password default | `app/internal/change-password/page.tsx` | `POST /api/auth/password` | `auth/staff_account.go` (`StaffPasswordGate`) | `admin_users` |
-| Sesi dicabut saat password, username, role, atau status aktif berubah | otomatis (diarahkan ke login) | setiap rute staf | `auth/staff_account.go` (`staffSessionValid`), `admin/users.go` | `admin_users.sessions_valid_after` |
+| Ganti password sendiri (dan wajib ganti untuk akun lama berpassword default) | `app/internal/change-password/page.tsx` | `POST /api/auth/password` | `auth/staff_account.go` (`StaffPasswordGate`) | `admin_users` |
+| Sesi dicabut saat logout, dan saat password, username, role, atau status aktif berubah | otomatis (diarahkan ke login) | setiap rute staf | `auth/staff_account.go` (`staffSessionValid`), `admin/users.go` | `admin_users.sessions_valid_after` |
 
 ### 3. Registrasi supplier (formulir bertahap)
 

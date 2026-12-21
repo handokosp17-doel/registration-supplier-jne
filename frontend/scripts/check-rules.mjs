@@ -871,7 +871,7 @@ SCAN.forEach(walk);
 // `unduhXlsx` ikut di daftar ini: ia pembungkus tipis di layar impor yang
 // meneruskan path-nya ke adminFetch. Diperiksa, bukan diasumsikan — lihat cek
 // "unduhXlsx meneruskan path ke adminFetch" di bawah.
-const PEMBUNGKUS = /(apiUrl|apiFetch|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx)\s*(<[^>]*>)?\s*\($/;
+const PEMBUNGKUS = /(apiUrl|apiFetch|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx|fetchJson)\s*(<[^>]*>)?\s*\($/;
 const liar = [];
 for (const f of semuaBerkas) {
   if (f.endsWith("lib/apiBase.ts")) continue;
@@ -896,6 +896,11 @@ for (const f of semuaBerkas) {
   }
 }
 cek("tidak ada panggilan /api yang melewati apiUrl", liar, []);
+// `fetchJson` di halaman aktivasi/reset staf: pembungkus apiFetch untuk dua
+// panggilan tanpa sesi (activation-info, activate).
+cek("fetchJson halaman aktivasi staf meneruskan path ke apiFetch",
+    /async function fetchJson<T>\(path: string, init\?: RequestInit\): Promise<T> \{\n  const res = await apiFetch\(path, init\);/.test(
+      fs.readFileSync("app/internal/activate/page.tsx", "utf8")), true);
 cek("unduhXlsx meneruskan path ke adminFetch",
     /const unduhXlsx = async \(path: string[\s\S]{0,200}await adminFetch\(path, init\)/.test(
         fs.readFileSync("app/internal/import/page.tsx", "utf8")), true);
@@ -1105,7 +1110,11 @@ cek("reset password berjenis reset", /SendAsyncKind\(to, KindReset/.test(tpl), t
 // Aktivasi akun staf ikut berjenis: tautan yang dikirim ulang menghanguskan
 // yang lama, jadi email lamanya pun tidak perlu terkirim lagi.
 cek("aktivasi akun staf berjenis staff activation", /SendAsyncKind\(to, KindStaffActivation/.test(tpl), true);
-cek("hanya tiga email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 3);
+// Tautan reset password staf memakai token aktivasi yang sama, jadi berjenis
+// sama: tautan baru menghanguskan email lama yang belum terkirim.
+cek("reset password staf berjenis staff activation",
+    /SendAsyncKind\(to, KindStaffActivation, "\[JNE\] Buat password baru Dashboard Staf"/.test(tpl), true);
+cek("hanya empat email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 4);
 cek("email lain tetap berdiri sendiri", (tpl.match(/\tSendAsync\(/g) ?? []).length > 5, true);
 
 // Enqueue lama harus tetap bekerja tanpa jenis — dipakai belasan template.
@@ -1785,7 +1794,7 @@ cek("tidak bisa menghapus akun sendiri", /Anda tidak bisa menghapus akun Anda se
 // Akun nonaktif tidak bisa login, dan penolakannya tidak membocorkan bahwa
 // usernamenya ada.
 cek("login membaca kolom active",
-    /SELECT password_hash, role, active,[\s\S]{0,80}FROM admin_users WHERE username = \$1/.test(
+    /SELECT (username, )?password_hash, role, active,[\s\S]{0,80}FROM admin_users WHERE (lower\(username\) = lower\(\$1\)|username = \$1)/.test(
       fs.readFileSync("../backend/internal/auth/store.go", "utf8")), true);
 cek("akun nonaktif ditolak dengan pesan password salah",
     /if !staff\.Active \{[\s\S]{0,300}httpx\.Unauthorized\(c, "Username atau password salah"\)/.test(
@@ -3026,7 +3035,7 @@ cek("retry_after ikut terbaca dari jawaban error", /data\.retry_after/.test(auth
 // Umur kode disebut dari setelan server, bukan diketik tetap di layar.
 cek("umur kode dibaca dari server",
     /verification_ttl_minutes": int\(cfg\.VendorAccount\.VerificationTTL\.Minutes\(\)\)/.test(vhCool) &&
-    /options\?\.verification_ttl_minutes \?\? 2/.test(aktivasiCool), true);
+    /options\?\.verification_ttl_minutes \?\? 10/.test(aktivasiCool), true);
 
 // ─── Reset password ────────────────────────────────────────────────────────
 console.log("\nReset password:");
@@ -3072,13 +3081,69 @@ cek("hanya tautan yang masih berlaku yang dijawab",
 cek("halaman membacanya saat dibuka", /resetTokenInfo\(token\)/.test(resetTsx), true);
 cek("emailnya ditampilkan di atas formulir",
     /Password yang diubah adalah milik akun:/.test(resetTsx), true);
-cek("gagal membacanya tidak mengosongkan halaman",
-    /\.catch\(\(\) => \{\n\s*\/\* Tautan tak berlaku diberitahukan saat menyimpan/.test(resetTsx), true);
+// Tautan yang tidak berlaku diberitahukan saat halaman dibuka, bukan setelah
+// password diketik dua kali. Halaman penggantinya punya jalan ke tautan baru,
+// dan gagal jaringan tidak dianggap "tautan tidak berlaku".
+cek("tautan tak berlaku diberitahukan saat dibuka",
+    /if \(alive && err instanceof AuthError\) setInvalidLink\(err\.message\)/.test(resetTsx), true);
+cek("halaman tautan tak berlaku menawarkan tautan baru",
+    /if \(!token \|\| invalidLink\) \{[\s\S]*?href="\/supplier\/forgot-password"/.test(resetTsx), true);
+cek("syarat panjang password dibaca dari server, bukan angka tetap",
+    /Minimal 8 karakter/.test(resetTsx), false);
 
 // Tautannya dihanguskan dalam statement yang sama dengan pemasangan password:
 // dua statement terpisah membuka celah dua permintaan bersamaan sama-sama lolos.
 cek("tautan hangus bersamaan dengan password dipasang",
-    /SET password_hash = \$2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE\n\t\tWHERE reset_token = \$1 AND reset_expires_at > now\(\)/.test(storeReset), true);
+    /SET password_hash = \$2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE,\n\t\t    must_change_password = FALSE, sessions_valid_after = now\(\)\n\t\tWHERE reset_token = \$1 AND reset_expires_at > now\(\)/.test(storeReset), true);
+
+// ─── Lupa password & email ─────────────────────────────────────────────────
+console.log("\nLupa password & format email:");
+{
+  const vh = fs.readFileSync("../backend/internal/auth/vendor_handler.go", "utf8");
+  const st = fs.readFileSync("../backend/internal/auth/store.go", "utf8");
+  const mig = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const cfg = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const lupa = fs.readFileSync("app/supplier/forgot-password/page.tsx", "utf8");
+  const shell = fs.readFileSync("app/supplier/AuthShell.tsx", "utf8");
+  const forgot = /func VendorForgotPassword\(c \*gin\.Context\) \{[\s\S]*?\n\}/.exec(vh)?.[0] ?? "";
+
+  // Jawabannya sama untuk email terdaftar maupun tidak, jadi kalimatnya harus
+  // bersyarat. "Sudah dikirim ke email Anda" adalah kebohongan bagi email yang
+  // belum terdaftar.
+  cek("jawaban lupa password bersyarat", /"Jika email ini terdaftar, kami sudah mengirim tautan/.test(forgot), true);
+  cek("tidak ada lagi klaim 'sudah dikirim' tanpa syarat",
+      /Tautan reset password sudah dikirim ke email Anda/.test(vh), false);
+  cek("format email ditolak lebih dulu", /if err := validateEmailFormat\(email\); err != nil \{/.test(forgot), true);
+
+  // Jeda antar email reset: tanpa jeda, satu alamat bisa dibanjiri dan setiap
+  // permintaan baru mematikan tautan di email sebelumnya.
+  cek("waktu kirim tautan punya kolomnya sendiri",
+      /ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_sent_at TIMESTAMPTZ;/.test(mig), true);
+  cek("kolomnya diisi setiap tautan dikirim", /reset_sent_at = now\(\)/.test(st), true);
+  cek("jeda reset punya setelannya sendiri",
+      /ResetCooldown:\s+envMinutes\("PASSWORD_RESET_COOLDOWN_MINUTES", 2\*time\.Minute\)/.test(cfg), true);
+  cek("selama jeda tidak ada tautan baru",
+      /sisa, err := resetCooldownLeft\(account\.ID, cfg\.ResetCooldown\)[\s\S]*?if sisa > 0 \{\n\t\thttpx\.OK\(c, reply\)/.test(forgot), true);
+  cek("jawaban selama jeda sama dengan biasanya (tidak 429)", /TooManyRequests/.test(forgot), false);
+  cek("tombolnya ditahan selama jeda", /<SubmitButton busy=\{busy\} disabled=\{cooldown > 0\}>/.test(lupa), true);
+
+  // Satu alamat polos. Bentuk "Nama <email>" sempat tersimpan apa adanya,
+  // tidak bisa dikirimi email, dan melewati pemeriksaan email ganda.
+  cek("email berlabel ditolak", /addr\.Name != "" \|\| addr\.Address != email/.test(vh), true);
+  cek("domain tanpa titik ditolak", /!strings\.Contains\(host, "\."\)/.test(vh), true);
+  cek("password berspasi di tepi ditolak", /strings\.TrimSpace\(password\) != password/.test(vh), true);
+
+  // Jeda kirim ulang berlaku sejak kode PERTAMA.
+  cek("kode pertama ikut mencatat waktu kirimnya",
+      /INSERT INTO vendor_users \(email, name, password_hash, email_verified, verify_token, verify_expires_at, verify_sent_at\)/.test(st), true);
+  // Kode yang hangus karena salah lima kali tidak boleh disebut "kedaluwarsa".
+  cek("jatah percobaan diperiksa sebelum kodenya",
+      st.indexOf("if attempts >= maxVerifyAttempts {") < st.indexOf("if !storedCode.Valid || storedCode.String == \"\" {"), true);
+
+  // Pesan server diterjemahkan di satu tempat untuk semua halaman autentikasi.
+  cek("kotak pesan menerjemahkan pesan server",
+      /translateAuthMessage\(error, tr\)/.test(shell) && /translateAuthMessage\(notice, tr\)/.test(shell), true);
+}
 
 // ─── Cara dokumen ditampilkan ──────────────────────────────────────────────
 console.log("\nTampilan dokumen menurut jenisnya:");
@@ -3217,9 +3282,11 @@ cek("tombol Daftar tidak dimatikan sendiri", /<SubmitButton busy=\{busy\}>\{t\("
 cek("kolom konfirmasi tidak ditandai merah sambil diketik",
     /invalid=\{mismatch\}/.test(regTsx), false);
 
-// Kode aktivasi: enam angka tidak pantas hidup berjam-jam.
-cek("masa berlaku kode dua menit",
-    /VerificationTTL: envMinutes\("EMAIL_VERIFICATION_TTL_MINUTES", 2\*time\.Minute\)/.test(cfgAuth), true);
+// Kode aktivasi: enam angka tidak pantas hidup berjam-jam, tetapi dua menit
+// terlalu pendek untuk email yang terlambat (pengiriman ulang mailer baru
+// berjalan semenit kemudian). Penebakan ditutup batas 5 kali salah per kode.
+cek("masa berlaku kode sepuluh menit",
+    /VerificationTTL: envMinutes\("EMAIL_VERIFICATION_TTL_MINUTES", 10\*time\.Minute\)/.test(cfgAuth), true);
 cek("variabel jam yang lama diperingatkan, bukan diabaikan diam-diam",
     /os\.Getenv\("EMAIL_VERIFICATION_TTL_HOURS"\) != ""/.test(cfgAuth), true);
 // Hanya badan VerifyEmail yang diperiksa. Email reset password memang masih
@@ -3252,7 +3319,9 @@ cek("layar aktivasi menyediakan tombolnya", /err\.action === "resend"/.test(akti
 // Dua pembatas yang berbeda, dan keduanya memang diperlukan: satu menjaga satu
 // akun dari ditebak, satu lagi menjaga seluruh sistem dari satu sumber.
 cek("maksimal 5 percobaan per akun", /const maxVerifyAttempts = 5/.test(storeAuth), true);
-cek("maksimal 20 percobaan per IP", /maxFailPerIP     = 20/.test(throttleGo), true);
+// Per IP sengaja longgar: satu kantor sering keluar lewat satu IP, dan batas
+// 20 membuat beberapa orang yang salah ketik mengunci login seluruh kantor.
+cek("maksimal 100 percobaan per IP", /maxFailPerIP     = 100/.test(throttleGo), true);
 cek("jendelanya 15 menit", /throttleWindow   = 15 \* time\.Minute/.test(throttleGo), true);
 cek("percobaan verifikasi ikut dihitung",
     /BlockedFor\(ip, "verify:"\+email\)/.test(vhGo) && /RecordFailure\(ip, "verify:"\+email\)/.test(vhGo), true);
@@ -3646,8 +3715,17 @@ cek("ikut terbaca di setiap pembacaan akun",
 // Tandanya dibaca per permintaan, bukan dititipkan di token: token yang terbit
 // sebelum passwordnya diganti akan terus berkata "wajib ganti".
 cek("tandanya dibaca dari database, bukan dari token",
-    /SELECT must_change_password FROM vendor_users WHERE id = \$1/.test(akunGo), true);
-cek("gerbangnya memasang MustChangePassword", /MustChangePassword\(VendorID\(c\)\)/.test(midAkun), true);
+    /SELECT must_change_password,\n\s+COALESCE\(FLOOR\(EXTRACT\(EPOCH FROM sessions_valid_after\)\), 0\)::bigint\n\s+FROM vendor_users WHERE id = \$1/.test(storeAkun), true);
+// Gerbangnya sekaligus memeriksa sesi: token yang terbit sebelum password
+// diganti atau direset ditolak di SEMUA rute, termasuk dua rute bebas.
+cek("gerbangnya memeriksa sesi dan tanda wajib ganti",
+    /wajib, ok, err := vendorSessionValid\(VendorID\(c\), c\.GetInt64\(ctxIat\)\)/.test(midAkun), true);
+cek("sesi diperiksa sebelum rute bebas diloloskan",
+    midAkun.indexOf("vendorSessionValid(VendorID(c)") < midAkun.indexOf("if bebas[c.FullPath()] {"), true);
+cek("sesi yang ditolak ikut dibuang cookie-nya",
+    /clearSession\(c, KindVendor\)\n\t\t\thttpx\.AbortUnauthorized\(c\)/.test(midAkun), true);
+cek("ganti password mengakhiri sesi lain",
+    /must_change_password = FALSE, reset_token = NULL, reset_expires_at = NULL,\n\t\t       sessions_valid_after = now\(\)/.test(akunGo), true);
 cek("gerbangnya terpasang di seluruh rute supplier",
     /auth\.VendorOnly\(\), auth\.VendorPasswordGate\(\)/.test(routerAkun), true);
 // Dua jalan keluar, tidak lebih: melihat diri sendiri, dan mengganti password.

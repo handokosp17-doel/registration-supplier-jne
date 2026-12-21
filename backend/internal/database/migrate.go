@@ -82,6 +82,25 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NO
 -- sebelum kedaluwarsa.
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ;
 
+-- Akun bawaan (ADMIN_USERNAME dan jne_<role>) yang PERNAH dibuat seeding.
+-- Seeding hanya membuat nama yang belum tercatat di sini, jadi akun bawaan yang
+-- diganti nama atau dihapus superadmin tidak lahir kembali saat restart.
+CREATE TABLE IF NOT EXISTS seeded_staff_accounts (
+	username TEXT PRIMARY KEY,
+	seeded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Akun staf tidak lagi memakai password default bersama: pemiliknya membuat
+-- password sendiri di halaman aktivasi. Akun lama yang sudah diaktivasi tetapi
+-- masih memakai password default itu bisa didahului rekan yang tahu nilainya,
+-- jadi aktivasinya dibatalkan: superadmin mengirim ulang tautan, dan
+-- pemiliknya membuat password sendiri lewat tautan itu. Hanya mengenai akun
+-- lama; akun baru tidak pernah lahir dengan must_change_password.
+UPDATE admin_users
+   SET activated = FALSE, activation_token = NULL, activation_expires_at = NULL,
+       must_change_password = FALSE, sessions_valid_after = now()
+ WHERE must_change_password AND activated;
+
 -- Akun supplier, dibuat lewat pendaftaran email+password atau oleh tim internal.
 CREATE TABLE IF NOT EXISTS vendor_users (
 	id SERIAL PRIMARY KEY,
@@ -99,8 +118,8 @@ ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_expires_at TIMESTAMPTZ;
 -- Kapan kode terakhir dikirim. Dipakai menegakkan jeda antar pengiriman.
 --
--- Disimpan sendiri, tidak diturunkan dari verify_expires_at: keduanya kebetulan
--- sama-sama dua menit sekarang, tetapi keduanya menjawab pertanyaan berbeda
+-- Disimpan sendiri, tidak diturunkan dari verify_expires_at: keduanya
+-- sama-sama hitungan menit, tetapi keduanya menjawab pertanyaan berbeda
 -- (berapa lama kode berlaku vs berapa lama harus menunggu sebelum minta lagi)
 -- dan mengubah salah satunya tidak boleh diam-diam mengubah yang lain.
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;
@@ -118,6 +137,14 @@ ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS verify_attempts INT NOT NULL D
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ;
+-- Kapan tautan reset terakhir dikirim. Dipakai menegakkan jeda antar
+-- permintaan "Lupa password": tanpa jeda, satu alamat bisa dibanjiri email,
+-- dan setiap permintaan baru mematikan tautan di email sebelumnya.
+ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_sent_at TIMESTAMPTZ;
+-- Sesi supplier yang terbit sebelum waktu ini ditolak. Diisi saat password
+-- diganti atau direset, supaya sesi yang mungkin sudah dicuri ikut berakhir,
+-- sama seperti admin_users.sessions_valid_after untuk staf.
+ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ;
 
 -- Sisa login Google, yang sudah dihapus. Akun yang dulu dibuat lewat Google
 -- tetap ada (dicocokkan lewat email) dan membuat password lewat "Lupa password".

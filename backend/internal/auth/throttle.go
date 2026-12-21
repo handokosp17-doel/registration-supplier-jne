@@ -2,11 +2,18 @@ package auth
 
 // Pembatas percobaan login (sliding window in-memory).
 //
-//	per IP          : maks 20 percobaan gagal / 15 menit
+//	per IP          : maks 100 percobaan gagal / 15 menit
 //	per IP+identitas: maks 5 percobaan gagal / 15 menit
 //
+// Batas per IP sengaja longgar. Satu kantor sering keluar ke internet lewat
+// satu IP, dan batas 20 membuat beberapa orang yang salah ketik sudah cukup
+// untuk mengunci login seluruh kantor selama 15 menit. Batas per orang (5)
+// yang menjaga satu akun dari penebakan; batas per IP hanya menahan satu
+// sumber yang mencoba ratusan akun sekaligus.
+//
 // Cukup untuk satu instance backend. Bila nanti di-scale ke banyak instance,
-// bagian ini yang perlu dipindah ke Redis.
+// bagian ini yang perlu dipindah ke Redis. Hitungannya hilang saat backend
+// restart atau deploy ulang.
 
 import (
 	"sync"
@@ -15,7 +22,7 @@ import (
 
 const (
 	throttleWindow   = 15 * time.Minute
-	maxFailPerIP     = 20
+	maxFailPerIP     = 100
 	maxFailPerPerson = 5
 )
 

@@ -77,8 +77,11 @@ func registerPublicRoutes(r *gin.Engine) {
 	// Login staf JNE
 	r.POST("/api/auth/login", auth.StaffLogin)
 	// Aktivasi akun staf baru — dibuka dari tautan di email, belum ada sesi.
+	// Tautan yang sama dipakai untuk aktivasi dan untuk reset password yang
+	// dikirim superadmin: pemiliknya membuat password sendiri di sana.
+	r.GET("/api/auth/staff/activation-info", auth.StaffActivationInfo)
 	r.POST("/api/auth/staff/activate", auth.StaffActivate)
-	// Keluar: menghapus cookie sesi staf & supplier.
+	// Keluar: menghapus cookie sesi staf & supplier dan mencabut sesinya.
 	r.POST("/api/auth/logout", auth.Logout)
 
 	// Akun supplier — email + password
@@ -255,6 +258,7 @@ func registerAdminRoutes(g *gin.RouterGroup) {
 	a.PUT("/users/:id", admin.UpdateUser)
 	a.DELETE("/users/:id", admin.DeleteUser)
 	a.POST("/users/:id/activation", admin.ResendActivation)
+	a.POST("/users/:id/password-link", admin.SendPasswordLink)
 
 	// Data pajak yang dilihat supplier saat memilih objek pajak. DELETE-nya
 	// menolak baris yang masih ditunjuk registrasi — lihat admin.deleteRef.

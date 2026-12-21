@@ -1,16 +1,17 @@
 package auth
 
-// Aktivasi dan ganti password akun staf JNE.
+// Aktivasi, reset, dan ganti password akun staf JNE.
 //
-// Akun yang dibuat superadmin lahir dengan password default yang sama untuk
-// semua orang (STAFF_DEFAULT_PASSWORD). Karena nilainya diketahui banyak
-// orang, dua penjaga dipasang:
+// Akun yang dibuat superadmin lahir tanpa password yang bisa dipakai. Tautan di
+// email pemiliknya membuka halaman tempat ia membuat passwordnya sendiri —
+// tautan yang sama dipakai untuk aktivasi dan untuk reset password yang
+// dikirim superadmin. Tautan itu hanya ada di inbox pemiliknya, jadi rekan
+// yang tahu username-nya tidak bisa mendahului.
 //
-//   1. Akunnya belum bisa dipakai masuk sebelum tautan aktivasi di emailnya
-//      dibuka. Tautan itu hanya ada di inbox pemiliknya, jadi mengetahui
-//      username dan password default saja tidak cukup.
-//   2. Sesudah masuk pertama kali, seluruh rute staf ditolak sampai password
-//      default itu diganti (lihat StaffPasswordGate).
+// Dulu akun baru lahir dengan password default bersama (STAFF_DEFAULT_PASSWORD)
+// yang wajib diganti saat masuk pertama. Sesudah aktivasi, siapa pun yang tahu
+// nilainya bisa masuk lebih dulu dan menggantinya. Tanda must_change_password
+// dan StaffPasswordGate tetap ada untuk akun-akun dari masa itu.
 
 import (
 	"database/sql"
@@ -27,8 +28,14 @@ import (
 	"backend/internal/httpx"
 )
 
-// ErrAlreadyActivated: akunnya sudah aktif, tautan baru tidak diperlukan.
+// ErrAlreadyActivated: akunnya sudah aktif, tautan aktivasi tidak diperlukan.
 var ErrAlreadyActivated = errors.New("akun sudah diaktivasi")
+
+// ErrNotActivated: akunnya belum aktif — yang dikirim tautan aktivasi, bukan reset.
+var ErrNotActivated = errors.New("akun belum diaktivasi")
+
+// ErrInactive: akunnya dinonaktifkan superadmin.
+var ErrInactive = errors.New("akun nonaktif")
 
 // IssueStaffActivation menerbitkan tautan aktivasi baru untuk akun staf yang
 // belum aktif, dan mengembalikan tokennya. Token lama ikut hangus karena
@@ -56,30 +63,118 @@ func IssueStaffActivation(id int) (string, error) {
 	return token, nil
 }
 
-type staffActivateInput struct {
-	Token string `json:"token" binding:"required"`
+// IssueStaffPasswordLink menerbitkan tautan reset password untuk akun staf
+// yang sudah aktif. Password lamanya tetap berlaku sampai tautan ini dipakai —
+// staf yang ternyata ingat passwordnya tidak dirugikan oleh tautan yang tidak
+// ia buka.
+func IssueStaffPasswordLink(id int) (string, error) {
+	token := randomToken()
+	var active, activated bool
+	err := database.DB.QueryRow(`
+		UPDATE admin_users
+		   SET activation_token = CASE WHEN activated AND active THEN $1 ELSE activation_token END,
+		       activation_expires_at = CASE WHEN activated AND active THEN now() + $2::interval
+		                                    ELSE activation_expires_at END
+		 WHERE id = $3
+		RETURNING active, activated`,
+		token, intervalOf(config.Get().Accounts.PasswordLinkTTL), id).Scan(&active, &activated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if !active {
+		return "", ErrInactive
+	}
+	if !activated {
+		return "", ErrNotActivated
+	}
+	return token, nil
 }
 
-// POST /api/auth/staff/activate
+const staffLinkInvalid = "Tautan ini tidak berlaku, sudah dipakai, atau sudah kedaluwarsa. " +
+	"Minta admin mengirim tautan baru."
+
+// GET /api/auth/staff/activation-info?token=
 //
-// Token dihanguskan di statement yang sama dengan pengaktifannya, supaya satu
-// tautan tidak bisa dipakai dua kali oleh dua permintaan yang datang bersamaan.
+// Dipanggil saat halaman tautan dibuka, supaya tautan yang mati diberitahukan
+// sebelum password diketik — dan supaya halamannya tahu ini aktivasi atau
+// reset.
+func StaffActivationInfo(c *gin.Context) {
+	var username string
+	var activated bool
+	err := database.DB.QueryRow(`
+		SELECT username, activated FROM admin_users
+		 WHERE activation_token = $1 AND activation_expires_at > now() AND active`,
+		strings.TrimSpace(c.Query("token"))).Scan(&username, &activated)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpx.BadRequest(c, staffLinkInvalid)
+		return
+	}
+	if err != nil {
+		httpx.Internal(c, "auth.StaffActivationInfo", err)
+		return
+	}
+	httpx.OK(c, gin.H{"username": username, "purpose": linkPurpose(activated)})
+}
+
+func linkPurpose(activated bool) string {
+	if activated {
+		return "reset"
+	}
+	return "activate"
+}
+
+type staffActivateInput struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+// POST /api/auth/staff/activate — membuat password lewat tautan dari email,
+// untuk aktivasi akun baru maupun reset password.
+//
+// Token dihanguskan di statement yang sama dengan penyimpanan passwordnya,
+// supaya satu tautan tidak bisa dipakai dua kali oleh dua permintaan yang
+// datang bersamaan. Sesi lain ikut dicabut: reset biasanya diminta karena
+// passwordnya hilang, dan siapa pun yang masih memegang sesi lama tidak boleh
+// terus masuk.
 func StaffActivate(c *gin.Context) {
 	var in staffActivateInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		httpx.BadRequest(c, "Tautan aktivasi tidak lengkap.")
+	if err := c.ShouldBindJSON(&in); err != nil || strings.TrimSpace(in.Token) == "" {
+		httpx.BadRequest(c, "Tautan tidak lengkap. Buka tautan langsung dari email Anda.")
+		return
+	}
+	if in.Password == "" {
+		httpx.BadRequest(c, "Password baru wajib diisi")
+		return
+	}
+	if err := validatePassword(in.Password); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		httpx.Internal(c, "auth.StaffActivate/hash", err)
 		return
 	}
 
 	var username string
-	err := database.DB.QueryRow(`
-		UPDATE admin_users
-		   SET activated = TRUE, activation_token = NULL, activation_expires_at = NULL
-		 WHERE activation_token = $1 AND activation_expires_at > now() AND NOT activated
-		RETURNING username`, strings.TrimSpace(in.Token)).Scan(&username)
+	var wasActivated bool
+	err = database.DB.QueryRow(`
+		WITH akun AS (
+			SELECT id, activated FROM admin_users
+			 WHERE activation_token = $1 AND activation_expires_at > now() AND active
+			   FOR UPDATE
+		)
+		UPDATE admin_users a
+		   SET password_hash = $2, activated = TRUE, must_change_password = FALSE,
+		       activation_token = NULL, activation_expires_at = NULL, sessions_valid_after = now()
+		  FROM akun WHERE a.id = akun.id
+		RETURNING a.username, akun.activated`, strings.TrimSpace(in.Token), string(hash)).
+		Scan(&username, &wasActivated)
 	if errors.Is(err, sql.ErrNoRows) {
-		httpx.BadRequest(c, "Tautan aktivasi tidak berlaku atau sudah kedaluwarsa. "+
-			"Minta admin mengirim ulang tautan aktivasi.")
+		httpx.BadRequest(c, staffLinkInvalid)
 		return
 	}
 	if err != nil {
@@ -88,8 +183,13 @@ func StaffActivate(c *gin.Context) {
 	}
 
 	httpx.AuditActor(c, username)
-	log.Printf("akun staf diaktivasi: user=%q", username)
-	httpx.OK(c, gin.H{"username": username, "message": "Akun Anda sudah aktif. Silakan masuk."})
+	purpose := linkPurpose(wasActivated)
+	log.Printf("password staf dibuat lewat tautan (%s): user=%q", purpose, username)
+	msg := "Akun Anda sudah aktif. Silakan masuk dengan password yang baru Anda buat."
+	if wasActivated {
+		msg = "Password baru Anda sudah disimpan. Silakan masuk."
+	}
+	httpx.OK(c, gin.H{"username": username, "purpose": purpose, "message": msg})
 }
 
 // staffMustChangePassword dibaca per permintaan, bukan dari token — alasannya
@@ -184,7 +284,7 @@ func StaffPasswordGate() gin.HandlerFunc {
 func StaffChangePassword(c *gin.Context) {
 	var in changePasswordInput
 	if err := c.ShouldBindJSON(&in); err != nil {
-		httpx.BadRequest(c, "Password lama dan password baru wajib diisi")
+		httpx.BadRequest(c, "Password saat ini dan password baru wajib diisi")
 		return
 	}
 	if err := validatePassword(in.NewPassword); err != nil {
@@ -203,14 +303,11 @@ func StaffChangePassword(c *gin.Context) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(staff.PasswordHash), []byte(in.CurrentPassword)) != nil {
-		httpx.BadRequest(c, "Password lama yang Anda masukkan salah.")
+		httpx.BadRequest(c, "Password saat ini yang Anda masukkan salah.")
 		return
 	}
-	// Password default dikenal semua orang yang pernah dibuatkan akun, jadi
-	// "menggantinya" kembali ke nilai itu sama saja tidak mengganti.
-	if bcrypt.CompareHashAndPassword([]byte(staff.PasswordHash), []byte(in.NewPassword)) == nil ||
-		in.NewPassword == config.Get().Accounts.DefaultPassword {
-		httpx.BadRequest(c, "Password baru tidak boleh sama dengan password lama atau password default.")
+	if bcrypt.CompareHashAndPassword([]byte(staff.PasswordHash), []byte(in.NewPassword)) == nil {
+		httpx.BadRequest(c, "Password baru harus berbeda dari password saat ini.")
 		return
 	}
 

@@ -18,6 +18,7 @@ package auth
 // CORS, yang ditolak untuk origin di luar ALLOWED_ORIGIN.
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -111,18 +112,38 @@ func tokenFrom(c *gin.Context, kind string) string {
 	return v
 }
 
-// Logout — POST /api/auth/logout. Menghapus kedua cookie sesi.
+// Logout — POST /api/auth/logout. Menghapus kedua cookie sesi, dan mencabut
+// sesi akun itu di server.
 //
-// Token bersifat stateless, jadi yang bisa dilakukan server adalah membuang
-// cookie-nya dari peramban; token yang sempat tersalin di tempat lain tetap
-// berlaku sampai kedaluwarsa (4 jam staf, 12 jam supplier).
+// Token bersifat stateless: membuang cookie dari peramban saja tidak cukup,
+// karena salinannya (komputer bersama, cookie yang tercuri) tetap berlaku
+// sampai kedaluwarsa — 4 jam staf, 12 jam supplier. Karena itu sessions_valid_after
+// akun ini dimajukan. Akibatnya keluar di satu perangkat ikut mengeluarkan
+// perangkat lain; untuk portal yang dipakai dari komputer kantor bersama, itu
+// harga yang wajar.
+//
+// Pencabutan hanya dilakukan bila sesinya masih sah menurut akunnya. Token
+// lama yang sudah dicabut tidak boleh bisa dipakai untuk mengeluarkan
+// pemilik akun dari sesinya yang baru.
 func Logout(c *gin.Context) {
 	// Siapa yang keluar dicatat audit log; rute ini publik, jadi identitasnya
 	// dibaca dari cookie yang sebentar lagi dihapus.
-	for _, kind := range []string{KindStaff, KindVendor} {
-		if cl, ok := Verify(tokenFrom(c, kind), kind); ok {
-			httpx.AuditActor(c, cl.Sub)
-			httpx.AuditNote(c, "jenis", kind)
+	if cl, ok := Verify(tokenFrom(c, KindStaff), KindStaff); ok {
+		httpx.AuditActor(c, cl.Sub)
+		httpx.AuditNote(c, "jenis", KindStaff)
+		if _, sah, err := staffSessionValid(cl.Sub, cl.Role, cl.Iat); err == nil && sah {
+			if err := revokeStaffSessions(cl.Sub); err != nil {
+				log.Printf("logout staf: gagal mencabut sesi %q: %v", cl.Sub, err)
+			}
+		}
+	}
+	if cl, ok := Verify(tokenFrom(c, KindVendor), KindVendor); ok {
+		httpx.AuditActor(c, cl.Sub)
+		httpx.AuditNote(c, "jenis", KindVendor)
+		if _, sah, err := vendorSessionValid(cl.UID, cl.Iat); err == nil && sah {
+			if err := revokeVendorSessions(cl.UID); err != nil {
+				log.Printf("logout supplier: gagal mencabut sesi id=%d: %v", cl.UID, err)
+			}
 		}
 	}
 	clearSession(c, KindStaff)

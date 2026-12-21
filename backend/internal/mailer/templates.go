@@ -128,11 +128,10 @@ Kalau Anda tidak meminta ini, abaikan email ini — password lama Anda tetap ber
 // StaffActivationEmail dikirim saat superadmin menambahkan akun staf baru, dan
 // lagi setiap kali ia menekan "Kirim ulang aktivasi".
 //
-// Password defaultnya ikut ditulis karena memang itu yang dipakai untuk login
-// pertama. Yang membuatnya aman dikirim: akun belum bisa dipakai sebelum
-// tautan aktivasinya dibuka — dan tautan itu hanya ada di inbox ini — lalu
-// pada login pertama pemiliknya wajib mengganti password tersebut.
-func StaffActivationEmail(to, username, roleLabel, password, link string) {
+// Tidak ada password di email ini. Pemiliknya membuat passwordnya sendiri di
+// halaman yang dibuka tautan ini — tautan itu hanya ada di inbox ini, jadi
+// rekan yang tahu username-nya tidak bisa mendahului pemiliknya.
+func StaffActivationEmail(to, username, roleLabel, link string) {
 	hours := int(config.Get().Accounts.ActivationTTL.Hours())
 
 	body := fmt.Sprintf(`Halo,
@@ -141,22 +140,45 @@ Admin sudah membuatkan akun Dashboard Staf JNE untuk Anda.
 
         Username : %s
         Role     : %s
-        Password : %s
 
-Langkah berikutnya:
-
-1. Aktifkan akun lewat tautan ini (berlaku %d jam, sekali pakai):
+Aktifkan akun dan buat password Anda sendiri lewat tautan ini
+(berlaku %d jam, sekali pakai):
 
 %s
 
-2. Masuk dengan username dan password di atas.
-3. Anda akan langsung diminta membuat password sendiri.
+Sesudah itu, masuk dengan username di atas dan password yang Anda buat.
 
 Kalau Anda merasa tidak seharusnya menerima email ini, abaikan saja dan beri
 tahu admin — akun yang tidak diaktivasi tidak bisa dipakai masuk.%s`,
-		username, roleLabel, password, hours, link, signature)
+		username, roleLabel, hours, link, signature)
 
+	// Jenisnya sama dengan email reset password staf: keduanya menimpa token
+	// yang sama, jadi yang lebih baru membatalkan yang belum terkirim.
 	SendAsyncKind(to, KindStaffActivation, "[JNE] Aktivasi akun Dashboard Staf", body)
+}
+
+// StaffPasswordResetEmail dikirim saat superadmin menekan "Kirim tautan reset
+// password" untuk staf yang lupa passwordnya. Superadmin tidak pernah melihat
+// atau menetapkan password orang lain; ia hanya mengirim tautan ini.
+func StaffPasswordResetEmail(to, username, link string) {
+	hours := int(config.Get().Accounts.PasswordLinkTTL.Hours())
+
+	body := fmt.Sprintf(`Halo,
+
+Admin mengirimkan tautan untuk membuat password baru akun Dashboard Staf JNE
+Anda (username: %s).
+
+Buat password baru lewat tautan ini (berlaku %d jam, sekali pakai):
+
+%s
+
+Password lama Anda tetap berlaku sampai password baru disimpan. Sesudah itu,
+semua sesi yang masih terbuka di perangkat lain ikut berakhir.
+
+Kalau Anda tidak meminta ini, abaikan email ini dan beri tahu admin.%s`,
+		username, hours, link, signature)
+
+	SendAsyncKind(to, KindStaffActivation, "[JNE] Buat password baru Dashboard Staf", body)
 }
 
 // ================= Status registrasi =================

@@ -6,6 +6,7 @@ package auth
 // auth.Role(c), atau auth.VendorID(c).
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -42,6 +43,10 @@ func VendorOnly() gin.HandlerFunc {
 // Yang tetap lolos hanya dua: membaca profil sendiri (layar ganti password
 // perlu tahu siapa yang masuk) dan mengganti passwordnya. Begitu diganti,
 // tandanya padam dan permintaan berikutnya lewat seperti biasa.
+//
+// Sebelum itu, setiap sesi diperiksa ulang ke akunnya (vendorSessionValid):
+// sesi yang terbit sebelum password terakhir diganti atau direset ditolak di
+// SEMUA rute, termasuk dua rute bebas di atas.
 func VendorPasswordGate() gin.HandlerFunc {
 	// Dibandingkan dengan path penuh, bukan akhiran: "/api/vendor/password"
 	// harus lolos, tetapi "/api/vendors/7/documents/vendor/password" — bila
@@ -52,17 +57,23 @@ func VendorPasswordGate() gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		if bebas[c.FullPath()] {
-			c.Next()
-			return
-		}
-		wajib, err := MustChangePassword(VendorID(c))
-		if err != nil {
-			// Gagal membaca tandanya berarti kita tidak tahu. Yang tidak
+		wajib, ok, err := vendorSessionValid(VendorID(c), c.GetInt64(ctxIat))
+		if err != nil || !ok {
+			// Gagal membaca akunnya berarti kita tidak tahu. Yang tidak
 			// diketahui diperlakukan sebagai "belum boleh", bukan "boleh":
 			// menahan akun yang sebenarnya sudah beres hanya merepotkan,
 			// meloloskan yang belum beres membuka pintu yang sengaja dikunci.
+			// Cookie-nya dibuang supaya peramban tidak terus mengirim token
+			// yang sudah mati.
+			if err != nil {
+				log.Printf("periksa sesi supplier gagal: id=%d: %v", VendorID(c), err)
+			}
+			clearSession(c, KindVendor)
 			httpx.AbortUnauthorized(c)
+			return
+		}
+		if bebas[c.FullPath()] {
+			c.Next()
 			return
 		}
 		if wajib {

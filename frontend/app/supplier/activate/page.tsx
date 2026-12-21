@@ -42,7 +42,7 @@ function ActivateForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errorAction, setErrorAction] = useState<React.ReactNode>(null);
-  const [notice, setNotice] = useState(initialNotice(params.get("sent"), params.get("pending")));
+  const [notice, setNotice] = useState(initialNotice(params.get("pending")));
   /**
    * Sisa jeda kirim ulang, dalam detik. 0 = tombolnya boleh ditekan.
    *
@@ -107,7 +107,7 @@ function ActivateForm() {
       if (err instanceof AuthError && err.action === "resend") {
         setErrorAction(
           <button onClick={resend} className="mt-2 block font-bold text-jne-red underline">
-            Kirim kode baru
+            {t("Kirim kode baru")}
           </button>
         );
       }
@@ -139,7 +139,7 @@ function ActivateForm() {
     <AuthShell
       title={t("Aktivasi Akun")}
       subtitle={
-        tf("Masukkan {n} angka yang kami kirim ke {email}.", {
+        tf("Masukkan {n} angka yang kami kirim ke {email}. Cek juga folder spam.", {
           n: CODE_LENGTH,
           email: email || t("email Anda"),
         })
@@ -172,7 +172,7 @@ function ActivateForm() {
 
         <Labeled
           label={tf("Kode Aktivasi ({n} angka)", { n: CODE_LENGTH })}
-          hint={tf("Kode berlaku {n} menit. Salah 5 kali membuat kode hangus, dan Anda bisa meminta kode baru berkali-kali — cukup tunggu jedanya.", { n: options?.verification_ttl_minutes ?? 2 })}
+          hint={tf("Kode berlaku {n} menit. Setelah 5 kali salah, kode tidak bisa dipakai lagi dan Anda perlu meminta kode baru.", { n: options?.verification_ttl_minutes ?? 10 })}
         >
           <CodeInput value={code} onChange={setCode} />
         </Labeled>
@@ -258,8 +258,10 @@ function CodeInput({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-function initialNotice(sent: string | null, pending: string | null): string {
-  if (sent === "1") return "Kami sudah mengirim kode aktivasi ke email Anda. Cek inbox, lalu masukkan kodenya di bawah.";
+// Tepat setelah daftar (?sent=1) tidak ada kotak hijau: judul kecilnya sudah
+// menyebut kode dikirim ke alamat mana, dan kotak yang mengulang kalimat yang
+// sama hanya menambah bacaan.
+function initialNotice(pending: string | null): string {
   if (pending === "1") return "Akun Anda belum aktif. Masukkan kode aktivasi dari email untuk melanjutkan.";
   return "";
 }

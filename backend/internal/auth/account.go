@@ -13,8 +13,6 @@ package auth
 
 import (
 	"crypto/rand"
-	"database/sql"
-	"errors"
 	"math/big"
 	"strings"
 
@@ -135,27 +133,13 @@ func ChangeOwnPassword(userID int, lama, baru string) error {
 	// must_change_password ikut padam di query yang sama. Dua perintah terpisah
 	// bisa berhenti di tengah, dan akun dengan password baru yang masih ditandai
 	// "wajib ganti" akan terus diminta mengganti password yang sudah diganti.
+	//
+	// sessions_valid_after mengakhiri semua sesi yang terbit sebelum password
+	// diganti, termasuk sesi di perangkat lain (lihat vendorSessionValid).
 	_, err = database.DB.Exec(`
 		UPDATE vendor_users
-		   SET password_hash = $1, must_change_password = FALSE, reset_token = NULL, reset_expires_at = NULL
+		   SET password_hash = $1, must_change_password = FALSE, reset_token = NULL, reset_expires_at = NULL,
+		       sessions_valid_after = now()
 		 WHERE id = $2`, string(hash), userID)
 	return err
-}
-
-// MustChangePassword menjawab apakah akun ini masih memakai password buatan
-// tim internal. Dibaca per permintaan, bukan dititipkan di dalam token: token
-// yang terbit sebelum passwordnya diganti akan terus berkata "wajib ganti"
-// sampai ia kedaluwarsa, dan pemiliknya terkunci di layar yang sudah ia
-// selesaikan.
-func MustChangePassword(userID int) (bool, error) {
-	if userID == 0 {
-		return false, nil
-	}
-	var wajib bool
-	err := database.DB.QueryRow(
-		`SELECT must_change_password FROM vendor_users WHERE id = $1`, userID).Scan(&wajib)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return wajib, err
 }

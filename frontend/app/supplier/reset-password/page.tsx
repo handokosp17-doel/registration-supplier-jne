@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import AuthShell, { Labeled, PasswordInput, SubmitButton } from "../AuthShell";
-import { resetPassword, resetTokenInfo } from "@/lib/vendorAuth";
+import { AuthError, fetchAuthOptions, resetPassword, resetTokenInfo } from "@/lib/vendorAuth";
 
 export default function SupplierResetPasswordPage() {
   return (
@@ -24,11 +24,12 @@ function ResetForm() {
   const router = useRouter();
   const token = useSearchParams().get("token") ?? "";
 
-  const { t } = useI18n();
+  const { t, tf } = useI18n();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [minLength, setMinLength] = useState(8);
   /**
    * Email pemilik tautan, dibaca dari servernya.
    *
@@ -38,27 +39,47 @@ function ResetForm() {
    * masuk.
    */
   const [account, setAccount] = useState("");
+  /**
+   * Pesan server bila tautannya tidak berlaku (palsu, sudah dipakai, atau
+   * kedaluwarsa). Terisi → formulir diganti halaman "minta tautan baru".
+   *
+   * Diberitahukan saat halaman dibuka, bukan setelah pengguna mengetik
+   * password dua kali. Halaman penggantinya punya jalan keluar (tautan ke
+   * Lupa password), jadi tidak ada halaman buntu. Gagal jaringan TIDAK masuk
+   * ke sini: yang tidak diketahui tidak dianggap tidak berlaku, dan
+   * formulirnya tetap ditampilkan.
+   */
+  const [invalidLink, setInvalidLink] = useState("");
+
+  useEffect(() => {
+    fetchAuthOptions()
+      .then((o) => o.min_password_length > 0 && setMinLength(o.min_password_length))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!token) return;
     let alive = true;
     resetTokenInfo(token)
       .then((info) => alive && setAccount(info.email))
-      .catch(() => {
-        /* Tautan tak berlaku diberitahukan saat menyimpan, bukan di sini:
-           menolak duluan membuat halaman kosong tanpa jalan ke mana pun. */
+      .catch((err) => {
+        if (alive && err instanceof AuthError) setInvalidLink(err.message);
       });
     return () => {
       alive = false;
     };
   }, [token]);
 
-  if (!token) {
+  if (!token || invalidLink) {
     return (
       <AuthShell
-        title={t("Tautan Tidak Lengkap")}
-        subtitle={t("Tautan reset password tidak berisi kode yang diperlukan.")}
-        error={t("Silakan minta tautan baru dari halaman lupa password.")}
+        title={token ? t("Tautan Tidak Berlaku") : t("Tautan Tidak Lengkap")}
+        subtitle={
+          token
+            ? t("Tautan ini sudah dipakai, sudah kedaluwarsa, atau sudah diganti tautan yang lebih baru.")
+            : t("Tautan reset password tidak berisi kode yang diperlukan.")
+        }
+        error={invalidLink || t("Silakan minta tautan baru dari halaman lupa password.")}
         footer={
           <Link href="/supplier/forgot-password" className="font-bold text-jne-red hover:underline">
             {t("Minta tautan baru")}
@@ -110,7 +131,10 @@ function ResetForm() {
       )}
 
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Labeled label={t("Password Baru")} hint={t("Minimal 8 karakter, mengandung huruf dan angka, dan harus berbeda dari password lama Anda.")}>
+        <Labeled
+          label={t("Password Baru")}
+          hint={tf("Minimal {n} karakter, mengandung huruf dan angka, dan harus berbeda dari password lama Anda.", { n: minLength })}
+        >
           <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
         </Labeled>
 

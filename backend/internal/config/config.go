@@ -90,11 +90,13 @@ type Accounts struct {
 	ReviewerPassword string            // password awal akun reviewer yang di-seed
 	Emails           map[string]string // role → alamat email tujuan ringkasan harian
 
-	// DefaultPassword = password awal akun yang dibuat superadmin dari layar
-	// Pengaturan. Pemiliknya wajib menggantinya pada login pertama.
-	DefaultPassword string
-	// ActivationTTL = masa berlaku tautan aktivasi akun staf baru.
+	// ActivationTTL = masa berlaku tautan aktivasi akun staf baru. Di tautan
+	// itulah pemiliknya membuat passwordnya sendiri — tidak ada lagi password
+	// default bersama yang dikirim lewat email.
 	ActivationTTL time.Duration
+	// PasswordLinkTTL = masa berlaku tautan reset password yang dikirim
+	// superadmin untuk staf yang lupa passwordnya.
+	PasswordLinkTTL time.Duration
 }
 
 // Digest mengatur ringkasan harian yang dikirim ke tiap tim internal.
@@ -155,6 +157,7 @@ type VendorAccount struct {
 	VerificationTTL     time.Duration // masa berlaku kode aktivasi
 	ResendCooldown      time.Duration // jeda minimum antar pengiriman kode
 	PasswordResetTTL    time.Duration // masa berlaku link reset password
+	ResetCooldown       time.Duration // jeda minimum antar pengiriman link reset password
 	MinPasswordLength   int
 }
 
@@ -298,8 +301,8 @@ func Load() Config {
 			AdminPassword:    envOr("ADMIN_PASSWORD", "Jn3@2026!"),
 			ReviewerPassword: envOr("REVIEWER_PASSWORD", envOr("ADMIN_PASSWORD", "Jn3@2026!")),
 			Emails:           envRoleEmails("STAFF_EMAILS"),
-			DefaultPassword:  envOr("STAFF_DEFAULT_PASSWORD", "Jn3@2026!"),
 			ActivationTTL:    envDuration("STAFF_ACTIVATION_TTL_HOURS", 72*time.Hour),
+			PasswordLinkTTL:  envDuration("STAFF_PASSWORD_RESET_TTL_HOURS", 24*time.Hour),
 		},
 		Review: Review{
 			Stages: envList("REVIEW_STAGES", []string{"admin"}, 3),
@@ -327,16 +330,24 @@ func Load() Config {
 			// lain. Pembatas percobaan menutup sebagian lubang itu; umur pendek
 			// menutup sisanya.
 			//
-			// Dua menit terasa pendek, dan memang disengaja: minta kode baru
-			// tidak dibatasi jumlahnya, hanya jedanya. Yang hilang karena kode
-			// cepat hangus bisa diganti dalam satu klik.
-			VerificationTTL: envMinutes("EMAIL_VERIFICATION_TTL_MINUTES", 2*time.Minute),
+			// Sepuluh menit, bukan dua. Dua menit pernah dipakai dan terlalu
+			// pendek: pengiriman email yang gagal di percobaan pertama baru
+			// diulang semenit kemudian, dan email yang telat sebentar saja sudah
+			// membawa kode yang hangus. Penebakan tetap tertutup oleh batas lima
+			// kali salah per kode (peluangnya 5 dari sejuta), bukan oleh umur
+			// kodenya.
+			VerificationTTL: envMinutes("EMAIL_VERIFICATION_TTL_MINUTES", 10*time.Minute),
 			// Jeda antar pengiriman kode. Menahan satu alamat email dari
 			// dibanjiri oleh siapa pun yang tahu alamat itu terdaftar —
 			// endpoint kirim-ulang tidak memerlukan sesi, jadi tanpa jeda ini
 			// siapa saja bisa memanggilnya berulang-ulang.
-			ResendCooldown:    envMinutes("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2*time.Minute),
-			PasswordResetTTL:  envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
+			ResendCooldown:   envMinutes("VERIFICATION_RESEND_COOLDOWN_MINUTES", 2*time.Minute),
+			PasswordResetTTL: envDuration("PASSWORD_RESET_TTL_HOURS", 2*time.Hour),
+			// Jeda antar permintaan "Lupa password" untuk satu akun. Selama
+			// jedanya berjalan, permintaan berikutnya dijawab sama persis tetapi
+			// tidak mengirim email baru, jadi tautan di email sebelumnya tetap
+			// berlaku dan jawabannya tetap tidak membedakan email terdaftar.
+			ResetCooldown:     envMinutes("PASSWORD_RESET_COOLDOWN_MINUTES", 2*time.Minute),
 			MinPasswordLength: envInt("MIN_PASSWORD_LENGTH", 8),
 		},
 		Mail: Mail{
@@ -604,6 +615,10 @@ func (c Config) warn() {
 	}
 	if c.Server.AllowedOrigin == "*" {
 		log.Println("config: PERINGATAN — ALLOWED_ORIGIN masih '*', sebaiknya diisi origin frontend")
+	}
+	if os.Getenv("STAFF_DEFAULT_PASSWORD") != "" {
+		log.Println("config: PERINGATAN — STAFF_DEFAULT_PASSWORD sudah tidak dipakai. " +
+			"Akun staf baru membuat password sendiri di halaman aktivasi; hapus variabel ini")
 	}
 	if c.Accounts.AdminPassword == "Jn3@2026!" {
 		log.Println("config: PERINGATAN — ADMIN_PASSWORD masih memakai nilai default")
