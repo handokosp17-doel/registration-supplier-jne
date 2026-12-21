@@ -42,9 +42,13 @@ func procurementAutoActive() bool {
 }
 
 // AutoApproveInternal = AutoApproveProcurement untuk registrasi hasil input
-// internal; tidak berbuat apa-apa untuk registrasi lain.
+// internal; tidak berbuat apa-apa untuk registrasi lain atau bila masih ada
+// dokumen wajib yang belum diunggah.
 func AutoApproveInternal(v *model.Vendor) {
 	if !IsInternalCreated(v) {
+		return
+	}
+	if len(MissingRequiredDocs(v)) > 0 {
 		return
 	}
 	if _, err := AutoApproveProcurement(v, v.ImportedBy, noteAutoInternal); err != nil {
@@ -163,6 +167,78 @@ func BackfillInternalProcurement() []int {
 		log.Printf("backfill: %d registrasi input internal tidak lagi menunggu Procurement", len(ids))
 	}
 	return ids
+}
+
+// RevokeIncompleteInternalProcurement mencabut persetujuan otomatis Procurement
+// pada registrasi input internal yang telanjur ditandai selesai sebelum aturan
+// kelengkapan dokumen wajib berlaku. Hanya baris otomatis (noteAutoInternal)
+// tanpa penolakan maupun keputusan manual yang dicabut; riwayat tetap disimpan.
+func RevokeIncompleteInternalProcurement() {
+	if !procurementAutoActive() {
+		return
+	}
+	rows, err := database.DB.Query(`
+		SELECT v.id FROM vendors v
+		WHERE v.imported_by <> '' AND v.status = $1
+		  AND EXISTS (SELECT 1 FROM vendor_review_signoffs s
+		              WHERE s.vendor_id = v.id AND s.role = $2 AND NOT s.has_rejection)
+		  AND NOT EXISTS (SELECT 1 FROM vendor_field_reviews r
+		                  WHERE r.vendor_id = v.id AND r.role = $2 AND r.note <> $3)`,
+		workflow.StatusSubmitted, RoleProcurement, noteAutoInternal)
+	if err != nil {
+		log.Printf("cabut auto-approve Procurement dokumen kurang: %v", err)
+		return
+	}
+	ids := []int{}
+	for rows.Next() {
+		var id int
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+
+	revoked := 0
+	for _, id := range ids {
+		v, err := LoadByID(id)
+		if err != nil || v == nil || len(MissingRequiredDocs(v)) == 0 {
+			continue
+		}
+		tx, err := database.DB.Begin()
+		if err != nil {
+			log.Printf("cabut auto-approve vendor=%d/begin: %v", id, err)
+			continue
+		}
+		if _, err := tx.Exec(`DELETE FROM vendor_field_reviews
+			WHERE vendor_id = $1 AND role = $2 AND note = $3`,
+			id, RoleProcurement, noteAutoInternal); err != nil {
+			_ = tx.Rollback()
+			log.Printf("cabut auto-approve vendor=%d/reviews: %v", id, err)
+			continue
+		}
+		if _, err := tx.Exec(`DELETE FROM vendor_review_signoffs
+			WHERE vendor_id = $1 AND role = $2 AND NOT has_rejection`,
+			id, RoleProcurement); err != nil {
+			_ = tx.Rollback()
+			log.Printf("cabut auto-approve vendor=%d/signoff: %v", id, err)
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE vendors SET review_stage =
+			(SELECT COUNT(*) FROM vendor_review_signoffs WHERE vendor_id = $1)
+			WHERE id = $1`, id); err != nil {
+			_ = tx.Rollback()
+			log.Printf("cabut auto-approve vendor=%d/progress: %v", id, err)
+			continue
+		}
+		if err := tx.Commit(); err != nil {
+			log.Printf("cabut auto-approve vendor=%d/commit: %v", id, err)
+			continue
+		}
+		revoked++
+	}
+	if revoked > 0 {
+		log.Printf("dokumen belum lengkap: %d registrasi input internal dicabut auto-approve Procurement-nya", revoked)
+	}
 }
 
 // refreshProgress menyamakan review_stage (jumlah tim yang selesai) dengan

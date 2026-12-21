@@ -672,10 +672,12 @@ function Warning() {
       <p className="text-xs font-semibold text-warning-900">Yang perlu diketahui sebelum menjalankan</p>
       <ul className="mt-1 list-inside list-disc text-xs leading-relaxed text-warning-800">
         <li>
-          <span className="font-semibold">Dokumen diunggah setelah vendornya masuk.</span> Kartu Dokumen Vendor di
-          halaman registrasinya menampilkan dokumen wajibnya menurut isian berkas ini — NPWP, KTP, NIB, SPPKP / Non
-          PKP, dokumen objek pajak, serta buku rekening untuk tiap rekening (surat pernyataan bank opsional). Nomor dan masa
-          berlakunya diisi di sana, bersamaan dengan berkasnya.
+          <span className="font-semibold">Dokumen diunggah satu per satu setelah vendornya masuk.</span> Kartu Dokumen
+          Vendor di halaman registrasinya menampilkan dokumen wajibnya menurut isian berkas ini — NPWP, KTP, NIB,
+          SPPKP / Non PKP, dokumen objek pajak, serta buku rekening untuk tiap rekening (surat pernyataan bank
+          opsional). Nomor dan masa berlakunya diisi di sana, bersamaan dengan berkasnya. Selama dokumen wajib belum
+          lengkap diunggah, bagian Procurement belum disetujui dan tim Tax maupun Treasury belum dapat melakukan
+          verifikasi.
         </li>
         <li>
           <span className="font-semibold">Vendor yang sama tidak bisa masuk dua kali.</span> Baris ditolak bila{" "}

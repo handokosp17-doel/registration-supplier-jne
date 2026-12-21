@@ -57,7 +57,7 @@ RUN mkdir -p /data/uploads && chown -R app:app /data
 
 COPY --from=builder /out/server ./server
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 8080
 ENTRYPOINT ["docker-entrypoint.sh"]

@@ -390,6 +390,9 @@ export const en: Record<string, string> = {
   "Sembunyikan nomor": "Hide number",
   "Nama sesuai NPWP": "Name as on the NPWP",
   "Alamat NPWP": "NPWP Address",
+  "Sama dengan Alamat Lengkap": "Same as Full Address",
+  "Otomatis mengikuti Alamat Lengkap. Klik lagi tombol ini jika ingin mengubah manual.":
+    "Automatically follows Full Address. Click this button again to edit manually.",
   "NPWP 16 / NITKU": "NPWP 16 / NITKU",
   "NPWP / NITKU": "NPWP / NITKU",
   "Status PKP": "VAT (PKP) Status",
@@ -1101,7 +1104,9 @@ export const en: Record<string, string> = {
   "Email CP{suffix} wajib diisi.": "Contact email{suffix} is required.",
   "Format Email CP{suffix} tidak valid.": "Contact email{suffix} is not a valid email address.",
   "Format {label} tidak valid.": "{label} is not a valid email address.",
-  "Email kerja kontak ini — bukan email perusahaan": "This contact's work email — not the company email",
+  "Sama dengan Email Perusahaan": "Same as Company Email",
+  "Otomatis mengikuti Email Perusahaan. Klik lagi tombol ini jika ingin mengubah manual.":
+    "Automatically follows Company Email. Click this button again to edit manually.",
   "mis. budi.santoso@supplier.co.id": "e.g. budi.santoso@supplier.co.id",
   "mis. info@supplier.co.id": "e.g. info@supplier.co.id",
   // Alamat lebih dari satu + Peruntukan Alamat (Data Model 2026-12)
@@ -1126,6 +1131,12 @@ export const en: Record<string, string> = {
   "Unggah Dokumen": "Upload Document",
   "Unggah dulu berkas wajib karena perubahan": "Upload the documents required by your changes first",
   "{n} berkas wajib belum diunggah": "{n} required document(s) not uploaded yet",
+  "Menunggu {n} dokumen wajib": "Waiting for {n} required document(s)",
+  "Dokumen wajib belum lengkap diunggah Procurement. Tax dan Treasury belum dapat memverifikasi.":
+    "Required documents have not all been uploaded by Procurement yet. Tax and Treasury cannot verify yet.",
+  "menunggu Procurement mengunggah seluruh dokumen wajib":
+    "waiting for Procurement to upload all required documents",
+  "Lengkapi Dokumen": "Upload Documents",
   "Perubahan yang Anda ajukan": "Change you requested",
   "Ikut diperiksa": "Checked along",
   // ---------- Autentikasi supplier: pesan server & ganti password ----------

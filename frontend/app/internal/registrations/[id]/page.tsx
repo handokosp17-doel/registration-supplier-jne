@@ -227,20 +227,38 @@ export default function VendorDetailPage() {
         <EditRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
         {/* Edit tim internal yang menunggu superadmin — muncul hanya bila ada. */}
         <CorrectionRequestsPanel vendorId={v.id} onSessionExpired={onSessionExpired} onDecided={load} />
+        {/* Saat dokumen wajib vendor input internal belum lengkap, taruh kartu
+            Dokumen Vendor tepat di atas panel verifikasi supaya Procurement
+            langsung melihat unggahan yang kurang dan Tax/Treasury langsung
+            tahu mengapa verifikasi masih terkunci. */}
+        {status === "submitted" && data.docs_pending_upload && (
+          <StaffDocumentsCard
+            vendorId={v.id}
+            importedBy={v.imported_by}
+            documents={v.documents ?? []}
+            required={data.required_documents ?? []}
+            permissions={data.my_permissions ?? []}
+            onSaved={load}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
+
         <ReviewPanel data={data} onDecided={load} onSessionExpired={onSessionExpired} />
 
         {/* Unggah dokumen oleh tim internal — kartunya menyembunyikan dirinya
             sendiri untuk registrasi yang punya supplier, karena di situ
             dokumennya diunggah suppliernya sendiri. */}
-        <StaffDocumentsCard
-          vendorId={v.id}
-          importedBy={v.imported_by}
-          documents={v.documents ?? []}
-          required={data.required_documents ?? []}
-          permissions={data.my_permissions ?? []}
-          onSaved={load}
-          onSessionExpired={onSessionExpired}
-        />
+        {!(status === "submitted" && data.docs_pending_upload) && (
+          <StaffDocumentsCard
+            vendorId={v.id}
+            importedBy={v.imported_by}
+            documents={v.documents ?? []}
+            required={data.required_documents ?? []}
+            permissions={data.my_permissions ?? []}
+            onSaved={load}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
 
         {/* Riwayat perubahan diletakkan setelah panel verifikasi, dan dituju
             lewat entri terakhir pada navigasi bagian. Isinya konteks, bukan

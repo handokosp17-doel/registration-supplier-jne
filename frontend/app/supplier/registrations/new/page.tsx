@@ -157,6 +157,8 @@ interface Contact {
   phone: string; // Nomor Kontak 1 (wajib, numerik)
   phone2: string; // Nomor Kontak 2 (opsional, numerik)
   email: string; // Email CP — email kerja kontak ini (wajib)
+  /** True bila Email CP disamakan dengan Email Perusahaan. */
+  sameAsCompanyEmail?: boolean;
 }
 const emptyContact = (): Contact => ({ type: "", department: "", jobTitle: "", firstName: "", lastName: "", phone: "", phone2: "", email: "" });
 
@@ -481,6 +483,8 @@ interface DraftData {
   districtCode: string;
   btManual: boolean;
   villageManual: boolean;
+  /** True bila Alamat NPWP disamakan dengan Alamat Lengkap. */
+  sameNpwpAddress?: boolean;
 }
 
 // Ditulis kolom per kolom, bukan destructuring sisa: kalau suatu hari ada field
@@ -616,6 +620,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
   } | null>(null);
 
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
+  const [sameNpwpAddress, setSameNpwpAddress] = useState(false);
 
   // Daftar dropdown yang diatur superadmin.
   const businessTypes = useOptions("business_type", BUSINESS_TYPES);
@@ -757,8 +762,68 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       </Field>
       <div className="sm:col-span-2">
         <Field label={t("Email CP")} required>
-          <input type="email" className={inputCls} value={contacts[i]?.email ?? ""} onChange={(e) => setContact(i, { email: e.target.value })} placeholder={t("mis. budi.santoso@supplier.co.id")} />
-          <p className="mt-1 text-xs text-zinc-500">{t("Email kerja kontak ini — bukan email perusahaan")}</p>
+          {(() => {
+            const sameEmail = Boolean(contacts[i]?.sameAsCompanyEmail);
+            return (
+              <>
+                <input
+                  type="email"
+                  className={
+                    sameEmail
+                      ? `${inputCls} cursor-not-allowed bg-jne-bg text-zinc-500`
+                      : inputCls
+                  }
+                  value={contacts[i]?.email ?? ""}
+                  readOnly={sameEmail}
+                  onChange={(e) => {
+                    if (sameEmail) return;
+                    setContact(i, { email: e.target.value });
+                  }}
+                  placeholder={t("mis. budi.santoso@supplier.co.id")}
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={sameEmail}
+                    disabled={!form.email.trim() && !sameEmail}
+                    onClick={() => {
+                      if (sameEmail) {
+                        setContact(i, { sameAsCompanyEmail: undefined });
+                        return;
+                      }
+                      setContact(i, { sameAsCompanyEmail: true, email: form.email });
+                    }}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
+                      sameEmail
+                        ? "border-jne-navy bg-jne-navy/5 text-jne-navy"
+                        : "border-jne-border bg-white text-jne-navy hover:border-jne-navy/40 hover:bg-jne-navy/5"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                        sameEmail
+                          ? "border-jne-navy bg-jne-navy text-white"
+                          : "border-zinc-300 bg-white"
+                      }`}
+                    >
+                      {sameEmail && (
+                        <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={3}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 10.5l3.5 3.5L15 7" />
+                        </svg>
+                      )}
+                    </span>
+                    {t("Sama dengan Email Perusahaan")}
+                  </button>
+                  {sameEmail && (
+                    <span className="text-xs text-zinc-500">
+                      {t("Otomatis mengikuti Email Perusahaan. Klik lagi tombol ini jika ingin mengubah manual.")}
+                    </span>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </Field>
       </div>
     </div>
@@ -2246,6 +2311,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
         districtCode,
         btManual,
         villageManual,
+        ...(sameNpwpAddress ? { sameNpwpAddress: true } : {}),
       },
     };
   };
@@ -2294,6 +2360,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     setVillages([]);
     setBtManual(false);
     setVillageManual(false);
+    setSameNpwpAddress(false);
     setCompletedSig({});
     setMessage(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2334,7 +2401,16 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       // INITIAL_FORM mengisinya dengan "" supaya .trim() tidak gagal.
       setForm({ ...INITIAL_FORM, ...d.form, payment_method: "Bank Transfer" });
       // Draf sebelum Email CP ada tidak memuat kolomnya.
-      setContacts(d.contacts.map((c) => ({ ...emptyContact(), ...c })));
+      const restoredContacts = d.contacts.map((c) => ({ ...emptyContact(), ...c }));
+      setContacts(
+        restoredContacts.map((c) => {
+          const same =
+            Boolean(c.sameAsCompanyEmail) &&
+            Boolean(d.form.email.trim()) &&
+            c.email === d.form.email;
+          return same ? c : { ...c, sameAsCompanyEmail: undefined };
+        })
+      );
       setExtraAddresses((d.extraAddresses ?? []).map((a) => ({ ...emptyExtraAddress(), ...a })));
       // Draf lama (sebelum rekening boleh lebih dari satu) tidak punya kolom
       // ini. Dibaca sebagai satu rekening kosong, bukan dibiarkan undefined.
@@ -2351,6 +2427,11 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
       setDistrictCode(d.districtCode);
       setBtManual(d.btManual);
       setVillageManual(d.villageManual);
+      setSameNpwpAddress(
+        Boolean(d.sameNpwpAddress) &&
+          Boolean(d.form.address.trim()) &&
+          d.form.npwp_address === d.form.address
+      );
 
       // Daftar kecamatan & kelurahan dimuat on-demand, jadi ia tidak ikut
       // tersimpan — dipanggil ulang di sini supaya pilihan yang dulu dibuat
@@ -2396,7 +2477,7 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
     // takeSnapshot menutup seluruh state di bawah ini; menambahkannya sebagai
     // dependency justru membuat efek ini berjalan tiap render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoring, done, step, form, contacts, extraAddresses, rows, docs, otherDocs, provinceCode, regencyCode, districtCode, btManual, villageManual]);
+  }, [restoring, done, step, form, contacts, extraAddresses, rows, docs, otherDocs, provinceCode, regencyCode, districtCode, btManual, villageManual, sameNpwpAddress]);
 
   // --- Paksa simpan saat halaman ditinggalkan ---
   //
@@ -2694,7 +2775,21 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 {/* Email resmi perusahaan — satu untuk seluruh supplier. Email
                     tiap PIC diisi di kartu kontaknya (langkah 2). */}
                 <Field label={t("Email Perusahaan")} required>
-                  <input type="email" className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} placeholder={t("mis. info@supplier.co.id")} />
+                  <input
+                    type="email"
+                    className={inputCls}
+                    value={form.email}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      set("email", next);
+                      setContacts((cs) =>
+                        cs.some((c) => c.sameAsCompanyEmail)
+                          ? cs.map((c) => (c.sameAsCompanyEmail ? { ...c, email: next } : c))
+                          : cs
+                      );
+                    }}
+                    placeholder={t("mis. info@supplier.co.id")}
+                  />
                 </Field>
                 <Field label={t("Web")}>
                   <input type="text" inputMode="url" className={inputCls} value={form.web_url} onChange={(e) => set("web_url", e.target.value)} placeholder={t("mis. www.supplier.co.id")} />
@@ -2843,7 +2938,19 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                 </Field>
                 <div className="sm:col-span-2">
                   <Field label={t("Alamat Lengkap")} required>
-                    <textarea className={`${inputCls} min-h-20`} value={form.address} onChange={(e) => set("address", e.target.value)} placeholder={t("Jl. Gatot Subroto No. 88, RT/RW, Kelurahan, Kecamatan")} />
+                    <textarea
+                      className={`${inputCls} min-h-20`}
+                      value={form.address}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setForm((f) => ({
+                          ...f,
+                          address: next,
+                          ...(sameNpwpAddress ? { npwp_address: next } : {}),
+                        }));
+                      }}
+                      placeholder={t("Jl. Gatot Subroto No. 88, RT/RW, Kelurahan, Kecamatan")}
+                    />
                   </Field>
                 </div>
               </div>
@@ -2986,7 +3093,60 @@ export function RegistrationForm({ mode, account }: { mode: FormMode; account: s
                   )}
                   <div className="sm:col-span-2">
                     <Field label={isForeign ? t("Alamat Terdaftar") : t("Alamat NPWP")} required>
-                      <input className={inputCls} value={form.npwp_address} onChange={(e) => set("npwp_address", e.target.value)} />
+                      <input
+                        className={
+                          sameNpwpAddress
+                            ? `${inputCls} cursor-not-allowed bg-jne-bg text-zinc-500`
+                            : inputCls
+                        }
+                        value={form.npwp_address}
+                        readOnly={sameNpwpAddress}
+                        onChange={(e) => {
+                          if (sameNpwpAddress) return;
+                          set("npwp_address", e.target.value);
+                        }}
+                      />
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={sameNpwpAddress}
+                          disabled={!form.address.trim() && !sameNpwpAddress}
+                          onClick={() => {
+                            if (sameNpwpAddress) {
+                              setSameNpwpAddress(false);
+                              return;
+                            }
+                            setSameNpwpAddress(true);
+                            set("npwp_address", form.address);
+                          }}
+                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
+                            sameNpwpAddress
+                              ? "border-jne-navy bg-jne-navy/5 text-jne-navy"
+                              : "border-jne-border bg-white text-jne-navy hover:border-jne-navy/40 hover:bg-jne-navy/5"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                              sameNpwpAddress
+                                ? "border-jne-navy bg-jne-navy text-white"
+                                : "border-zinc-300 bg-white"
+                            }`}
+                          >
+                            {sameNpwpAddress && (
+                              <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={3}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 10.5l3.5 3.5L15 7" />
+                              </svg>
+                            )}
+                          </span>
+                          {t("Sama dengan Alamat Lengkap")}
+                        </button>
+                        {sameNpwpAddress && (
+                          <span className="text-xs text-zinc-500">
+                            {t("Otomatis mengikuti Alamat Lengkap. Klik lagi tombol ini jika ingin mengubah manual.")}
+                          </span>
+                        )}
+                      </div>
                     </Field>
                   </div>
                   {/* PKP adalah status dalam sistem PPN Indonesia. Vendor luar

@@ -66,6 +66,10 @@ func main() {
 	// begitu backend menyala lagi.
 	mailer.StartWorker()
 
+	// Cabut auto-approve Procurement lama pada vendor input internal yang
+	// dokumen wajibnya belum lengkap diunggah.
+	vendor.RevokeIncompleteInternalProcurement()
+
 	// Registrasi hasil input internal tidak menunggu verifikasi Procurement
 	// (vendor/internalapprove.go). Yang telanjur menunggu sebelum aturan ini
 	// ada dibereskan di sini, dan yang kini sudah selesai di semua tim

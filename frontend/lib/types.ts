@@ -251,6 +251,8 @@ export interface Vendor {
   last_change_at?: string;
   // Hanya ada di endpoint staf — posisi tiap tim verifikator
   teams?: TeamStatus[];
+  /** Jumlah dokumen wajib yang belum diunggah untuk vendor input internal. */
+  missing_docs_count?: number;
 }
 
 /** Posisi satu tim verifikator terhadap satu registrasi. */

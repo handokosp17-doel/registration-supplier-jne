@@ -313,6 +313,12 @@ type Vendor struct {
 	// keduanya sendiri-sendiri. Hanya diisi di endpoint staf.
 	InternalEditPending bool `json:"internal_edit_pending,omitempty"`
 
+	// MissingDocsCount = jumlah dokumen wajib yang belum diunggah untuk vendor
+	// hasil input internal yang masih berstatus submitted. Selama > 0,
+	// Procurement belum selesai dan Tax/Treasury belum dapat memverifikasi.
+	// Hanya diisi di endpoint staf.
+	MissingDocsCount int `json:"missing_docs_count,omitempty"`
+
 	CreatedAt string    `json:"created_at"`
 	Contacts  []Contact `json:"contacts"`
 	// Addresses = alamat TAMBAHAN (kartu #2 dst.). Alamat Utama tetap di kolom

@@ -95,11 +95,20 @@ func Get(c *gin.Context) {
 	rc := contextFor(role)
 	alreadySigned := rc.allSignedIn(signoffs)
 
+	missingDocs := []vendor.DocSlot{}
+	docsPending := false
+	if v.Status == workflow.StatusSubmitted && vendor.IsInternalCreated(v) {
+		missingDocs = vendor.MissingRequiredDocs(v)
+		docsPending = len(missingDocs) > 0
+	}
+
 	httpx.OK(c, gin.H{
 		"vendor": v,
 		// Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor
 		// untuk vendor hasil impor, yang dokumennya diunggah tim internal.
-		"required_documents": vendor.RequiredDocSlots(v),
+		"required_documents":         vendor.RequiredDocSlots(v),
+		"missing_required_documents": missingDocs,
+		"docs_pending_upload":        docsPending,
 		"fields":             fields,
 		"reviews":            reviews,
 		// Seluruh keputusan yang pernah disimpan per field, termasuk yang sudah
@@ -128,7 +137,9 @@ func Get(c *gin.Context) {
 		"completed":  len(signoffs),
 		// Mengunci bagian sendiri BUKAN keputusan permanen: selama registrasi
 		// belum final, reviewer masih boleh memperbaiki keputusannya.
-		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0,
+		// Untuk vendor input internal, verifikasi terkunci sampai seluruh
+		// dokumen wajib diunggah Procurement.
+		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0 && !docsPending,
 		"my_field_keys": keysInScope(fields, rc.Scopes),
 		// Boleh mengedit data (tombol Edit di panel). Dihitung di sini supaya
 		// layar dan server memakai satu aturan yang sama.
@@ -252,6 +263,16 @@ func Submit(c *gin.Context) {
 	if v.Status != workflow.StatusSubmitted {
 		httpx.Conflict(c, "Registrasi ini tidak sedang menunggu verifikasi (status: "+v.Status+")")
 		return
+	}
+
+	// Registrasi hasil input internal: selama dokumen wajib belum lengkap
+	// diunggah Procurement, tidak ada tim (Procurement, Tax, maupun Treasury)
+	// yang boleh menyetujui, menolak, atau menyelesaikan verifikasi.
+	if vendor.IsInternalCreated(v) {
+		if missingDocs := vendor.MissingRequiredDocs(v); len(missingDocs) > 0 {
+			httpx.Conflict(c, missingDocsError(missingDocs))
+			return
+		}
 	}
 
 	// Registrasi hasil input internal: dokumen yang diunggah setelah
@@ -512,6 +533,9 @@ func CompleteIfAllSigned(vendorID int, actor string) error {
 	v, err := vendor.LoadByID(vendorID)
 	if err != nil || v == nil || v.Status != workflow.StatusSubmitted {
 		return err
+	}
+	if vendor.IsInternalCreated(v) && len(vendor.MissingRequiredDocs(v)) > 0 {
+		return nil
 	}
 	tx, err := database.DB.Begin()
 	if err != nil {
@@ -777,6 +801,21 @@ func pathID(c *gin.Context) (int, bool) {
 
 // labelOf mengembalikan label tampilan sebuah field, atau key-nya bila tidak
 // ditemukan.
+func missingDocsError(missing []vendor.DocSlot) string {
+	names := make([]string, 0, len(missing))
+	for _, s := range missing {
+		if s.BankLabel != "" {
+			names = append(names, s.DocType+" ("+s.BankLabel+")")
+		} else {
+			names = append(names, s.DocType)
+		}
+	}
+	return fmt.Sprintf(
+		"Dokumen wajib belum lengkap (%d belum diunggah: %s). "+
+			"Procurement harus mengunggah seluruh dokumen wajib terlebih dahulu sebelum verifikasi dapat dilanjutkan.",
+		len(missing), strings.Join(names, ", "))
+}
+
 func labelOf(fields []model.FieldRef, key string) string {
 	for _, f := range fields {
 		if f.Key == key {
