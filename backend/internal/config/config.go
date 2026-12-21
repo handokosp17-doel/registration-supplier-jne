@@ -204,6 +204,14 @@ type Storage struct {
 	// URLStyle = "path" (endpoint/bucket/key — SeaweedFS, MinIO) atau
 	// "virtual" (bucket.endpoint/key — Railway Buckets, AWS S3).
 	URLStyle string
+
+	// EncryptionKey = FILE_ENCRYPTION_KEY: 32 byte (base64/hex) untuk
+	// menyandikan dokumen sebelum disimpan (lihat internal/storage/crypt.go).
+	// Kosong = dokumen tersimpan apa adanya.
+	EncryptionKey string
+	// EncryptionOldKeys = FILE_ENCRYPTION_OLD_KEYS: kunci sebelumnya, dipisah
+	// koma. Hanya untuk membuka; berkasnya disandikan ulang dengan kunci aktif.
+	EncryptionOldKeys []string
 }
 
 const (
@@ -282,6 +290,9 @@ func Load() Config {
 			SecretKey:      envOr("S3_SECRET_KEY", ""),
 			URLTTL:         time.Duration(envRange("S3_URL_TTL_MINUTES", 5, 1, 60)) * time.Minute,
 			URLStyle:       strings.ToLower(envOr("S3_URL_STYLE", "path")),
+
+			EncryptionKey:     envOr("FILE_ENCRYPTION_KEY", ""),
+			EncryptionOldKeys: strings.Split(envOr("FILE_ENCRYPTION_OLD_KEYS", ""), ","),
 		},
 		Clamav: Clamav{
 			// Bawaannya MATI.
@@ -606,6 +617,10 @@ func (c Config) warn() {
 	}
 	if os.Getenv("AUTH_SECRET") == "" {
 		log.Println("config: PERINGATAN — AUTH_SECRET wajib diisi di produksi")
+	}
+	if strings.TrimSpace(c.Storage.EncryptionKey) == "" {
+		log.Println("config: PERINGATAN — FILE_ENCRYPTION_KEY kosong: dokumen supplier tersimpan TANPA sandi " +
+			"di penyimpanan. Isi dengan `openssl rand -base64 32` dan simpan salinan kuncinya di luar server")
 	}
 	if c.Auth.CookieSameSite != "lax" && c.Auth.CookieSameSite != "none" {
 		log.Fatalf("config: COOKIE_SAMESITE %q tidak dikenal — pakai \"lax\" atau \"none\"", c.Auth.CookieSameSite)

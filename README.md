@@ -464,6 +464,8 @@ sebagai komentar di `backend/.env.example`.
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | wajib bila s3 | Kredensial S3. |
 | `S3_URL_TTL_MINUTES` | — | Umur signed URL, 1–60 menit (bawaan 5). |
 | `S3_URL_STYLE` | — | `path` (SeaweedFS/MinIO) atau `virtual` (Railway Buckets). |
+| `FILE_ENCRYPTION_KEY` | **wajib** | Kunci 32 byte (`openssl rand -base64 32`) untuk menyandikan dokumen dengan AES-256-GCM sebelum disimpan. Kosong = dokumen tersimpan tanpa sandi. Berkas lama disandikan otomatis saat backend menyala. **Kunci hilang = semua dokumen hilang**: simpan salinannya di luar server. Setelah diisi, signed URL tidak dipakai lagi (berkas selalu lewat backend), dan image backend lama tidak bisa membuka dokumennya. |
+| `FILE_ENCRYPTION_OLD_KEYS` | — | Kunci sebelumnya (dipisah koma) saat rotasi. Hanya untuk membuka; berkasnya disandikan ulang dengan kunci aktif. |
 
 **Database**
 
@@ -1045,7 +1047,7 @@ server. Seluruh logika ada di `internal/`.
 | `emailqueue/` | Endpoint untuk melihat antrean email yang gagal/tertunda di dashboard staf. |
 | `digest/` | Penjadwal ringkasan harian ke tim internal (Senin–Jumat pukul 09:00, Senin merangkum Jumat–Minggu). |
 | `validity/` | Penjadwal pengingat masa berlaku data vendor (H-30, H-7, saat lewat). |
-| `storage/` | Penyimpanan berkas: disk lokal atau S3 (SeaweedFS/MinIO/R2), termasuk signed URL. |
+| `storage/` | Penyimpanan berkas: disk lokal atau S3 (SeaweedFS/MinIO/R2), termasuk signed URL. `crypt.go` menyandikan isi berkas (AES-256-GCM, `FILE_ENCRYPTION_KEY`) sebelum sampai ke disk/bucket. |
 | `scanner/` | Pemindai virus ClamAV untuk unggahan (saat ini **dimatikan**, `CLAMAV_ENABLED=false`). |
 | `audit/` | Audit log setiap aksi penting (siapa, kapan, apa) beserta pembersihan otomatis sesuai masa simpan. |
 

@@ -4215,7 +4215,7 @@ console.log("\nPenyimpanan dokumen (S3):");
   cek("tanpa alamat publik, berkas diproksi backend", /c\.DataFromReader\(http\.StatusOK/.test(s3Go), true);
   cek("nama berkas tidak bisa keluar direktori", /func safeName\(name string\) string \{ return filepath\.Base/.test(stGo), true);
   cek("berkas lama dipindah sekali, salinan lokal disisakan",
-      /const SubdirPindah = "sudah-dipindah-ke-s3"/.test(stGo) && /migrateDisk\(s, cfg\.Server\.UploadDir\)/.test(stGo), true);
+      /const SubdirPindah = "sudah-dipindah-ke-s3"/.test(stGo) && /migrateDisk\(current, cfg\.Server\.UploadDir\)/.test(stGo), true);
   cek("docker-compose menjalankan object storage hanya di localhost",
       /image: chrislusf\/seaweedfs/.test(compose) && /"127\.0\.0\.1:8333:8333"/.test(compose) &&
       /STORAGE_DRIVER: s3/.test(compose) && /S3_ENDPOINT: http:\/\/objectstore:8333/.test(compose), true);
@@ -4561,6 +4561,37 @@ console.log("\nPratinjau dokumen:");
   const s3g = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
   cek("S3 virtual-hosted (Railway Buckets) didukung",
       /u\.Host = s\.bucket \+ "\." \+ base\.Host/.test(s3g) && /virtual:  st\.URLStyle == "virtual"/.test(s3g), true);
+}
+
+// ─── Enkripsi dokumen di lapisan aplikasi ─────────────────────────────────
+// Isi berkas disandikan backend sebelum sampai ke SeaweedFS/S3/disk, sehingga
+// volume, bucket, dan backup hanya berisi sandi.
+console.log("\nEnkripsi dokumen:");
+{
+  const cr = fs.readFileSync("../backend/internal/storage/crypt.go", "utf8");
+  const st = fs.readFileSync("../backend/internal/storage/storage.go", "utf8");
+  const s3g = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
+  const cf = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const pe = fs.readFileSync("../backend/.env.production.example", "utf8");
+  cek("AES-256-GCM dengan nonce acak per berkas",
+      /cipher\.NewGCM\(block\)/.test(cr) && /rand\.Read\(nonce\)/.test(cr), true);
+  cek("nama berkas ikut diautentikasi (sandi tidak bisa ditukar antarvendor)",
+      /aead\.Seal\(out, nonce, plain, aad\(out, name\)\)/.test(cr) &&
+      /aead\.Open\(nil, [^\n]*aad\(data, name\)\)/.test(cr), true);
+  cek("kunci dari FILE_ENCRYPTION_KEY, bisa dirotasi",
+      /envOr\("FILE_ENCRYPTION_KEY", ""\)/.test(cf) && /envOr\("FILE_ENCRYPTION_OLD_KEYS", ""\)/.test(cf), true);
+  cek("kunci salah format menghentikan backend", /keys, err := newKeyring\([^)]*\)\n\tif err != nil \{\n\t\tlog\.Fatalf/.test(st), true);
+  cek("semua penyimpanan dibungkus saat kunci ada", /current = enc\b/.test(st) && /enc := encryptedStore\{inner: raw, keys: keys\}/.test(st), true);
+  cek("berkas pindahan dari disk ikut tersandi", /migrateDisk\(current, cfg\.Server\.UploadDir\)/.test(st), true);
+  cek("berkas lama disandikan di latar belakang", /go func\(\) \{\n\t\t\tdone, failed := reencryptAll\(enc\)/.test(st), true);
+  cek("berkas tersandi tidak lewat signed URL", /if st\.PublicEndpoint != "" && keys == nil \{/.test(st) &&
+      /func \(e encryptedStore\) Serve\(c \*gin\.Context, name string\) \{\n\tdata, err := e\.inner\.Get\(name\)/.test(cr), true);
+  cek("berkas rusak/diubah ditolak, bukan dilayani", /log\.Printf\("storage: berkas %q DITOLAK: %v"/.test(cr), true);
+  cek("sandi baru diuji bisa dibuka sebelum menimpa", /if back, err = e\.keys\.open\(name, sealed\)/.test(cr), true);
+  cek("tulisan disk atomik (temp + rename)", /os\.CreateTemp\(d\.dir, "\.tulis-\*"\)/.test(st) && /os\.Rename\(tmp\.Name\(\), d\.path\(name\)\)/.test(st), true);
+  cek("daftar bucket mengikuti halaman ListObjectsV2", /"continuation-token"/.test(s3g) && /NextContinuationToken/.test(s3g), true);
+  cek("produksi diperingatkan bila kunci kosong", /FILE_ENCRYPTION_KEY kosong: dokumen supplier tersimpan TANPA sandi/.test(cf), true);
+  cek("contoh env produksi menyebut kunci hilang = dokumen hilang", /KUNCI HILANG = SEMUA DOKUMEN HILANG/.test(pe), true);
 }
 
 // ─── Konfirmasi sebelum kirim pendaftaran ─────────────────────────────────

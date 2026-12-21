@@ -12,6 +12,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -105,7 +106,15 @@ func (s *s3Store) objectURL(base *url.URL, key string) *url.URL {
 
 // do mengirim satu permintaan bertanda tangan dengan payload di body.
 func (s *s3Store) do(method, key string, body []byte, contentType string) (*http.Response, error) {
+	return s.doQuery(method, key, nil, body, contentType, nil)
+}
+
+// doQuery = do dengan query string (ikut ditandatangani) dan header tambahan
+// yang tidak ditandatangani, mis. Range.
+func (s *s3Store) doQuery(method, key string, query map[string]string, body []byte, contentType string,
+	extra map[string]string) (*http.Response, error) {
 	u := s.objectURL(s.endpoint, key)
+	u.RawQuery = canonicalQuery(query)
 	req, err := http.NewRequest(method, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -116,6 +125,9 @@ func (s *s3Store) do(method, key string, body []byte, contentType string) (*http
 	req.ContentLength = int64(len(body))
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	for k, v := range extra {
+		req.Header.Set(k, v)
 	}
 
 	now := time.Now().UTC()
@@ -137,7 +149,7 @@ func (s *s3Store) do(method, key string, body []byte, contentType string) (*http
 	canonical := strings.Join([]string{
 		method,
 		canonicalPath(u),
-		"",
+		u.RawQuery,
 		canonHeaders.String(),
 		strings.Join(signed, ";"),
 		payloadHash,
@@ -167,6 +179,21 @@ func hmacSHA256(key []byte, data string) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(data))
 	return m.Sum(nil)
+}
+
+// canonicalQuery = query string urut kunci dengan encode SigV4 — bentuk yang
+// sama dipakai di URL dan di canonical request.
+func canonicalQuery(q map[string]string) string {
+	keys := make([]string, 0, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, uriEncode(k)+"="+uriEncode(q[k]))
+	}
+	return strings.Join(parts, "&")
 }
 
 // canonicalPath meng-encode tiap segmen path, garis miringnya dibiarkan.
@@ -261,6 +288,71 @@ func (s *s3Store) Remove(name string) error {
 		return fmt.Errorf("hapus %q: HTTP %d %s", name, resp.StatusCode, msg)
 	}
 	return nil
+}
+
+// Get mengambil isi berkas utuh.
+func (s *s3Store) Get(name string) ([]byte, error) {
+	return s.get(name, nil)
+}
+
+// Peek mengambil n byte pertama saja (Range), cukup untuk membaca kepala sandi.
+func (s *s3Store) Peek(name string, n int) ([]byte, error) {
+	return s.get(name, map[string]string{"Range": fmt.Sprintf("bytes=0-%d", n-1)})
+}
+
+func (s *s3Store) get(name string, extra map[string]string) ([]byte, error) {
+	resp, err := s.doQuery(http.MethodGet, name, nil, nil, "", extra)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusPartialContent:
+		return io.ReadAll(resp.Body)
+	case http.StatusNotFound:
+		return nil, ErrNotFound
+	case http.StatusRequestedRangeNotSatisfiable:
+		return []byte{}, nil // berkas kosong
+	}
+	return nil, fmt.Errorf("ambil %q: HTTP %d %s", name, resp.StatusCode, drain(resp))
+}
+
+// List mendaftar semua nama berkas di bucket (ListObjectsV2, per 1000).
+func (s *s3Store) List() ([]string, error) {
+	var out []string
+	token := ""
+	for {
+		q := map[string]string{"list-type": "2", "max-keys": "1000"}
+		if token != "" {
+			q["continuation-token"] = token
+		}
+		resp, err := s.doQuery(http.MethodGet, "", q, nil, "", nil)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("daftar bucket: HTTP %d %s", resp.StatusCode, drain(resp))
+		}
+		var page struct {
+			Contents []struct {
+				Key string `xml:"Key"`
+			} `xml:"Contents"`
+			IsTruncated           bool   `xml:"IsTruncated"`
+			NextContinuationToken string `xml:"NextContinuationToken"`
+		}
+		err = xml.NewDecoder(resp.Body).Decode(&page)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("daftar bucket: %w", err)
+		}
+		for _, c := range page.Contents {
+			out = append(out, c.Key)
+		}
+		if !page.IsTruncated || page.NextContinuationToken == "" {
+			return out, nil
+		}
+		token = page.NextContinuationToken
+	}
 }
 
 // Serve: dengan S3_PUBLIC_ENDPOINT, peramban dialihkan ke signed URL yang
