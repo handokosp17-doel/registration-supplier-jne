@@ -93,7 +93,7 @@ export default function SupplierRegisterPage() {
 
         <Labeled
           label={t("Email")}
-          hint={domains.length > 0 ? `Domain yang diizinkan: ${domains.join(", ")}` : undefined}
+          hint={domains.length > 0 ? tf("Domain yang diizinkan: {domains}", { domains: domains.join(", ") }) : undefined}
         >
           <input
             type="email"
@@ -168,11 +168,18 @@ function ActionLink({ err, typedEmail }: { err: AuthError; typedEmail: string })
   const email = encodeURIComponent(err.email ?? typedEmail);
 
   switch (err.action) {
+    // Pesannya menyebut dua jalan, masuk atau "Lupa password", jadi keduanya
+    // diberi tautan.
     case "login":
       return (
-        <Link href={`/supplier/login?email=${email}`} className="mt-2 block font-bold text-jne-red underline">
-          {t("Masuk dengan email ini")}
-        </Link>
+        <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <Link href={`/supplier/login?email=${email}`} className="font-bold text-jne-red underline">
+            {t("Masuk dengan email ini")}
+          </Link>
+          <Link href="/supplier/forgot-password" className="font-bold text-jne-red underline">
+            {t("Lupa password?")}
+          </Link>
+        </span>
       );
     case "verify":
       return (

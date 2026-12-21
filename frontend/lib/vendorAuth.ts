@@ -140,6 +140,8 @@ export interface AuthOptions {
   verification_ttl_minutes: number;
   /** Jeda antar permintaan kode, dalam detik. */
   resend_cooldown_seconds: number;
+  /** Jeda antar permintaan tautan reset password, dalam detik. */
+  reset_cooldown_seconds: number;
 }
 
 export function fetchAuthOptions(): Promise<AuthOptions> {
@@ -213,7 +215,11 @@ export function resendVerification(email: string): Promise<{ message: string; re
   return postJson("/api/auth/vendor/resend", { email });
 }
 
-export function requestPasswordReset(email: string): Promise<{ message: string }> {
+/**
+ * Minta tautan reset password. Jawabannya sama untuk email terdaftar maupun
+ * tidak; `retry_after` = jeda sebelum tombolnya boleh ditekan lagi.
+ */
+export function requestPasswordReset(email: string): Promise<{ message: string; retry_after?: number }> {
   return postJson("/api/auth/vendor/forgot", { email });
 }
 

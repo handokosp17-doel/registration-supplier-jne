@@ -8,20 +8,22 @@ package admin
 // tim — dua orang di tim Tax berbagi satu username, dan memindahkan seseorang
 // ke tim lain berarti mengedit database langsung.
 //
-// Yang TIDAK disediakan di sini, dengan sengaja:
+// Yang TIDAK disediakan di sini, dengan sengaja: menetapkan, melihat, atau
+// mengubah password orang lain. Akun baru lahir tanpa password yang bisa
+// dipakai; tautan di emailnya membuka halaman tempat pemiliknya membuat
+// password sendiri. Staf yang lupa passwordnya dikirimi tautan yang sama
+// (SendPasswordLink) — superadmin hanya mengirim tautannya.
 //
-//   - Menghapus akun. Keputusan verifikasi tercatat atas nama seseorang;
-//     menghapus barisnya membuat jejak itu menunjuk ke ketiadaan. Yang ada
-//     adalah menonaktifkan — akunnya tidak bisa login, riwayatnya tetap utuh.
-//   - Menetapkan atau mengubah password orang lain. Akun baru selalu lahir
-//     dengan password default (STAFF_DEFAULT_PASSWORD) dan tautan aktivasi
-//     ke emailnya; pemiliknya wajib mengganti password itu saat pertama
-//     masuk. Sesudah itu password sepenuhnya urusan pemiliknya.
+// Menonaktifkan adalah cara utama menghentikan akses: akunnya tidak bisa
+// login, riwayatnya tetap utuh. Hapus permanen tersedia untuk akun yang memang
+// salah dibuat (lihat DeleteUser).
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
-	"net/mail"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -85,7 +87,7 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 
-	username := strings.TrimSpace(in.Username)
+	username := normalizeUsername(in.Username)
 	if msg := checkUsername(username); msg != "" {
 		httpx.BadRequest(c, msg)
 		return
@@ -99,9 +101,18 @@ func CreateUser(c *gin.Context) {
 		httpx.BadRequest(c, "Role tidak dikenal: "+in.Role)
 		return
 	}
+	if taken, err := usernameTaken(username, 0); err != nil {
+		httpx.Internal(c, "admin.CreateUser/taken", err)
+		return
+	} else if taken {
+		httpx.BadRequest(c, "Username \""+username+"\" sudah dipakai akun lain.")
+		return
+	}
 
-	password := config.Get().Accounts.DefaultPassword
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	// Password acak yang tidak pernah diberitahukan kepada siapa pun: akunnya
+	// baru bisa dipakai setelah pemiliknya membuat password lewat tautan
+	// aktivasi.
+	hash, err := bcrypt.GenerateFromPassword([]byte(unusablePassword()), bcrypt.DefaultCost)
 	if err != nil {
 		httpx.Internal(c, "admin.CreateUser/hash", err)
 		return
@@ -110,7 +121,7 @@ func CreateUser(c *gin.Context) {
 	var id int
 	err = database.DB.QueryRow(`
 		INSERT INTO admin_users (username, password_hash, role, email, activated, must_change_password)
-		VALUES ($1, $2, $3, $4, FALSE, TRUE) RETURNING id`,
+		VALUES ($1, $2, $3, $4, FALSE, FALSE) RETURNING id`,
 		username, string(hash), in.Role, email).Scan(&id)
 	if isDuplicate(err) {
 		httpx.BadRequest(c, "Username \""+username+"\" sudah dipakai akun lain.")
@@ -127,7 +138,7 @@ func CreateUser(c *gin.Context) {
 	}
 
 	httpx.OK(c, gin.H{"id": id, "message": "Akun " + username + " dibuat. " +
-		"Tautan aktivasi dan password default sudah dikirim ke " + email + "."})
+		"Tautan aktivasi dikirim ke " + email + "; pemiliknya membuat password sendiri lewat tautan itu."})
 }
 
 // ResendActivation — POST /api/admin/users/:id/activation
@@ -172,10 +183,49 @@ func sendActivation(id int, username, role, email string) error {
 	if err != nil {
 		return err
 	}
-	cfg := config.Get()
 	mailer.StaffActivationEmail(email, username, workflow.AccountRoleLabel(role),
-		cfg.Accounts.DefaultPassword, cfg.StaffActivationURL(token))
+		config.Get().StaffActivationURL(token))
 	return nil
+}
+
+// SendPasswordLink — POST /api/admin/users/:id/password-link
+//
+// Untuk staf yang lupa passwordnya. Superadmin tidak melihat atau menetapkan
+// password siapa pun; ia hanya mengirim tautan ke email akun itu, dan
+// pemiliknya membuat password baru di sana.
+func SendPasswordLink(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	u, err := findUser(id)
+	if errors.Is(err, errNoUser) {
+		httpx.NotFound(c, "Akun tidak ditemukan")
+		return
+	}
+	if err != nil {
+		httpx.Internal(c, "admin.SendPasswordLink/find", err)
+		return
+	}
+	if msg := checkEmail(u.Email); msg != "" {
+		httpx.BadRequest(c, "Isi email akun ini lebih dulu. "+msg)
+		return
+	}
+
+	token, err := auth.IssueStaffPasswordLink(id)
+	switch {
+	case errors.Is(err, auth.ErrInactive):
+		httpx.BadRequest(c, "Akun "+u.Username+" nonaktif. Aktifkan lebih dulu.")
+		return
+	case errors.Is(err, auth.ErrNotActivated):
+		httpx.BadRequest(c, "Akun "+u.Username+" belum diaktivasi. Pakai \"Kirim ulang aktivasi\".")
+		return
+	case err != nil:
+		httpx.Internal(c, "admin.SendPasswordLink", err)
+		return
+	}
+	mailer.StaffPasswordResetEmail(u.Email, u.Username, config.Get().StaffActivationURL(token))
+	httpx.OK(c, gin.H{"message": "Tautan untuk membuat password baru dikirim ke " + u.Email + "."})
 }
 
 type updateUserInput struct {
@@ -225,11 +275,21 @@ func UpdateUser(c *gin.Context) {
 		}
 	}
 
+	// Username dan email hanya diperiksa bila memang diubah: layar mengirim
+	// ketiganya sekaligus, dan akun lama (mis. akun bawaan tanpa email) tidak
+	// boleh tertahan oleh aturan yang lahir sesudahnya.
 	next := current
-	if in.Username != nil {
-		next.Username = strings.TrimSpace(*in.Username)
+	if in.Username != nil && *in.Username != current.Username {
+		next.Username = normalizeUsername(*in.Username)
 		if msg := checkUsername(next.Username); msg != "" {
 			httpx.BadRequest(c, msg)
+			return
+		}
+		if taken, err := usernameTaken(next.Username, id); err != nil {
+			httpx.Internal(c, "admin.UpdateUser/taken", err)
+			return
+		} else if taken {
+			httpx.BadRequest(c, "Username \""+next.Username+"\" sudah dipakai akun lain.")
 			return
 		}
 	}
@@ -240,8 +300,12 @@ func UpdateUser(c *gin.Context) {
 		}
 		next.Role = *in.Role
 	}
-	if in.Email != nil {
+	if in.Email != nil && strings.TrimSpace(*in.Email) != current.Email {
 		next.Email = strings.TrimSpace(*in.Email)
+		if msg := checkEmail(next.Email); msg != "" {
+			httpx.BadRequest(c, msg)
+			return
+		}
 	}
 	if in.Active != nil {
 		next.Active = *in.Active
@@ -387,6 +451,16 @@ func assignable(role string) bool {
 	return false
 }
 
+// Username: huruf kecil, angka, titik, garis bawah, dan tanda hubung. Huruf
+// besar diubah menjadi kecil, supaya "Budi.Tax" dan "budi.tax" tidak menjadi
+// dua akun yang hanya dibedakan ejaannya. Tanda baca lain ditolak karena
+// username ikut tercetak di email, log, dan audit log.
+var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
+
+func normalizeUsername(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
 func checkUsername(username string) string {
 	if username == "" {
 		return "Username wajib diisi."
@@ -394,20 +468,41 @@ func checkUsername(username string) string {
 	if len(username) > maxUsernameLen {
 		return "Username terlalu panjang."
 	}
-	if strings.ContainsAny(username, " \t\n") {
-		return "Username tidak boleh mengandung spasi."
+	if len(username) < 3 {
+		return "Username minimal 3 karakter."
+	}
+	if !usernamePattern.MatchString(username) {
+		return "Username hanya boleh berisi huruf, angka, titik (.), garis bawah (_), dan tanda hubung (-), tanpa spasi."
 	}
 	return ""
 }
 
+// usernameTaken memeriksa tabrakan tanpa membedakan huruf besar-kecil, karena
+// akun lama mungkin masih tersimpan dengan huruf besar.
+func usernameTaken(username string, exceptID int) (bool, error) {
+	var taken bool
+	err := database.DB.QueryRow(
+		`SELECT EXISTS (SELECT 1 FROM admin_users WHERE lower(username) = lower($1) AND id <> $2)`,
+		username, exceptID).Scan(&taken)
+	return taken, err
+}
+
 func checkEmail(email string) string {
 	if email == "" {
-		return "Email wajib diisi — tautan aktivasi dikirim ke alamat ini."
+		return "Email wajib diisi — tautan aktivasi dan reset password dikirim ke alamat ini."
 	}
-	if _, err := mail.ParseAddress(email); err != nil || strings.ContainsAny(email, " <>") {
-		return "Format email tidak valid."
+	if err := auth.ValidateEmailFormat(email); err != nil {
+		return err.Error() + "."
 	}
 	return ""
+}
+
+// unusablePassword = password acak untuk akun yang belum diaktivasi. Tidak
+// disimpan dan tidak dikirim ke mana pun.
+func unusablePassword() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // isDuplicate mengenali pelanggaran UNIQUE dari Postgres (kode 23505), supaya

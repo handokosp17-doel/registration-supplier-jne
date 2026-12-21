@@ -36,6 +36,9 @@ const maxVerifyAttempts = 5
 // ================= Akun staf =================
 
 type staffCredentials struct {
+	// Username = ejaan yang tersimpan. Login mencocokkannya tanpa membedakan
+	// huruf besar-kecil, tetapi token dan pemeriksaan sesi memakai ejaan ini.
+	Username           string
 	PasswordHash       string
 	Role               string
 	Active             bool
@@ -142,12 +145,16 @@ func StaffAccountsWithEmail() ([]StaffAccount, error) {
 	return out, rows.Err()
 }
 
+// findStaff mencari akun staf tanpa membedakan huruf besar-kecil. Username
+// baru selalu disimpan huruf kecil; akun lama yang ejaannya kebetulan bertabrakan
+// mendahulukan yang ejaannya persis sama dengan yang diketik.
 func findStaff(username string) (staffCredentials, error) {
 	var s staffCredentials
 	err := database.DB.QueryRow(
-		`SELECT password_hash, role, active, activated, must_change_password
-		   FROM admin_users WHERE username = $1`, username,
-	).Scan(&s.PasswordHash, &s.Role, &s.Active, &s.Activated, &s.MustChangePassword)
+		`SELECT username, password_hash, role, active, activated, must_change_password
+		   FROM admin_users WHERE lower(username) = lower($1)
+		  ORDER BY username = $1 DESC LIMIT 1`, username,
+	).Scan(&s.Username, &s.PasswordHash, &s.Role, &s.Active, &s.Activated, &s.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -194,9 +201,14 @@ func findVendorByID(id int) (vendorAccount, error) {
 // createVendorAccount mendaftarkan akun email + password baru.
 func createVendorAccount(email, name, passwordHash, verifyToken string, verified bool, ttl time.Duration) (int, error) {
 	var id int
+	// verify_sent_at ikut diisi bila kode dikirim: jeda kirim ulang berlaku
+	// sejak kode PERTAMA, bukan baru sejak kode kedua. Tanpa ini, layar
+	// menghitung mundur sementara server tetap menerima permintaan kode baru.
 	err := database.DB.QueryRow(`
-		INSERT INTO vendor_users (email, name, password_hash, email_verified, verify_token, verify_expires_at)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), CASE WHEN $5 = '' THEN NULL ELSE now() + $6::interval END)
+		INSERT INTO vendor_users (email, name, password_hash, email_verified, verify_token, verify_expires_at, verify_sent_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''),
+		        CASE WHEN $5 = '' THEN NULL ELSE now() + $6::interval END,
+		        CASE WHEN $5 = '' THEN NULL ELSE now() END)
 		RETURNING id`,
 		normalizeEmail(email), name, passwordHash, verified, verifyToken, intervalOf(ttl),
 	).Scan(&id)
@@ -217,8 +229,8 @@ func setVerificationCode(userID int, code string, ttl time.Duration) error {
 // kode baru. Nol berarti boleh sekarang.
 //
 // Jumlah pengiriman TIDAK dibatasi — yang dibatasi hanya jedanya. Kode hanya
-// berumur dua menit dan hangus setelah lima kali salah, jadi meminta yang baru
-// adalah hal yang wajar dan sering; yang perlu dicegah cuma satu alamat email
+// berumur beberapa menit dan hangus setelah lima kali salah, jadi meminta yang
+// baru adalah hal yang wajar; yang perlu dicegah cuma satu alamat email
 // dibanjiri berkali-kali dalam semenit.
 //
 // Dihitung dari kolom di database, bukan dari ingatan proses: backend yang
@@ -271,11 +283,16 @@ func verifyCode(email, code string) (vendorAccount, error) {
 	// id itu, dan hitungannya jatuh ke nol: percobaan salah yang PERTAMA pun
 	// mengaku "sisa 0 kesempatan", dan pengguna mengira kodenya sudah hangus
 	// padahal masih ada empat kesempatan lagi.
-	if !storedCode.Valid || storedCode.String == "" {
-		return account, ErrCodeExpired
-	}
+	// Jatah percobaan diperiksa SEBELUM kodenya: kode yang hangus karena salah
+	// lima kali juga dikosongkan, dan memeriksa kode lebih dulu membuat orang
+	// yang lalu mengetik kode yang benar dibilang "kedaluwarsa", padahal
+	// sebabnya salah terlalu banyak kali. Kirim ulang mengembalikan hitungannya
+	// ke nol, jadi kode baru tidak ikut tertahan di sini.
 	if attempts >= maxVerifyAttempts {
 		return account, ErrTooManyAttempts
+	}
+	if !storedCode.Valid || storedCode.String == "" {
+		return account, ErrCodeExpired
 	}
 	if !expiresAt.Valid || expiresAt.Time.Before(time.Now()) {
 		return account, ErrCodeExpired
@@ -330,9 +347,61 @@ func remainingVerifyAttempts(userID int) int {
 
 func setResetToken(userID int, token string, ttl time.Duration) error {
 	_, err := database.DB.Exec(
-		`UPDATE vendor_users SET reset_token = $1, reset_expires_at = now() + $2::interval WHERE id = $3`,
+		`UPDATE vendor_users
+		    SET reset_token = $1, reset_expires_at = now() + $2::interval, reset_sent_at = now()
+		  WHERE id = $3`,
 		token, intervalOf(ttl), userID)
 	return err
+}
+
+// resetCooldownLeft menjawab berapa lama lagi sebelum akun ini boleh dikirimi
+// tautan reset baru. Nol berarti boleh sekarang.
+//
+// Dihitung dari database, sama seperti jeda kode aktivasi: restart backend
+// tidak boleh menghapus jeda yang sedang berjalan.
+func resetCooldownLeft(userID int, cooldown time.Duration) (time.Duration, error) {
+	var sisa sql.NullFloat64
+	err := database.DB.QueryRow(`
+		SELECT EXTRACT(EPOCH FROM (reset_sent_at + $2::interval - now()))
+		FROM vendor_users WHERE id = $1`, userID, intervalOf(cooldown)).Scan(&sisa)
+	if err != nil {
+		return 0, err
+	}
+	if !sisa.Valid || sisa.Float64 <= 0 {
+		return 0, nil
+	}
+	return time.Duration(sisa.Float64 * float64(time.Second)), nil
+}
+
+// vendorSessionValid memeriksa ulang akun di balik sebuah sesi supplier.
+//
+// Token supplier tidak disimpan di server, jadi tanpa pemeriksaan ini token
+// yang sudah terbit tetap berlaku sampai kedaluwarsa (12 jam) walaupun
+// passwordnya sudah diganti karena dicurigai bocor, atau akunnya dihapus.
+// sessions_valid_after diisi saat password diganti atau direset; token yang
+// terbit sebelum itu ditolak.
+//
+// Sekaligus membaca must_change_password, supaya satu permintaan cukup satu
+// query.
+func vendorSessionValid(userID int, iat int64) (mustChange bool, ok bool, err error) {
+	if userID == 0 {
+		return false, false, nil
+	}
+	var validAfter int64
+	err = database.DB.QueryRow(`
+		SELECT must_change_password,
+		       COALESCE(FLOOR(EXTRACT(EPOCH FROM sessions_valid_after)), 0)::bigint
+		  FROM vendor_users WHERE id = $1`, userID).Scan(&mustChange, &validAfter)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if iat < validAfter {
+		return false, false, nil
+	}
+	return mustChange, true, nil
 }
 
 // consumeResetToken mengganti password dan menghanguskan token reset.
@@ -376,10 +445,19 @@ func consumeResetToken(token, newPassword string) (vendorAccount, error) {
 	// Tautannya dihanguskan dalam statement yang sama dengan pemasangan
 	// passwordnya. Dua statement terpisah membuka celah dua permintaan yang
 	// datang bersamaan sama-sama lolos dengan tautan yang sama.
+	//
+	// Di statement yang sama juga:
+	//   - must_change_password padam. Password ini dipilih pemiliknya sendiri,
+	//     jadi akun yang dibuatkan tim tidak boleh lagi digiring ke layar
+	//     "Password Sementara" untuk password sementara yang sudah tidak ada.
+	//   - sessions_valid_after diisi, sehingga semua sesi yang terbit sebelum
+	//     reset berakhir. Orang yang mereset karena curiga akunnya dipakai
+	//     orang lain harus benar-benar mengeluarkan orang itu.
 	var id int
 	err = database.DB.QueryRow(`
 		UPDATE vendor_users
-		SET password_hash = $2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE
+		SET password_hash = $2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE,
+		    must_change_password = FALSE, sessions_valid_after = now()
 		WHERE reset_token = $1 AND reset_expires_at > now()
 		RETURNING id`, token, string(hash)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -420,4 +498,18 @@ func intervalOf(d time.Duration) string {
 		minutes = 1
 	}
 	return strconv.Itoa(minutes) + " minutes"
+}
+
+// revokeStaffSessions / revokeVendorSessions mencabut semua sesi yang sudah
+// terbit untuk akun itu (dipakai Logout).
+func revokeStaffSessions(username string) error {
+	_, err := database.DB.Exec(
+		`UPDATE admin_users SET sessions_valid_after = now() WHERE username = $1`, username)
+	return err
+}
+
+func revokeVendorSessions(userID int) error {
+	_, err := database.DB.Exec(
+		`UPDATE vendor_users SET sessions_valid_after = now() WHERE id = $1`, userID)
+	return err
 }

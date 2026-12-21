@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
   // NEXT_OUTPUT). Vercel dan `npm run dev` / `npm start` di laptop tidak
   // terpengaruh.
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // Folder proyek ditetapkan, tidak ditebak. Next menebaknya dari lockfile
+  // terdekat ke atas, dan package-lock.json di folder home (sisa npm install
+  // yang salah tempat) membuatnya memilih folder home: `npm run dev` lalu
+  // menjawab 404 untuk semua halaman selain beranda.
+  turbopack: { root: __dirname },
   async rewrites() {
     return [
       {

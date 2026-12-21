@@ -31,7 +31,7 @@ import (
 
 // berkasUji = isi satu berkas templat, per sheet, dikunci judul templat.
 type berkasUji struct {
-	vendor, kontak, pajak, bank []map[string]string
+	vendor, alamat, kontak, pajak, bank []map[string]string
 	// tanpaSheet = sheet yang sengaja tidak ditulis.
 	tanpaSheet map[string]bool
 	// buangKolom = judul kolom Vendor Master yang sengaja dihapus.
@@ -50,14 +50,6 @@ func kasusSah() *berkasUji {
 			"Nama Supplier":     "PT Uji Negatif",
 			KolomHubungan:       vendor.RelationshipSpendAuthorized,
 			"Tipe Supplier":     "Corporate",
-			"Jenis Alamat":      "Kantor Pusat",
-			"Negara":            "Indonesia",
-			"Provinsi":          "DKI Jakarta",
-			"Kota/Kabupaten":    "Kota Jakarta Timur",
-			"Kecamatan":         "Cakung",
-			"Kelurahan/Desa":    "Pulo Gadung",
-			"Kode Pos":          "13920",
-			"Alamat Lengkap":    "Jl. Contoh No. 1",
 			"Email":             "finance@uji.co.id",
 			"Kategori Bisnis":   "Logistics & Transportation",
 			"Web":               "www.uji.co.id",
@@ -67,6 +59,13 @@ func kasusSah() *berkasUji {
 			"NITKU":             "0912345678901234000000",
 			"Alamat NPWP":       "Jl. Contoh No. 1, Jakarta Timur",
 			"Status PKP":        "PKP",
+		}},
+		alamat: []map[string]string{{
+			KolomKunci: "2", "Nama Supplier": "PT Uji Negatif",
+			"Jenis Alamat": "Kantor Pusat", "Negara": "Indonesia", "Provinsi": "DKI Jakarta",
+			"Kota/Kabupaten": "Kota Jakarta Timur", "Kecamatan": "Cakung", "Kelurahan/Desa": "Pulo Gadung",
+			"Kode Pos": "13920", "Alamat Lengkap": "Jl. Contoh No. 1", KolomPeruntukan: "Kantor Utama",
+			KolomAlamatUtama: "Ya",
 		}},
 		kontak: []map[string]string{{
 			KolomKunci: "2", "Nama Supplier": "PT Uji Negatif", "No": "1",
@@ -97,7 +96,8 @@ func (b *berkasUji) xlsx(t *testing.T) []byte {
 	for _, s := range []struct {
 		nama string
 		isi  []map[string]string
-	}{{SheetVendor, b.vendor}, {SheetContact, b.kontak}, {SheetTax, b.pajak}, {SheetBank, b.bank}} {
+	}{{SheetVendor, b.vendor}, {SheetAddress, b.alamat}, {SheetContact, b.kontak}, {SheetTax, b.pajak},
+		{SheetBank, b.bank}} {
 		if b.tanpaSheet[s.nama] {
 			continue
 		}
@@ -179,6 +179,7 @@ func acuanUji(t *testing.T) Reference {
 	options.Prime("contact_type", bacaSeed(t, "contact_type"))
 	options.Prime("address_type", bacaSeed(t, "address_type"))
 	options.Prime("business_category", bacaSeed(t, "business_category"))
+	options.Prime("address_purpose", bacaSeed(t, "address_purpose"))
 	// Sisanya cukup dibaca sekali.
 	if acuanTersimpan == nil {
 		ref := susunAcuanUji(t)
@@ -203,9 +204,10 @@ func susunAcuanUji(t *testing.T) Reference {
 	}
 
 	p := &Pilihan{Negara: map[string]string{}, MataUang: map[string]string{},
-		JenisAlamat: map[string]string{}, Bank: map[string]BankPilihan{}}
+		JenisAlamat: map[string]string{}, Peruntukan: map[string]string{}, Bank: map[string]BankPilihan{}}
 	for list, ke := range map[string]map[string]string{
 		"country": p.Negara, "currency": p.MataUang, "address_type": p.JenisAlamat,
+		"address_purpose": p.Peruntukan,
 	} {
 		for _, o := range bacaSeed(t, list) {
 			ke[strings.ToLower(o.Code)] = o.Code
@@ -328,6 +330,15 @@ func kasusNegatif() []kasusUji {
 	v := func(kolom, isi string) func(*berkasUji) {
 		return func(b *berkasUji) { b.vendor[0][kolom] = isi }
 	}
+	alamat := func(kolom, isi string) func(*berkasUji) {
+		return func(b *berkasUji) { b.alamat[0][kolom] = isi }
+	}
+	alamatKedua := func(b *berkasUji) {
+		lain := salin(b.alamat[0])
+		lain["Jenis Alamat"], lain[KolomPeruntukan], lain[KolomAlamatUtama] = "Kantor Cabang", "Kantor Penagihan", "Tidak"
+		lain["Kota/Kabupaten"], lain["Kode Pos"] = "Kota Bandung", "40111"
+		b.alamat = append(b.alamat, lain)
+	}
 	kontak := func(kolom, isi string) func(*berkasUji) {
 		return func(b *berkasUji) { b.kontak[0][kolom] = isi }
 	}
@@ -362,6 +373,8 @@ func kasusNegatif() []kasusUji {
 			"Tidak ada objek pajak", false},
 		{"tanpa sheet Contact Person", func(b *berkasUji) { b.tanpaSheet = map[string]bool{SheetContact: true} },
 			"Tidak ada contact person", false},
+		{"tanpa sheet Address", func(b *berkasUji) { b.tanpaSheet = map[string]bool{SheetAddress: true} },
+			"Tidak ada alamat: tambahkan barisnya di sheet Address", false},
 
 		// ---------- Row Key ----------
 		{"Row Key kosong", v(KolomKunci, ""), "Row Key kosong", false},
@@ -386,11 +399,19 @@ func kasusNegatif() []kasusUji {
 		// ---------- Vendor Master: wajib & format ----------
 		{"Nama Supplier kosong", v("Nama Supplier", ""), "Nama Supplier wajib diisi", false},
 		{"Tipe Supplier di luar pilihan", v("Tipe Supplier", "Koperasi"), "Tipe Supplier harus dipilih", false},
-		{"Jenis Alamat di luar daftar", v("Jenis Alamat", "Gudang"), "Jenis Alamat harus dipilih", false},
-		{"Negara tidak dikenal", v("Negara", "Atlantis"), "tidak ada di daftar Negara portal", false},
-		{"Kode Pos 4 angka", v("Kode Pos", "1392"), "Kode Pos minimal 5 karakter", false},
-		{"Kode Pos berhuruf", v("Kode Pos", "1392A"), "Kode Pos harus 5 angka", false},
-		{"Alamat Lengkap terlalu pendek", v("Alamat Lengkap", "Jl"), "Alamat Lengkap minimal 5 karakter", false},
+
+		// ---------- Address ----------
+		{"Jenis Alamat di luar daftar", alamat("Jenis Alamat", "Gudang"), "Jenis Alamat harus dipilih", false},
+		{"Negara tidak dikenal", alamat("Negara", "Atlantis"), "tidak ada di daftar Negara portal", false},
+		{"Kode Pos 4 angka", alamat("Kode Pos", "1392"), "Kode Pos minimal 5 karakter", false},
+		{"Kode Pos berhuruf", alamat("Kode Pos", "1392A"), "Kode Pos harus 5 angka", false},
+		{"Alamat Lengkap terlalu pendek", alamat("Alamat Lengkap", "Jl"), "Alamat Lengkap minimal 5 karakter", false},
+		{"Peruntukan Alamat di luar daftar", alamat(KolomPeruntukan, "Gudang Rahasia"), "Peruntukan Alamat harus dipilih", false},
+		{"Alamat Utama bukan Ya/Tidak", alamat(KolomAlamatUtama, "Mungkin"), "isi Ya atau Tidak", false},
+		{"dua alamat bertanda Ya", gabung(alamatKedua, func(b *berkasUji) { b.alamat[1][KolomAlamatUtama] = "Ya" }),
+			"lebih dari satu alamat bertanda Ya", false},
+		{"alamat kedua Jenis Alamat salah", gabung(alamatKedua, func(b *berkasUji) { b.alamat[1]["Jenis Alamat"] = "Gudang" }),
+			"Alamat #2 · Jenis Alamat", false},
 		{"Email tanpa @", v("Email", "finance.uji.co.id"), "Format email tidak valid", false},
 		{"Email kosong", v("Email", ""), "Email Perusahaan wajib diisi", false},
 		{"Business Relationship kosong", v(KolomHubungan, ""), "Business Relationship wajib diisi", false},
@@ -463,6 +484,13 @@ func kasusNegatif() []kasusUji {
 		{"Swift Code kosong", bank("Swift Code", ""), "Swift Code wajib diisi", false},
 		{"Swift Code salah bentuk", bank("Swift Code", "1234IDJA"), "Swift Code: 6 karakter pertama harus huruf", false},
 		{"Metode Pembayaran tunai", bank("Metode Pembayaran", "Tunai"), "Metode Pembayaran harus dipilih", false},
+		{"Metode Pembayaran tunai di Vendor Master", v("Metode Pembayaran", "Tunai"), "Metode Pembayaran harus dipilih", false},
+		{"dua rekening bertanda Ya", func(b *berkasUji) {
+			b.bank[0][KolomRekeningUtama] = "Ya"
+			lain := salin(b.bank[0])
+			lain["No"], lain["Nomor Rekening Bank"] = "2", "7236726339"
+			b.bank = append(b.bank, lain)
+		}, "lebih dari satu rekening bertanda Ya", false},
 	}
 
 	// Kasus yang hanya merusak baris vendornya sendiri — bukan struktur
@@ -474,6 +502,7 @@ func kasusNegatif() []kasusUji {
 		"rekening menunjuk Row Key yang tidak ada": true, "kontak menunjuk Row Key yang tidak ada": true,
 		"objek pajak tanpa Row Key": true,
 		"tanpa sheet Bank Account":  true, "tanpa sheet Vendor Tax": true, "tanpa sheet Contact Person": true,
+		"tanpa sheet Address": true,
 	}
 	out := make([]kasusUji, 0, len(kasus))
 	for _, k := range kasus {
@@ -531,6 +560,31 @@ func TestImporKasusSahLain(t *testing.T) {
 		"Sertifikat UMKM untuk Corporate": func(b *berkasUji) {
 			b.pajak[0][KolomSertifikatTpl] = "Khusus UMKM dengan Omzet ≤ Rp.4, 800,000,000 / Tahun"
 		},
+		"dua alamat, Alamat Utama kosong": func(b *berkasUji) {
+			lain := salin(b.alamat[0])
+			lain["Jenis Alamat"], lain[KolomPeruntukan] = "Kantor Cabang", "Kantor Penagihan"
+			b.alamat[0][KolomAlamatUtama] = ""
+			b.alamat = append(b.alamat, lain)
+		},
+		"Peruntukan kosong & nilai ERP": func(b *berkasUji) {
+			lain := salin(b.alamat[0])
+			lain[KolomPeruntukan], lain[KolomAlamatUtama] = "Billing Office", "Tidak"
+			b.alamat[0][KolomPeruntukan] = ""
+			b.alamat = append(b.alamat, lain)
+		},
+		"Metode Pembayaran hanya di Vendor Master": func(b *berkasUji) {
+			b.vendor[0]["Metode Pembayaran"] = "Bank Transfer"
+			b.bank[0]["Metode Pembayaran"] = ""
+		},
+		"Cabang Bank & Rekening Utama diisi": func(b *berkasUji) {
+			b.bank[0][KolomCabangBank], b.bank[0][KolomRekeningUtama] = "KCU Sudirman", "Ya"
+		},
+		"kontak kedua jadi Kontak Utama": func(b *berkasUji) {
+			lain := salin(b.kontak[0])
+			lain["No"], lain["Nama Depan"], lain[KolomKontakUtama] = "2", "Dedi", "Ya"
+			b.kontak[0][KolomKontakUtama] = "Tidak"
+			b.kontak = append(b.kontak, lain)
+		},
 	} {
 		t.Run(nama, func(t *testing.T) {
 			b := kasusSah()
@@ -575,7 +629,7 @@ func TestTulisBerkasNegatifUAT(t *testing.T) {
 		b.vendor[0]["Nama Supplier"] = "PT Kasus " + key
 		b.bank[0]["Nomor Rekening Bank"] = fmt.Sprintf("88%08d", 100+n)
 		k.rusak(b)
-		for _, sheet := range [][]map[string]string{b.vendor, b.kontak, b.pajak, b.bank} {
+		for _, sheet := range [][]map[string]string{b.vendor, b.alamat, b.kontak, b.pajak, b.bank} {
 			for _, row := range sheet {
 				if row[KolomKunci] == "2" {
 					row[KolomKunci] = key
@@ -583,6 +637,7 @@ func TestTulisBerkasNegatifUAT(t *testing.T) {
 			}
 		}
 		gabungan.vendor = append(gabungan.vendor, b.vendor...)
+		gabungan.alamat = append(gabungan.alamat, b.alamat...)
 		gabungan.kontak = append(gabungan.kontak, b.kontak...)
 		gabungan.pajak = append(gabungan.pajak, b.pajak...)
 		gabungan.bank = append(gabungan.bank, b.bank...)
@@ -633,5 +688,38 @@ func TestEmailKontakJatuhKeEmailPerusahaan(t *testing.T) {
 	}
 	if kanonik(SheetContact, KolomEmailCP) != "Email" {
 		t.Errorf("judul %q harus dibaca sebagai kolom Email", KolomEmailCP)
+	}
+}
+
+// Baris bertanda Ya menjadi yang utama: alamat itu yang disalin ke Vendor
+// Master (kolom vendors), dan kontak/rekening itu yang pertama tersimpan.
+func TestBarisUtamaPindahKeDepan(t *testing.T) {
+	b := kasusSah()
+	lain := salin(b.alamat[0])
+	lain["Jenis Alamat"], lain["Kota/Kabupaten"], lain[KolomPeruntukan] = "Kantor Cabang", "Kota Bandung", "Kantor Penagihan"
+	lain[KolomAlamatUtama] = "Ya"
+	b.alamat[0][KolomAlamatUtama] = "Tidak"
+	b.alamat = append(b.alamat, lain)
+
+	rek := salin(b.bank[0])
+	rek["No"], rek["Nomor Rekening Bank"], rek[KolomRekeningUtama] = "2", "7236726339", "Ya"
+	b.bank = append(b.bank, rek)
+
+	res, err := periksa(t, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Invalid() > 0 {
+		t.Fatalf("ditolak:\n%s", semuaKeluhan(res))
+	}
+	r := res.Rows[0]
+	if r.Data["City"] != "Kota Bandung" || r.Data["Address Purpose"] != "Billing Office" || r.Data["Address Type"] != "Branch Office" {
+		t.Errorf("alamat utama di Vendor Master: %v / %v / %v", r.Data["City"], r.Data["Address Purpose"], r.Data["Address Type"])
+	}
+	if len(r.Addresses) != 2 || r.Addresses[1]["City"] != "Kota Jakarta Timur" {
+		t.Errorf("alamat tambahan: %v", r.Addresses)
+	}
+	if r.Banks[0]["Bank Account Number"] != "7236726339" {
+		t.Errorf("rekening utama: %v", r.Banks[0])
 	}
 }

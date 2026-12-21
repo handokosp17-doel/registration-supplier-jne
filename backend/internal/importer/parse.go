@@ -22,7 +22,8 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// Empat sheet yang dibaca.
+// Lima sheet yang dibaca. Address ada sejak templat 2026-12-18; berkas lama
+// yang menulis satu alamat di Vendor Master tetap terbaca.
 //
 // Sheet Vendor Documents hasil Export TIDAK dibaca. Dokumen vendor hasil impor
 // ditentukan oleh isian vendornya sendiri — negara, Record Type, PKP Status,
@@ -34,6 +35,7 @@ import (
 // terbaca; sheetnya diabaikan.
 const (
 	SheetVendor  = "Vendor Master"
+	SheetAddress = "Address"
 	SheetBank    = "Bank Account"
 	SheetTax     = "Vendor Tax"
 	SheetContact = "Contact Person"
@@ -70,12 +72,28 @@ var requiredVendorColumns = []string{"Vendor Name"}
 // judulTemplat = judul templat untuk sebuah judul kanonik, untuk pesan
 // kesalahan yang dibaca pemakai templat. Kosong bila tidak ada padanannya.
 func judulTemplat(sheet, kanon string) string {
+	if j, ok := judulPilihan[sheet][kanon]; ok {
+		return j
+	}
 	for asal, ke := range aliasKolom[sheet] {
 		if ke == kanon {
 			return asal
 		}
 	}
 	return ""
+}
+
+// judulPilihan = judul templat yang disebut pesan kesalahan bila satu judul
+// kanonik punya beberapa judul templat (judul baru dan judul lamanya). Tanpa
+// ini judulTemplat memilih acak — urutan map Go tidak tetap — dan pesan yang
+// sama bisa menyebut "Nomor Handphone 1" hari ini dan "Nomor Kontak 1" besok.
+var judulPilihan = map[string]map[string]string{
+	SheetAddress: {"Address Purpose": KolomPeruntukan},
+	SheetContact: {"Phone": KolomNomorKontak1, "Phone 2": KolomNomorKontak2},
+	SheetTax: {
+		KolomKualifikasi: KolomKualifikasiTpl, KolomSertifikat: KolomSertifikatTpl,
+		"Kode Pajak BOQ": KolomKodeBoqTpl,
+	},
 }
 
 // sheetRows = satu sheet yang sudah dipetakan: judul kolom → nilai.
@@ -113,6 +131,7 @@ type sheetRows struct {
 type File struct {
 	Digest  string // sha256 isi berkas; lihat handler.go
 	Vendor  sheetRows
+	Address sheetRows
 	Bank    sheetRows
 	Tax     sheetRows
 	Contact sheetRows
@@ -146,13 +165,14 @@ func Read(r io.Reader) (*File, error) {
 			SheetVendor, strings.Join(missing, ", "))
 	}
 
-	// Ketiga sheet sisanya boleh tidak ada. Yang mana yang benar-benar wajib
+	// Sheet sisanya boleh tidak ada. Yang mana yang benar-benar wajib
 	// diputuskan pemeriksanya, bukan pembacanya: berkas satu-sheet pun masih
-	// membawa kontak dan rekening di kolom Vendor Master.
+	// membawa alamat, kontak, dan rekening di kolom Vendor Master.
 	for _, s := range []struct {
 		nama string
 		ke   *sheetRows
 	}{
+		{SheetAddress, &out.Address},
 		{SheetBank, &out.Bank},
 		{SheetTax, &out.Tax},
 		{SheetContact, &out.Contact},

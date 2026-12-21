@@ -250,7 +250,7 @@ console.log("\nAlamat lebih dari satu:");
   cek("alamat tambahan disimpan saat registrasi", /insertAddresses\(tx, vendorID, in\.Addresses\)/.test(handler), true);
   cek("alamat tambahan dibaca di LoadByID & daftar", (store.match(/attachAddresses\(index\)/g) ?? []).length, 2);
   cek("panel verifikasi: satu kartu per alamat tambahan", /Key:\s+fmt\.Sprintf\("address\.%d", a\.ID\)/.test(fields), true);
-  cek("export: sheet Address satu baris per alamat", /const SheetAddress = "Address"/.test(excel) && /w\.writeAddresses/.test(excel), true);
+  cek("export: sheet Address satu baris per alamat", /const SheetAddress = importer\.SheetAddress/.test(excel) && /w\.writeAddresses/.test(excel), true);
 
   const fc = await import("../lib/fieldColumns.ts");
   cek("alamat tambahan punya 9 kolom", fc.fixKeysOf("address.5").length, 9);
@@ -871,7 +871,7 @@ SCAN.forEach(walk);
 // `unduhXlsx` ikut di daftar ini: ia pembungkus tipis di layar impor yang
 // meneruskan path-nya ke adminFetch. Diperiksa, bukan diasumsikan — lihat cek
 // "unduhXlsx meneruskan path ke adminFetch" di bawah.
-const PEMBUNGKUS = /(apiUrl|apiFetch|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx)\s*(<[^>]*>)?\s*\($/;
+const PEMBUNGKUS = /(apiUrl|apiFetch|vendorJson|adminJson|vendorFetch|adminFetch|postJson|req|uploadDoc|unduhXlsx|fetchJson)\s*(<[^>]*>)?\s*\($/;
 const liar = [];
 for (const f of semuaBerkas) {
   if (f.endsWith("lib/apiBase.ts")) continue;
@@ -896,6 +896,11 @@ for (const f of semuaBerkas) {
   }
 }
 cek("tidak ada panggilan /api yang melewati apiUrl", liar, []);
+// `fetchJson` di halaman aktivasi/reset staf: pembungkus apiFetch untuk dua
+// panggilan tanpa sesi (activation-info, activate).
+cek("fetchJson halaman aktivasi staf meneruskan path ke apiFetch",
+    /async function fetchJson<T>\(path: string, init\?: RequestInit\): Promise<T> \{\n  const res = await apiFetch\(path, init\);/.test(
+      fs.readFileSync("app/internal/activate/page.tsx", "utf8")), true);
 cek("unduhXlsx meneruskan path ke adminFetch",
     /const unduhXlsx = async \(path: string[\s\S]{0,200}await adminFetch\(path, init\)/.test(
         fs.readFileSync("app/internal/import/page.tsx", "utf8")), true);
@@ -1105,7 +1110,11 @@ cek("reset password berjenis reset", /SendAsyncKind\(to, KindReset/.test(tpl), t
 // Aktivasi akun staf ikut berjenis: tautan yang dikirim ulang menghanguskan
 // yang lama, jadi email lamanya pun tidak perlu terkirim lagi.
 cek("aktivasi akun staf berjenis staff activation", /SendAsyncKind\(to, KindStaffActivation/.test(tpl), true);
-cek("hanya tiga email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 3);
+// Tautan reset password staf memakai token aktivasi yang sama, jadi berjenis
+// sama: tautan baru menghanguskan email lama yang belum terkirim.
+cek("reset password staf berjenis staff activation",
+    /SendAsyncKind\(to, KindStaffActivation, "\[JNE\] Buat password baru Dashboard Staf"/.test(tpl), true);
+cek("hanya empat email yang berjenis", (tpl.match(/SendAsyncKind\(/g) ?? []).length, 4);
 cek("email lain tetap berdiri sendiri", (tpl.match(/\tSendAsync\(/g) ?? []).length > 5, true);
 
 // Enqueue lama harus tetap bekerja tanpa jenis — dipakai belasan template.
@@ -1785,7 +1794,7 @@ cek("tidak bisa menghapus akun sendiri", /Anda tidak bisa menghapus akun Anda se
 // Akun nonaktif tidak bisa login, dan penolakannya tidak membocorkan bahwa
 // usernamenya ada.
 cek("login membaca kolom active",
-    /SELECT password_hash, role, active,[\s\S]{0,80}FROM admin_users WHERE username = \$1/.test(
+    /SELECT (username, )?password_hash, role, active,[\s\S]{0,80}FROM admin_users WHERE (lower\(username\) = lower\(\$1\)|username = \$1)/.test(
       fs.readFileSync("../backend/internal/auth/store.go", "utf8")), true);
 cek("akun nonaktif ditolak dengan pesan password salah",
     /if !staff\.Active \{[\s\S]{0,300}httpx\.Unauthorized\(c, "Username atau password salah"\)/.test(
@@ -2339,9 +2348,9 @@ cek("objek pajak tidak menambah baris referensi",
 // Layar menyebutkan apa yang dilakukan dan tidak dilakukan impor ini.
 cek("dokumen disebut diunggah setelah vendornya masuk",
     /Dokumen diunggah setelah vendornya masuk\./.test(impPage), true);
-cek("sheet Vendor Documents disebut diabaikan", /tidak perlu diisi — bila\s*\n?\s*ada, diabaikan/.test(impPage), true);
-cek("keempat sheet disebut di layar",
-    /Keempat sheetnya dibaca:/.test(impPage), true);
+cek("sheet Dokumen disebut diabaikan", /tidak perlu diisi — bila\s*\n?\s*ada,\s*\n?\s*diabaikan/.test(impPage), true);
+cek("kelima sheet disebut di layar",
+    /Kelima sheetnya dibaca:/.test(impPage), true);
 cek("aturan yang lolos-masuk disebut di layar", /Yang lolos tetap masuk\./.test(impPage), true);
 cek("verifikasi tiga tim disebut tetap berlaku",
     /Vendor hasil impor tetap melewati verifikasi tiga tim/.test(impPage), true);
@@ -3026,7 +3035,7 @@ cek("retry_after ikut terbaca dari jawaban error", /data\.retry_after/.test(auth
 // Umur kode disebut dari setelan server, bukan diketik tetap di layar.
 cek("umur kode dibaca dari server",
     /verification_ttl_minutes": int\(cfg\.VendorAccount\.VerificationTTL\.Minutes\(\)\)/.test(vhCool) &&
-    /options\?\.verification_ttl_minutes \?\? 2/.test(aktivasiCool), true);
+    /options\?\.verification_ttl_minutes \?\? 10/.test(aktivasiCool), true);
 
 // ─── Reset password ────────────────────────────────────────────────────────
 console.log("\nReset password:");
@@ -3072,13 +3081,69 @@ cek("hanya tautan yang masih berlaku yang dijawab",
 cek("halaman membacanya saat dibuka", /resetTokenInfo\(token\)/.test(resetTsx), true);
 cek("emailnya ditampilkan di atas formulir",
     /Password yang diubah adalah milik akun:/.test(resetTsx), true);
-cek("gagal membacanya tidak mengosongkan halaman",
-    /\.catch\(\(\) => \{\n\s*\/\* Tautan tak berlaku diberitahukan saat menyimpan/.test(resetTsx), true);
+// Tautan yang tidak berlaku diberitahukan saat halaman dibuka, bukan setelah
+// password diketik dua kali. Halaman penggantinya punya jalan ke tautan baru,
+// dan gagal jaringan tidak dianggap "tautan tidak berlaku".
+cek("tautan tak berlaku diberitahukan saat dibuka",
+    /if \(alive && err instanceof AuthError\) setInvalidLink\(err\.message\)/.test(resetTsx), true);
+cek("halaman tautan tak berlaku menawarkan tautan baru",
+    /if \(!token \|\| invalidLink\) \{[\s\S]*?href="\/supplier\/forgot-password"/.test(resetTsx), true);
+cek("syarat panjang password dibaca dari server, bukan angka tetap",
+    /Minimal 8 karakter/.test(resetTsx), false);
 
 // Tautannya dihanguskan dalam statement yang sama dengan pemasangan password:
 // dua statement terpisah membuka celah dua permintaan bersamaan sama-sama lolos.
 cek("tautan hangus bersamaan dengan password dipasang",
-    /SET password_hash = \$2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE\n\t\tWHERE reset_token = \$1 AND reset_expires_at > now\(\)/.test(storeReset), true);
+    /SET password_hash = \$2, reset_token = NULL, reset_expires_at = NULL, email_verified = TRUE,\n\t\t    must_change_password = FALSE, sessions_valid_after = now\(\)\n\t\tWHERE reset_token = \$1 AND reset_expires_at > now\(\)/.test(storeReset), true);
+
+// ─── Lupa password & email ─────────────────────────────────────────────────
+console.log("\nLupa password & format email:");
+{
+  const vh = fs.readFileSync("../backend/internal/auth/vendor_handler.go", "utf8");
+  const st = fs.readFileSync("../backend/internal/auth/store.go", "utf8");
+  const mig = fs.readFileSync("../backend/internal/database/migrate.go", "utf8");
+  const cfg = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const lupa = fs.readFileSync("app/supplier/forgot-password/page.tsx", "utf8");
+  const shell = fs.readFileSync("app/supplier/AuthShell.tsx", "utf8");
+  const forgot = /func VendorForgotPassword\(c \*gin\.Context\) \{[\s\S]*?\n\}/.exec(vh)?.[0] ?? "";
+
+  // Jawabannya sama untuk email terdaftar maupun tidak, jadi kalimatnya harus
+  // bersyarat. "Sudah dikirim ke email Anda" adalah kebohongan bagi email yang
+  // belum terdaftar.
+  cek("jawaban lupa password bersyarat", /"Jika email ini terdaftar, kami sudah mengirim tautan/.test(forgot), true);
+  cek("tidak ada lagi klaim 'sudah dikirim' tanpa syarat",
+      /Tautan reset password sudah dikirim ke email Anda/.test(vh), false);
+  cek("format email ditolak lebih dulu", /if err := validateEmailFormat\(email\); err != nil \{/.test(forgot), true);
+
+  // Jeda antar email reset: tanpa jeda, satu alamat bisa dibanjiri dan setiap
+  // permintaan baru mematikan tautan di email sebelumnya.
+  cek("waktu kirim tautan punya kolomnya sendiri",
+      /ALTER TABLE vendor_users ADD COLUMN IF NOT EXISTS reset_sent_at TIMESTAMPTZ;/.test(mig), true);
+  cek("kolomnya diisi setiap tautan dikirim", /reset_sent_at = now\(\)/.test(st), true);
+  cek("jeda reset punya setelannya sendiri",
+      /ResetCooldown:\s+envMinutes\("PASSWORD_RESET_COOLDOWN_MINUTES", 2\*time\.Minute\)/.test(cfg), true);
+  cek("selama jeda tidak ada tautan baru",
+      /sisa, err := resetCooldownLeft\(account\.ID, cfg\.ResetCooldown\)[\s\S]*?if sisa > 0 \{\n\t\thttpx\.OK\(c, reply\)/.test(forgot), true);
+  cek("jawaban selama jeda sama dengan biasanya (tidak 429)", /TooManyRequests/.test(forgot), false);
+  cek("tombolnya ditahan selama jeda", /<SubmitButton busy=\{busy\} disabled=\{cooldown > 0\}>/.test(lupa), true);
+
+  // Satu alamat polos. Bentuk "Nama <email>" sempat tersimpan apa adanya,
+  // tidak bisa dikirimi email, dan melewati pemeriksaan email ganda.
+  cek("email berlabel ditolak", /addr\.Name != "" \|\| addr\.Address != email/.test(vh), true);
+  cek("domain tanpa titik ditolak", /!strings\.Contains\(host, "\."\)/.test(vh), true);
+  cek("password berspasi di tepi ditolak", /strings\.TrimSpace\(password\) != password/.test(vh), true);
+
+  // Jeda kirim ulang berlaku sejak kode PERTAMA.
+  cek("kode pertama ikut mencatat waktu kirimnya",
+      /INSERT INTO vendor_users \(email, name, password_hash, email_verified, verify_token, verify_expires_at, verify_sent_at\)/.test(st), true);
+  // Kode yang hangus karena salah lima kali tidak boleh disebut "kedaluwarsa".
+  cek("jatah percobaan diperiksa sebelum kodenya",
+      st.indexOf("if attempts >= maxVerifyAttempts {") < st.indexOf("if !storedCode.Valid || storedCode.String == \"\" {"), true);
+
+  // Pesan server diterjemahkan di satu tempat untuk semua halaman autentikasi.
+  cek("kotak pesan menerjemahkan pesan server",
+      /translateAuthMessage\(error, tr\)/.test(shell) && /translateAuthMessage\(notice, tr\)/.test(shell), true);
+}
 
 // ─── Cara dokumen ditampilkan ──────────────────────────────────────────────
 console.log("\nTampilan dokumen menurut jenisnya:");
@@ -3217,9 +3282,11 @@ cek("tombol Daftar tidak dimatikan sendiri", /<SubmitButton busy=\{busy\}>\{t\("
 cek("kolom konfirmasi tidak ditandai merah sambil diketik",
     /invalid=\{mismatch\}/.test(regTsx), false);
 
-// Kode aktivasi: enam angka tidak pantas hidup berjam-jam.
-cek("masa berlaku kode dua menit",
-    /VerificationTTL: envMinutes\("EMAIL_VERIFICATION_TTL_MINUTES", 2\*time\.Minute\)/.test(cfgAuth), true);
+// Kode aktivasi: enam angka tidak pantas hidup berjam-jam, tetapi dua menit
+// terlalu pendek untuk email yang terlambat (pengiriman ulang mailer baru
+// berjalan semenit kemudian). Penebakan ditutup batas 5 kali salah per kode.
+cek("masa berlaku kode sepuluh menit",
+    /VerificationTTL: envMinutes\("EMAIL_VERIFICATION_TTL_MINUTES", 10\*time\.Minute\)/.test(cfgAuth), true);
 cek("variabel jam yang lama diperingatkan, bukan diabaikan diam-diam",
     /os\.Getenv\("EMAIL_VERIFICATION_TTL_HOURS"\) != ""/.test(cfgAuth), true);
 // Hanya badan VerifyEmail yang diperiksa. Email reset password memang masih
@@ -3252,7 +3319,9 @@ cek("layar aktivasi menyediakan tombolnya", /err\.action === "resend"/.test(akti
 // Dua pembatas yang berbeda, dan keduanya memang diperlukan: satu menjaga satu
 // akun dari ditebak, satu lagi menjaga seluruh sistem dari satu sumber.
 cek("maksimal 5 percobaan per akun", /const maxVerifyAttempts = 5/.test(storeAuth), true);
-cek("maksimal 20 percobaan per IP", /maxFailPerIP     = 20/.test(throttleGo), true);
+// Per IP sengaja longgar: satu kantor sering keluar lewat satu IP, dan batas
+// 20 membuat beberapa orang yang salah ketik mengunci login seluruh kantor.
+cek("maksimal 100 percobaan per IP", /maxFailPerIP     = 100/.test(throttleGo), true);
 cek("jendelanya 15 menit", /throttleWindow   = 15 \* time\.Minute/.test(throttleGo), true);
 cek("percobaan verifikasi ikut dihitung",
     /BlockedFor\(ip, "verify:"\+email\)/.test(vhGo) && /RecordFailure\(ip, "verify:"\+email\)/.test(vhGo), true);
@@ -3646,8 +3715,17 @@ cek("ikut terbaca di setiap pembacaan akun",
 // Tandanya dibaca per permintaan, bukan dititipkan di token: token yang terbit
 // sebelum passwordnya diganti akan terus berkata "wajib ganti".
 cek("tandanya dibaca dari database, bukan dari token",
-    /SELECT must_change_password FROM vendor_users WHERE id = \$1/.test(akunGo), true);
-cek("gerbangnya memasang MustChangePassword", /MustChangePassword\(VendorID\(c\)\)/.test(midAkun), true);
+    /SELECT must_change_password,\n\s+COALESCE\(FLOOR\(EXTRACT\(EPOCH FROM sessions_valid_after\)\), 0\)::bigint\n\s+FROM vendor_users WHERE id = \$1/.test(storeAkun), true);
+// Gerbangnya sekaligus memeriksa sesi: token yang terbit sebelum password
+// diganti atau direset ditolak di SEMUA rute, termasuk dua rute bebas.
+cek("gerbangnya memeriksa sesi dan tanda wajib ganti",
+    /wajib, ok, err := vendorSessionValid\(VendorID\(c\), c\.GetInt64\(ctxIat\)\)/.test(midAkun), true);
+cek("sesi diperiksa sebelum rute bebas diloloskan",
+    midAkun.indexOf("vendorSessionValid(VendorID(c)") < midAkun.indexOf("if bebas[c.FullPath()] {"), true);
+cek("sesi yang ditolak ikut dibuang cookie-nya",
+    /clearSession\(c, KindVendor\)\n\t\t\thttpx\.AbortUnauthorized\(c\)/.test(midAkun), true);
+cek("ganti password mengakhiri sesi lain",
+    /must_change_password = FALSE, reset_token = NULL, reset_expires_at = NULL,\n\t\t       sessions_valid_after = now\(\)/.test(akunGo), true);
 cek("gerbangnya terpasang di seluruh rute supplier",
     /auth\.VendorOnly\(\), auth\.VendorPasswordGate\(\)/.test(routerAkun), true);
 // Dua jalan keluar, tidak lebih: melihat diri sendiri, dan mengganti password.
@@ -3814,8 +3892,10 @@ cek("Row Key dijelaskan bukan nomor registrasi",
   cek("judul lama tetap terbaca",
       /"Kualifikasi\/Kondisi":\s+KolomKualifikasi,/.test(fmtB) && /"Sertifikat Khusus":\s+KolomSertifikat,/.test(fmtB) &&
         /"Kode Pajak dalam BOQ":\s+"Kode Pajak BOQ",/.test(fmtB), true);
-  cek("Petunjuk mengikuti urutan formulir (kontak sebelum Fax)",
-      /tambah\(SheetContact, "Tipe Kontak"[\s\S]*?\)\n\ttambah\(SheetVendor, "Fax"/.test(tplM), true);
+  // Templat Procurement 2026-12-18: kolom bersama ("All Sheet") lebih dulu,
+  // lalu per sheet menurut urutan sheetnya.
+  cek("Petunjuk mengikuti templat 2026-12-18 (All Sheet, lalu per sheet)",
+      /tambah\(SheetSemua, SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier"\)\n\ttambah\(SheetVendor, SheetVendor,[\s\S]*?\)\n\ttambah\(SheetAddress, SheetAddress,[\s\S]*?\)\n\ttambah\(SheetContact, SheetContact,/.test(tplM), true);
   cek("nama sertifikat versi masterfile diterima",
       /!samaLabelMasterfile\(sp\.Code, isi\)/.test(fs.readFileSync("../backend/internal/importer/validate.go", "utf8")), true);
   cek("catatan sheet Bank menyebut rekening, bukan kontak",
@@ -4135,7 +4215,7 @@ console.log("\nPenyimpanan dokumen (S3):");
   cek("tanpa alamat publik, berkas diproksi backend", /c\.DataFromReader\(http\.StatusOK/.test(s3Go), true);
   cek("nama berkas tidak bisa keluar direktori", /func safeName\(name string\) string \{ return filepath\.Base/.test(stGo), true);
   cek("berkas lama dipindah sekali, salinan lokal disisakan",
-      /const SubdirPindah = "sudah-dipindah-ke-s3"/.test(stGo) && /migrateDisk\(s, cfg\.Server\.UploadDir\)/.test(stGo), true);
+      /const SubdirPindah = "sudah-dipindah-ke-s3"/.test(stGo) && /migrateDisk\(current, cfg\.Server\.UploadDir\)/.test(stGo), true);
   cek("docker-compose menjalankan object storage hanya di localhost",
       /image: chrislusf\/seaweedfs/.test(compose) && /"127\.0\.0\.1:8333:8333"/.test(compose) &&
       /STORAGE_DRIVER: s3/.test(compose) && /S3_ENDPOINT: http:\/\/objectstore:8333/.test(compose), true);
@@ -4481,6 +4561,37 @@ console.log("\nPratinjau dokumen:");
   const s3g = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
   cek("S3 virtual-hosted (Railway Buckets) didukung",
       /u\.Host = s\.bucket \+ "\." \+ base\.Host/.test(s3g) && /virtual:  st\.URLStyle == "virtual"/.test(s3g), true);
+}
+
+// ─── Enkripsi dokumen di lapisan aplikasi ─────────────────────────────────
+// Isi berkas disandikan backend sebelum sampai ke SeaweedFS/S3/disk, sehingga
+// volume, bucket, dan backup hanya berisi sandi.
+console.log("\nEnkripsi dokumen:");
+{
+  const cr = fs.readFileSync("../backend/internal/storage/crypt.go", "utf8");
+  const st = fs.readFileSync("../backend/internal/storage/storage.go", "utf8");
+  const s3g = fs.readFileSync("../backend/internal/storage/s3.go", "utf8");
+  const cf = fs.readFileSync("../backend/internal/config/config.go", "utf8");
+  const pe = fs.readFileSync("../backend/.env.production.example", "utf8");
+  cek("AES-256-GCM dengan nonce acak per berkas",
+      /cipher\.NewGCM\(block\)/.test(cr) && /rand\.Read\(nonce\)/.test(cr), true);
+  cek("nama berkas ikut diautentikasi (sandi tidak bisa ditukar antarvendor)",
+      /aead\.Seal\(out, nonce, plain, aad\(out, name\)\)/.test(cr) &&
+      /aead\.Open\(nil, [^\n]*aad\(data, name\)\)/.test(cr), true);
+  cek("kunci dari FILE_ENCRYPTION_KEY, bisa dirotasi",
+      /envOr\("FILE_ENCRYPTION_KEY", ""\)/.test(cf) && /envOr\("FILE_ENCRYPTION_OLD_KEYS", ""\)/.test(cf), true);
+  cek("kunci salah format menghentikan backend", /keys, err := newKeyring\([^)]*\)\n\tif err != nil \{\n\t\tlog\.Fatalf/.test(st), true);
+  cek("semua penyimpanan dibungkus saat kunci ada", /current = enc\b/.test(st) && /enc := encryptedStore\{inner: raw, keys: keys\}/.test(st), true);
+  cek("berkas pindahan dari disk ikut tersandi", /migrateDisk\(current, cfg\.Server\.UploadDir\)/.test(st), true);
+  cek("berkas lama disandikan di latar belakang", /go func\(\) \{\n\t\t\tdone, failed := reencryptAll\(enc\)/.test(st), true);
+  cek("berkas tersandi tidak lewat signed URL", /if st\.PublicEndpoint != "" && keys == nil \{/.test(st) &&
+      /func \(e encryptedStore\) Serve\(c \*gin\.Context, name string\) \{\n\tdata, err := e\.inner\.Get\(name\)/.test(cr), true);
+  cek("berkas rusak/diubah ditolak, bukan dilayani", /log\.Printf\("storage: berkas %q DITOLAK: %v"/.test(cr), true);
+  cek("sandi baru diuji bisa dibuka sebelum menimpa", /if back, err = e\.keys\.open\(name, sealed\)/.test(cr), true);
+  cek("tulisan disk atomik (temp + rename)", /os\.CreateTemp\(d\.dir, "\.tulis-\*"\)/.test(st) && /os\.Rename\(tmp\.Name\(\), d\.path\(name\)\)/.test(st), true);
+  cek("daftar bucket mengikuti halaman ListObjectsV2", /"continuation-token"/.test(s3g) && /NextContinuationToken/.test(s3g), true);
+  cek("produksi diperingatkan bila kunci kosong", /FILE_ENCRYPTION_KEY kosong: dokumen supplier tersimpan TANPA sandi/.test(cf), true);
+  cek("contoh env produksi menyebut kunci hilang = dokumen hilang", /KUNCI HILANG = SEMUA DOKUMEN HILANG/.test(pe), true);
 }
 
 // ─── Konfirmasi sebelum kirim pendaftaran ─────────────────────────────────
@@ -4892,8 +5003,18 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   // Template impor
   cek("templat: Business Relationship setelah Nama Supplier",
       /\{judul: "Nama Supplier",[\s\S]{0,400}\{judul: KolomHubungan, wajib: Wajib/.test(tpl), true);
-  cek("templat: Kategori Bisnis & Web setelah Email, lalu Payment Terms (boleh kosong)",
-      /\{judul: "Email",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: KolomPaymentTerms, wajib: Opsional/.test(tpl), true);
+  // Urutan Vendor Master impor = export 2026-12-17: Kategori Bisnis & Web
+  // setelah Tipe Supplier, Payment Terms lalu Metode Pembayaran setelah Email.
+  cek("templat: Kategori Bisnis & Web setelah Tipe Supplier; Payment Terms & Metode Pembayaran setelah Email",
+      /\{judul: "Tipe Supplier",[^\n]*\n\t*\{judul: "Kategori Bisnis",[\s\S]{0,300}\{judul: "Web",[\s\S]{0,300}\{judul: "Email",[^\n]*\n\t*\{judul: KolomPaymentTerms, wajib: Opsional,[\s\S]{0,400}\{judul: "Metode Pembayaran",/.test(tpl), true);
+  cek("templat: sheet Address berisi Alamat Peruntukkan & Alamat Utama",
+      /sheet:\s+SheetAddress,/.test(tpl) && /\{judul: KolomPeruntukan, rule: "vendor\.address_purpose"/.test(tpl) &&
+        /kolomUtama\(KolomAlamatUtama, "alamat"\)/.test(tpl), true);
+  cek("templat: Kontak Utama & Rekening Utama, Cabang Bank diimpor",
+      /kolomUtama\(KolomKontakUtama, "kontak"\)/.test(tpl) && /kolomUtama\(KolomRekeningUtama, "rekening"\)/.test(tpl) &&
+        /\{judul: KolomCabangBank, rule: "bank\.bank_branch"/.test(tpl), true);
+  cek("impor: baris bertanda Ya menjadi yang utama", /row\.Addresses = utamaDulu\(/.test(vl) &&
+      /row\.Contacts = utamaDulu\(/.test(vl) && /row\.Banks = utamaDulu\(/.test(vl), true);
   cek("templat: kolom BOQ bernama Kode Pajak dalam BOQ", /KolomKodeBoqTpl = "Kode Pajak dalam BOQ"/.test(tm), true);
   cek("judul BOQ lama tetap dikenali pembaca",
       /"Kode Bukti Potong Pajak \/ Kode Pajak BOQ": "Kode Pajak BOQ"/.test(fs.readFileSync("../backend/internal/importer/format.go", "utf8")), true);
@@ -4920,7 +5041,7 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   cek("first_approved_at diisi trigger, tidak pernah dikosongkan",
       /IF NEW\.first_approved_at IS NULL AND NEW\.status = 'approved' THEN/.test(mg), true);
   cek("export: kolom tambahan lama sudah dibuang", /"Sales Tax Group"|"Pay Group"|"Sumber Data"|"Masa Berlaku Data"|"Tautan Buku Rekening"|"Dokumen PKS \/ Penawaran"/.test(ex), false);
-  cek("export: Kontak Utama & Rekening Utama", /r\["Kontak Utama"\] = "Ya"/.test(ex) && /r\["Rekening Utama"\] = "Ya"/.test(ex), true);
+  cek("export: Kontak Utama & Rekening Utama", /r\[importer\.KolomKontakUtama\] = "Ya"/.test(ex) && /r\[importer\.KolomRekeningUtama\] = "Ya"/.test(ex), true);
   cek("export: No dokumen = urutan dalam jenis yang sama", /urut\[d\.DocType\]\+\+/.test(ex), true);
 
   // Nomor dokumen wajib
@@ -5009,10 +5130,16 @@ console.log("\nCatatan UAT 25/11 — Nomor Kontak, masking, export, kasus negati
   }
 
   // Export: Supplier ID di semua sheet, Ownership Data di Dokumen
-  cek("export: Supplier ID disisipkan setelah Nomor Registrasi", /importer\.KolomKunciEkspor: \{importer\.KolomKunciEkspor, KolomSupplierID\},/.test(exK), true);
-  cek("export: Contact/Bank memakai Supplier ID", /judulEkspor\(importer\.SheetContact, denganSupplierID, "Kontak Utama"\)/.test(exK) &&
-      /judulEkspor\(importer\.SheetBank, denganSupplierID, "Rekening Utama"\)/.test(exK), true);
-  cek("export: Vendor Tax memakai Supplier ID", /importer\.KolomKunciEkspor:  denganSupplierID\[importer\.KolomKunciEkspor\],/.test(exK), true);
+  // Templat export 2026-12-17: Supplier ID tepat setelah Nomor Registrasi di
+  // Address, Contact Person, dan Bank Account; Vendor Tax mendapatkannya dari
+  // templat impor, yang kini menulis Supplier ID di setiap sheet.
+  cek("export: Supplier ID setelah Nomor Registrasi (Address/Contact/Bank)",
+      ["judulAddress", "judulKontak", "judulBank"].every((n) =>
+        new RegExp(`var ${n} = \\[\\]string\\{\\n\\timporter\\.KolomKunciEkspor, KolomSupplierID,`).test(exK)), true);
+  cek("export: Vendor Tax memakai Supplier ID dari templat",
+      /kolomKunci\(\), kolomSupplierIDBantu\(\), kolomNamaBantu\(\), kolomNo\("objek pajak"\)/.test(tplK), true);
+  cek("export: Metode Pembayaran di Vendor Master, bukan Bank Account",
+      /"Metode Pembayaran":\s+v\.PaymentMethod,/.test(exK) && !/var judulBank = [^}]*"Metode Pembayaran"/.test(exK), true);
   cek("export: urutan sheet Dokumen ikut templat Procurement",
       /importer\.KolomKunciEkspor, KolomOwnership, KolomSupplierID, "Nama Supplier", "No",/.test(exK), true);
   cek("export: Ownership Data dari pembagian tim dokumen", /workflow\.DepartmentOfScope\(review\.ScopeOfDocument\(docType\)\)/.test(exK), true);

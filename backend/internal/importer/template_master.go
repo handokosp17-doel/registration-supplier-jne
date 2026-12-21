@@ -57,28 +57,41 @@ const (
 	ketDropdownPortal = "Sesuaikan dengan value pada dropdown yang ada dalam portal"
 )
 
-// urutanPetunjuk = baris sheet Petunjuk, urut seperti templat Procurement:
-// mengikuti urutan formulir registrasi (kontak sebelum Fax & Email), bukan
-// urutan kolom per sheet. Kolom bantu (Nama Supplier, No) dan Supplier Group
-// tidak dijelaskan di sana.
-var urutanPetunjuk = func() []struct{ sheet, judul string } {
-	out := []struct{ sheet, judul string }{}
-	tambah := func(sheet string, judul ...string) {
+// urutanPetunjuk = baris sheet Petunjuk, urut seperti templat Procurement
+// 2026-12-18: kolom bersama ("All Sheet"), lalu per sheet menurut urutan
+// sheetnya. Kolom bantu (No) dan Supplier Group tidak dijelaskan di sana.
+var urutanPetunjuk = func() []baruPetunjuk {
+	out := []baruPetunjuk{}
+	tambah := func(tampil, sheet string, judul ...string) {
 		for _, j := range judul {
-			out = append(out, struct{ sheet, judul string }{sheet, j})
+			out = append(out, baruPetunjuk{tampil, sheet, j})
 		}
 	}
-	tambah(SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier", KolomHubungan, "Tipe Supplier", "Jenis Alamat",
-		"Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa", "Kode Pos", "Alamat Lengkap")
-	tambah(SheetContact, "Tipe Kontak", "Nama Depan", "Nama Belakang", KolomNomorKontak1, KolomNomorKontak2, KolomEmailCP)
-	tambah(SheetVendor, "Fax", "Email", "Kategori Bisnis", "Web", KolomPaymentTerms, "Nama Sesuai NPWP", "NPWP 16 Digit/TIN", "NITKU", "Alamat NPWP", "Status PKP")
-	tambah(SheetTax, "Subjek Pajak Supplier", "Jenis Transaksi Pajak", "Objek Pajak Supplier",
+	// Kolom yang ada di semua sheet ditulis sekali, dengan keterangan versi
+	// Vendor Master (templat Procurement 2026-12-18: "All Sheet").
+	tambah(SheetSemua, SheetVendor, KolomKunci, "Supplier ID", "Nama Supplier")
+	tambah(SheetVendor, SheetVendor, KolomHubungan, "Tipe Supplier", "Kategori Bisnis", "Web", "Fax", "Email",
+		KolomPaymentTerms, "Metode Pembayaran", "Nama Sesuai NPWP", "NPWP 16 Digit/TIN", "NITKU", "Alamat NPWP",
+		"Status PKP")
+	tambah(SheetAddress, SheetAddress, "Jenis Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan",
+		"Kelurahan/Desa", "Kode Pos", "Alamat Lengkap", KolomPeruntukan, KolomAlamatUtama)
+	tambah(SheetContact, SheetContact, "Tipe Kontak", "Nama Depan", "Nama Belakang", KolomNomorKontak1,
+		KolomNomorKontak2, KolomEmailCP, KolomKontakUtama)
+	tambah(SheetTax, SheetTax, "Subjek Pajak Supplier", "Jenis Transaksi Pajak", "Objek Pajak Supplier",
 		KolomKualifikasiTpl, "Keterangan", KolomSertifikatTpl, KolomKodeBoqTpl,
 		"Tarif PPh & Kategori PPh")
-	tambah(SheetBank, "Negara Bank", "Metode Pembayaran", "Bank Group", "Mata Uang", "Nama Pemilik Rekening",
-		"Nomor Rekening Bank", "Swift Code", "Bank Branch", "Nama Bank")
+	tambah(SheetBank, SheetBank, "Negara Bank", "Metode Pembayaran", "Bank Group", "Mata Uang",
+		"Nama Pemilik Rekening", "Nomor Rekening Bank", "Swift Code", KolomCabangBank, "Nama Bank",
+		KolomRekeningUtama)
 	return out
 }()
+
+// baruPetunjuk = satu baris Petunjuk: nama sheet yang ditulis (tampil), dan
+// sheet tempat definisi kolomnya dicari.
+type baruPetunjuk struct{ tampil, sheet, judul string }
+
+// SheetSemua = isi kolom Sheet di Petunjuk untuk kolom yang ada di semua sheet.
+const SheetSemua = "All Sheet"
 
 // kolomDi mencari definisi satu kolom templat.
 func kolomDi(lembar []lembarTpl, sheet, judul string) (kolomTpl, bool) {
@@ -163,6 +176,7 @@ func tulisDropdown(wb *excelize.File, g gayaTpl) (map[string]string, error) {
 		{"Jenis Usaha Supplier", namaPilihan("business_type")},
 		{KolomHubungan, vendor.RelationshipValues()},
 		{"Tipe Supplier", pilihanAturan("vendor.record_type")},
+		{"Kategori Bisnis", namaPilihan("business_category")},
 		{"Jenis Alamat", namaPilihan("address_type")},
 		{"Negara", namaPilihan("country")},
 		{"Provinsi", []string{lihatPortal}},
@@ -180,6 +194,8 @@ func tulisDropdown(wb *excelize.File, g gayaTpl) (map[string]string, error) {
 		{"Bank Country", []string{"(sama dengan daftar Negara di atas)"}},
 		{dropdownMataUang, mataUang},
 		{"Bank Group", namaPilihan("bank")},
+		{KolomPeruntukan, namaPilihan("address_purpose")},
+		{dropdownYaTidak, []string{"Ya", "Tidak"}},
 	}
 
 	tulisSel(wb, SheetDropdown, 1, 1, []string{"No", "Field / Column", "Value Dropdown"}, g.header)
@@ -206,6 +222,8 @@ func tulisDropdown(wb *excelize.File, g gayaTpl) (map[string]string, error) {
 const (
 	dropdownTipeKontak = "Tipe Kontak Utama"
 	dropdownMataUang   = "Currency / Bank Account Currency"
+	// dropdownYaTidak = pilihan kolom Alamat/Kontak/Rekening Utama.
+	dropdownYaTidak = "Utama (Ya / Tidak)"
 )
 
 // pilihanPajakTpl = nilai unik tiap kolom pajak dari tabel referensi aktif.
@@ -246,13 +264,22 @@ func pilihanPajak() pilihanPajakTpl {
 // bertingkat dan berisi puluhan ribu baris, jadi tetap diketik.
 var sumberDropdown = map[string]map[string]string{
 	SheetVendor: {
-		KolomHubungan:   KolomHubungan,
-		"Tipe Supplier": "Tipe Supplier",
-		"Jenis Alamat":  "Jenis Alamat",
-		"Negara":        "Negara",
-		"Status PKP":    "Status PKP",
+		KolomHubungan:       KolomHubungan,
+		"Tipe Supplier":     "Tipe Supplier",
+		"Kategori Bisnis":   "Kategori Bisnis",
+		"Metode Pembayaran": "Metode Pembayaran",
+		"Status PKP":        "Status PKP",
+		// Berkas lama (dan berkas baris-gagalnya) masih menulis alamat di sini.
+		"Jenis Alamat": "Jenis Alamat",
+		"Negara":       "Negara",
 	},
-	SheetContact: {"Tipe Kontak": dropdownTipeKontak},
+	SheetAddress: {
+		"Jenis Alamat":   "Jenis Alamat",
+		"Negara":         "Negara",
+		KolomPeruntukan:  KolomPeruntukan,
+		KolomAlamatUtama: dropdownYaTidak,
+	},
+	SheetContact: {"Tipe Kontak": dropdownTipeKontak, KolomKontakUtama: dropdownYaTidak},
 	SheetTax: {
 		"Subjek Pajak Supplier": "Subjek Pajak Supplier",
 		"Jenis Transaksi Pajak": "Jenis Transaksi Pajak",
@@ -265,6 +292,7 @@ var sumberDropdown = map[string]map[string]string{
 		"Metode Pembayaran": "Metode Pembayaran",
 		"Bank Group":        "Bank Group",
 		"Mata Uang":         dropdownMataUang,
+		KolomRekeningUtama:  dropdownYaTidak,
 	},
 }
 

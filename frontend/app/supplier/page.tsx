@@ -96,11 +96,23 @@ function VendorDashboard({ profile, onLogout }: { profile: VendorProfile | null;
       </header>
 
       <main className="mx-auto mt-6 max-w-5xl px-4">
-        {profile?.name && (
-          <p className="mb-4 text-sm text-zinc-500">
-            {t("Halo,")} <span className="font-semibold text-jne-navy">{profile.name}</span>.
+        {/* Ganti password ada di baris sapaan, bukan di header: header sudah
+            penuh di layar ponsel, dan tautan ini jarang dipakai. */}
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-zinc-500">
+            {profile?.name && (
+              <>
+                {t("Halo,")} <span className="font-semibold text-jne-navy">{profile.name}</span>.
+              </>
+            )}
           </p>
-        )}
+          <Link
+            href="/supplier/change-password"
+            className="shrink-0 text-xs font-semibold text-zinc-500 underline-offset-2 hover:text-jne-navy hover:underline"
+          >
+            {t("Ganti Password")}
+          </Link>
+        </div>
 
         {error && (
           <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">{error}</div>

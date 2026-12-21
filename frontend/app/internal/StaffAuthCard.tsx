@@ -2,8 +2,11 @@
 
 // Kartu untuk halaman akun staf di luar dashboard: aktivasi dan ganti password.
 // Bentuknya sama dengan halaman masuk staf supaya ketiganya terbaca satu alur.
+// Pesan error dari server diterjemahkan di sini, untuk semua halaman pemakainya.
 
 import Image from "next/image";
+import { useI18n } from "@/lib/i18n";
+import { translateAuthMessage } from "@/lib/authMessages";
 
 export default function StaffAuthCard({
   title,
@@ -18,6 +21,7 @@ export default function StaffAuthCard({
   error?: string;
   children?: React.ReactNode;
 }) {
+  const tr = useI18n();
   return (
     <div className="flex min-h-screen items-center justify-center bg-jne-bg px-4 py-10">
       <div className="w-full max-w-sm animate-fade-in">
@@ -36,7 +40,7 @@ export default function StaffAuthCard({
 
           {error && (
             <div className="mb-4 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-jne-red">
-              {error}
+              {translateAuthMessage(error, tr)}
             </div>
           )}
 

@@ -464,6 +464,8 @@ sebagai komentar di `backend/.env.example`.
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | wajib bila s3 | Kredensial S3. |
 | `S3_URL_TTL_MINUTES` | — | Umur signed URL, 1–60 menit (bawaan 5). |
 | `S3_URL_STYLE` | — | `path` (SeaweedFS/MinIO) atau `virtual` (Railway Buckets). |
+| `FILE_ENCRYPTION_KEY` | **wajib** | Kunci 32 byte (`openssl rand -base64 32`) untuk menyandikan dokumen dengan AES-256-GCM sebelum disimpan. Kosong = dokumen tersimpan tanpa sandi. Berkas lama disandikan otomatis saat backend menyala. **Kunci hilang = semua dokumen hilang**: simpan salinannya di luar server. Setelah diisi, signed URL tidak dipakai lagi (berkas selalu lewat backend), dan image backend lama tidak bisa membuka dokumennya. |
+| `FILE_ENCRYPTION_OLD_KEYS` | — | Kunci sebelumnya (dipisah koma) saat rotasi. Hanya untuk membuka; berkasnya disandikan ulang dengan kunci aktif. |
 
 **Database**
 
@@ -483,8 +485,8 @@ sebagai komentar di `backend/.env.example`.
 | `COOKIE_DOMAIN` | — | Domain cookie, misalnya `.vendor.jne.co.id`. Kosong = hanya host backend. |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | **ganti** | Akun superadmin bawaan. Backend memperingatkan bila password masih nilai contoh. |
 | `REVIEWER_PASSWORD` | **ganti** | Password awal akun `jne_<role>`. Kalau kosong, nilainya sama dengan `ADMIN_PASSWORD`. |
-| `STAFF_DEFAULT_PASSWORD` | **ganti** | Password awal akun yang dibuat superadmin. Wajib diganti pemiliknya saat login pertama. |
-| `STAFF_ACTIVATION_TTL_HOURS` | — | Masa berlaku tautan aktivasi staf, dalam jam. |
+| `STAFF_ACTIVATION_TTL_HOURS` | — | Masa berlaku tautan aktivasi staf, dalam jam. Di tautan itu pemiliknya membuat password sendiri (tidak ada lagi password default). |
+| `STAFF_PASSWORD_RESET_TTL_HOURS` | — | Masa berlaku tautan reset password staf yang dikirim superadmin, dalam jam (bawaan 24). |
 | `REVIEW_STAGES` | — | Tim verifikator, maksimal 3, misalnya `procurement,tax,treasury`. Isi `admin` bila satu orang memegang semua bagian. |
 
 **Akun supplier**
@@ -492,9 +494,10 @@ sebagai komentar di `backend/.env.example`.
 | Variabel | Produksi | Fungsi |
 | --- | --- | --- |
 | `REQUIRE_EMAIL_VERIFICATION` | `true` | Wajib memasukkan kode aktivasi sebelum bisa masuk. |
-| `EMAIL_VERIFICATION_TTL_MINUTES` | — | Umur kode aktivasi, dalam **menit**. (`EMAIL_VERIFICATION_TTL_HOURS` yang lama sudah tidak dibaca.) |
+| `EMAIL_VERIFICATION_TTL_MINUTES` | — | Umur kode aktivasi, dalam **menit**. Bawaan 10. (`EMAIL_VERIFICATION_TTL_HOURS` yang lama sudah tidak dibaca.) |
 | `VERIFICATION_RESEND_COOLDOWN_MINUTES` | — | Jeda minimum antar kirim ulang kode. |
 | `PASSWORD_RESET_TTL_HOURS` | — | Umur tautan reset password. |
+| `PASSWORD_RESET_COOLDOWN_MINUTES` | — | Jeda minimum antar email "Lupa password" untuk satu akun. Bawaan 2 menit. |
 | `MIN_PASSWORD_LENGTH` | — | Panjang password minimum. |
 | `ALLOWED_EMAIL_DOMAINS` | — | Batasi domain email pendaftar, dipisah koma. Kosong = semua domain boleh. |
 
@@ -855,11 +858,12 @@ Nilai status ada di `workflow/workflow.go`. Kolomnya adalah `vendors.status`.
 | Langkah | Frontend | API | Backend | Tabel |
 | --- | --- | --- | --- | --- |
 | Superadmin membuat akun staf | `app/internal/admin/page.tsx` | `POST /api/admin/users` | `admin/users.go` → `mailer/templates.go` (`StaffActivationEmail`) | `admin_users`, `email_outbox` |
-| Aktivasi lewat tautan email | `app/internal/activate/page.tsx` | `POST /api/auth/staff/activate` | `auth/staff_account.go` | `admin_users` |
+| Aktivasi lewat tautan email: pemilik membuat password sendiri | `app/internal/activate/page.tsx` | `GET /api/auth/staff/activation-info`, `POST /api/auth/staff/activate` | `auth/staff_account.go` | `admin_users` |
+| Staf lupa password: superadmin mengirim tautan reset (halaman yang sama) | `app/internal/admin/page.tsx` → `app/internal/activate/page.tsx` | `POST /api/admin/users/:id/password-link` | `admin/users.go` (`SendPasswordLink`) → `mailer/templates.go` (`StaffPasswordResetEmail`) | `admin_users`, `email_outbox` |
 | Masuk | `app/internal/login/page.tsx`, `lib/adminAuth.ts` | `POST /api/auth/login` | `auth/staff_handler.go`, `auth/throttle.go`, `auth/cookie.go` (cookie `jne_staff`) | `admin_users` |
 | Buka `/login` saat masih masuk → langsung ke dashboard | `app/internal/login/page.tsx`, `lib/useAuthGuard.ts` | `GET /api/auth/me` | `auth/staff_handler.go` | `admin_users` |
-| Wajib ganti password default | `app/internal/change-password/page.tsx` | `POST /api/auth/password` | `auth/staff_account.go` (`StaffPasswordGate`) | `admin_users` |
-| Sesi dicabut saat password, username, role, atau status aktif berubah | otomatis (diarahkan ke login) | setiap rute staf | `auth/staff_account.go` (`staffSessionValid`), `admin/users.go` | `admin_users.sessions_valid_after` |
+| Ganti password sendiri (dan wajib ganti untuk akun lama berpassword default) | `app/internal/change-password/page.tsx` | `POST /api/auth/password` | `auth/staff_account.go` (`StaffPasswordGate`) | `admin_users` |
+| Sesi dicabut saat logout, dan saat password, username, role, atau status aktif berubah | otomatis (diarahkan ke login) | setiap rute staf | `auth/staff_account.go` (`staffSessionValid`), `admin/users.go` | `admin_users.sessions_valid_after` |
 
 ### 3. Registrasi supplier (formulir bertahap)
 
@@ -1037,13 +1041,13 @@ server. Seluruh logika ada di `internal/`.
 | `vendor/` | Inti registrasi supplier, dirinci di tabel berikutnya. |
 | `review/` | Verifikasi per field oleh tim internal: memecah registrasi jadi daftar field (`fields.go`), simpan keputusan + riwayat + kunci (`store.go`), selesaikan bagian & tentukan status akhir (`handler.go`). |
 | `importer/` | Impor massal supplier dari Excel: unduh templat, periksa berkas, simpan baris valid, unduh baris bermasalah. |
-| `export/` | Ekspor supplier yang disetujui ke Excel 5 sheet (Vendor Master, Vendor Tax, Contact Person, Bank Account, Vendor Documents), dengan filter tanggal. |
+| `export/` | Ekspor supplier yang disetujui ke Excel 6 sheet (Vendor Master, Address, Contact Person, Vendor Tax, Bank Account, Dokumen), mengikuti template export Procurement 2026-12-17, dengan filter tanggal. |
 | `options/` | Isi dropdown (jenis usaha, bank, wilayah, dll.) yang bisa diedit superadmin; `seed/` berisi data awalnya. |
 | `mailer/` | Pengiriman email (SMTP, Brevo, atau Gmail API), antrean kirim ulang (`outbox.go`), dan **seluruh templat isi email** (`templates.go`). |
 | `emailqueue/` | Endpoint untuk melihat antrean email yang gagal/tertunda di dashboard staf. |
 | `digest/` | Penjadwal ringkasan harian ke tim internal (Senin–Jumat pukul 09:00, Senin merangkum Jumat–Minggu). |
 | `validity/` | Penjadwal pengingat masa berlaku data vendor (H-30, H-7, saat lewat). |
-| `storage/` | Penyimpanan berkas: disk lokal atau S3 (SeaweedFS/MinIO/R2), termasuk signed URL. |
+| `storage/` | Penyimpanan berkas: disk lokal atau S3 (SeaweedFS/MinIO/R2), termasuk signed URL. `crypt.go` menyandikan isi berkas (AES-256-GCM, `FILE_ENCRYPTION_KEY`) sebelum sampai ke disk/bucket. |
 | `scanner/` | Pemindai virus ClamAV untuk unggahan (saat ini **dimatikan**, `CLAMAV_ENABLED=false`). |
 | `audit/` | Audit log setiap aksi penting (siapa, kapan, apa) beserta pembersihan otomatis sesuai masa simpan. |
 

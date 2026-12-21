@@ -6,6 +6,9 @@
 //	s3    object storage S3-compatible — SeaweedFS di docker-compose, atau
 //	      MinIO / S3 / R2 / Garage mana pun di produksi
 //
+// Dengan FILE_ENCRYPTION_KEY, keduanya dibungkus encryptedStore (crypt.go):
+// isi berkas disandikan backend sebelum sampai ke disk atau bucket.
+//
 // Seluruh kode lain hanya mengenal tiga kata kerja: Save, Remove, Serve. Tidak
 // ada yang lagi merangkai path ke UPLOAD_DIR sendiri, jadi berpindah tempat
 // penyimpanan cukup mengganti satu variabel lingkungan.
@@ -17,6 +20,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -51,6 +55,11 @@ var current Store
 // main, sebelum server menerima permintaan.
 func Init(cfg config.Config) {
 	st := cfg.Storage
+	keys, err := newKeyring(st.EncryptionKey, st.EncryptionOldKeys)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+	var raw backend
 	switch st.Driver {
 	case config.StorageS3:
 		s, err := newS3(st)
@@ -73,23 +82,63 @@ func Init(cfg config.Config) {
 		if err2 != nil {
 			log.Fatalf("storage: bucket %q tidak bisa disiapkan di %s: %v", st.Bucket, st.Endpoint, err2)
 		}
-		current = s
+		raw = s
 		mode := "diproksi backend"
-		if st.PublicEndpoint != "" {
+		if st.PublicEndpoint != "" && keys == nil {
 			mode = fmt.Sprintf("signed URL %s, berlaku %s", st.PublicEndpoint, st.URLTTL)
 		}
 		log.Printf("storage: S3 %s bucket %q (%s)", st.Endpoint, st.Bucket, mode)
-		migrateDisk(s, cfg.Server.UploadDir)
+		if st.PublicEndpoint != "" && keys != nil {
+			log.Printf("storage: S3_PUBLIC_ENDPOINT diabaikan — berkas tersandi hanya bisa dibuka backend, jadi selalu diproksi")
+		}
 	case config.StorageDisk:
 		if err := os.MkdirAll(cfg.Server.UploadDir, 0o755); err != nil {
 			log.Fatalf("tidak bisa membuat folder upload %q: %v", cfg.Server.UploadDir, err)
 		}
-		current = diskStore{dir: cfg.Server.UploadDir}
+		raw = diskStore{dir: cfg.Server.UploadDir}
 		log.Printf("storage: disk %s", cfg.Server.UploadDir)
 	default:
 		log.Fatalf("storage: STORAGE_DRIVER %q tidak dikenal — pakai %q atau %q",
 			st.Driver, config.StorageDisk, config.StorageS3)
 	}
+
+	current = raw
+	if keys != nil {
+		enc := encryptedStore{inner: raw, keys: keys}
+		current = enc
+		log.Printf("storage: enkripsi AES-256-GCM aktif (kunci %x, %d kunci lama)", keys.current.id, len(keys.byID)-1)
+	} else {
+		log.Printf("storage: enkripsi MATI — FILE_ENCRYPTION_KEY kosong")
+	}
+	if st.Driver == config.StorageS3 {
+		// Lewat current: berkas lama dari disk ikut tersandi saat dipindah.
+		migrateDisk(current, cfg.Server.UploadDir)
+	}
+	if keys != nil {
+		enc := current.(encryptedStore)
+		go func() {
+			done, failed := reencryptAll(enc)
+			if done+failed > 0 {
+				log.Printf("storage: %d berkas lama disandikan, %d gagal (dicoba lagi saat backend menyala berikutnya)", done, failed)
+			}
+		}()
+		warnPlainCopies(cfg.Server.UploadDir, st.Driver)
+	}
+}
+
+// warnPlainCopies mengingatkan salinan lokal yang ditinggal migrateDisk:
+// isinya berkas sebelum dipindah ke S3, jadi TIDAK tersandi. Tidak dihapus
+// otomatis — itu satu-satunya cadangan bila pindahannya ternyata bermasalah.
+func warnPlainCopies(dir, driver string) {
+	if driver != config.StorageS3 {
+		return
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, SubdirPindah))
+	if err != nil || len(entries) == 0 {
+		return
+	}
+	log.Printf("storage: PERINGATAN — %d berkas di %s masih TANPA sandi (salinan sebelum pindah ke S3). "+
+		"Setelah dokumen terbuka normal di portal, hapus folder itu.", len(entries), filepath.Join(dir, SubdirPindah))
 }
 
 // Get mengembalikan tempat penyimpanan yang aktif.
@@ -185,7 +234,26 @@ type diskStore struct{ dir string }
 func (d diskStore) path(name string) string { return filepath.Join(d.dir, name) }
 
 func (d diskStore) Put(name string, data []byte, _ string) error {
-	return os.WriteFile(d.path(name), data, 0o644)
+	// Ditulis ke berkas sementara lalu di-rename: menyandikan ulang berkas lama
+	// menimpa aslinya, dan backend yang mati di tengah tulisan tidak boleh
+	// meninggalkan dokumen setengah jadi.
+	tmp, err := os.CreateTemp(d.dir, ".tulis-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), d.path(name))
 }
 
 func (d diskStore) Exists(name string) (bool, error) {
@@ -201,6 +269,47 @@ func (d diskStore) Remove(name string) error {
 		return err
 	}
 	return nil
+}
+
+func (d diskStore) Get(name string) ([]byte, error) {
+	b, err := os.ReadFile(d.path(name))
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
+	}
+	return b, err
+}
+
+func (d diskStore) Peek(name string, n int) ([]byte, error) {
+	f, err := os.Open(d.path(name))
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, n)
+	k, err := io.ReadFull(f, b)
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return b[:k], err
+}
+
+// List: berkas di akar folder saja — subfolder (sudah-dipindah-ke-s3) dan
+// berkas tersembunyi bukan dokumen portal.
+func (d diskStore) List() ([]string, error) {
+	entries, err := os.ReadDir(d.dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
 }
 
 func (d diskStore) Serve(c *gin.Context, name string) {

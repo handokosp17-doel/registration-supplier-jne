@@ -45,14 +45,39 @@ var aliasKolom = map[string]map[string]string{
 		"Kode Pos":          "Postal Code",
 		"Alamat Lengkap":    "Address",
 		"Kategori Bisnis":   "Business Category",
+		"Metode Pembayaran": "Payment Method",
 		"Nama Sesuai NPWP":  "NPWP Name",
 		"NPWP 16 Digit/TIN": "NPWP 16 / TIN",
 		"Alamat NPWP":       "NPWP Address",
 		"Status PKP":        "PKP Status",
 	},
+	// Templat 2026-12-18: alamat pindah ke sheet sendiri, satu baris per
+	// alamat. Judul kanoniknya sama dengan kolom alamat di Vendor Master
+	// (berkas lama), jadi pemeriksa dan penyimpan memakai nama yang sama.
+	SheetAddress: {
+		KolomKunciEkspor: KolomKunciLama,
+		"Supplier ID":    "Vendor ID",
+		"Nama Supplier":  "Vendor Name",
+		"Jenis Alamat":   "Address Type",
+		"Negara":         "Country",
+		"Provinsi":       "Province",
+		"Kota/Kabupaten": "City",
+		"Kecamatan":      "District",
+		"Kelurahan/Desa": "Village",
+		"Kode Pos":       "Postal Code",
+		"Alamat Lengkap": "Address",
+		KolomPeruntukan:  "Address Purpose",
+		KolomAlamatUtama: KolomUtama,
+		// Judul hasil Export sebelum 2026-12-18.
+		"Peruntukan Alamat": "Address Purpose",
+	},
 	SheetContact: {
 		KolomKunciEkspor:  KolomKunciLama,
+		"Supplier ID":     "Vendor ID",
 		"Nama Supplier":   "Vendor Name",
+		"Departemen":      "Department",
+		"Jabatan":         "Job Title",
+		KolomKontakUtama:  KolomUtama,
 		"Tipe Kontak":     "Contact Type",
 		"Nama Depan":      "First Name",
 		"Nama Belakang":   "Last Name",
@@ -66,6 +91,7 @@ var aliasKolom = map[string]map[string]string{
 	},
 	SheetTax: {
 		KolomKunciEkspor:        KolomKunciLama,
+		"Supplier ID":           "Vendor ID",
 		"Nama Supplier":         "Vendor Name",
 		"Subjek Pajak Supplier": "Vendor Tax Category",
 		"Jenis Transaksi Pajak": "Tax Object Category",
@@ -82,14 +108,16 @@ var aliasKolom = map[string]map[string]string{
 	},
 	SheetBank: {
 		KolomKunciEkspor:        KolomKunciLama,
+		"Supplier ID":           "Vendor ID",
 		"Nama Supplier":         "Vendor Name",
 		"Negara Bank":           "Bank Country",
 		"Metode Pembayaran":     "Payment Method",
 		"Mata Uang":             "Bank Currency",
 		"Nama Pemilik Rekening": "Bank Account Name",
 		"Nomor Rekening Bank":   "Bank Account Number",
-		"Cabang Bank":           "Bank Branch",
+		KolomCabangBank:         "Bank Branch",
 		"Nama Bank":             "Bank Name",
+		KolomRekeningUtama:      KolomUtama,
 	},
 }
 
@@ -102,6 +130,23 @@ const (
 	// KolomEmailCP = email kerja satu contact person (Data Model: Email CP).
 	KolomEmailCP = "Email CP"
 )
+
+// Kolom penanda baris utama di sheet anak (templat 2026-12-18): Ya untuk
+// alamat/kontak/rekening utama, Tidak untuk yang lain. Ketiganya bermuara pada
+// satu judul kanonik, KolomUtama.
+const (
+	KolomAlamatUtama   = "Alamat Utama"
+	KolomKontakUtama   = "Kontak Utama"
+	KolomRekeningUtama = "Rekening Utama"
+	KolomUtama         = "Primary"
+)
+
+// KolomPeruntukan = Peruntukan Alamat. Ejaannya mengikuti templat Procurement
+// 2026-12-18 ("Peruntukkan"); judul lama "Peruntukan Alamat" tetap dikenali.
+const KolomPeruntukan = "Alamat Peruntukkan"
+
+// KolomCabangBank = cabang bank rekening (dulu "Bank Branch" di templat).
+const KolomCabangBank = "Cabang Bank"
 
 // KolomKunciEkspor = judul kolom kunci pada berkas hasil Export, yang judulnya
 // mengikuti templat. Isinya nomor registrasi, jadi ia dibaca sebagai

@@ -76,7 +76,7 @@ func BuildFailureWorkbook(f *File, res Result) ([]byte, error) {
 
 	// Sheet anak: seluruh baris milik vendor yang gagal, apa adanya.
 	//
-	// Ketiganya, bukan sebagian. Berkas perbaikan yang kehilangan sheet
+	// Semuanya, bukan sebagian. Berkas perbaikan yang kehilangan sheet
 	// kontaknya akan gagal lagi karena alasan yang berbeda dari yang tertulis
 	// di dalamnya — dan yang memperbaikinya tidak punya cara menduga bahwa
 	// yang hilang adalah sesuatu yang tadinya ada. Urutannya urutan templat.
@@ -84,6 +84,7 @@ func BuildFailureWorkbook(f *File, res Result) ([]byte, error) {
 		nama string
 		s    sheetRows
 	}{
+		{SheetAddress, f.Address},
 		{SheetContact, f.Contact},
 		{SheetTax, f.Tax},
 		{SheetBank, f.Bank},
@@ -106,7 +107,8 @@ func BuildFailureWorkbook(f *File, res Result) ([]byte, error) {
 		nama   string
 		header []string
 	}{
-		{SheetVendor, header}, {SheetContact, f.Contact.header}, {SheetTax, f.Tax.header}, {SheetBank, f.Bank.header},
+		{SheetVendor, header}, {SheetAddress, f.Address.header}, {SheetContact, f.Contact.header},
+		{SheetTax, f.Tax.header}, {SheetBank, f.Bank.header},
 	} {
 		if _, err := wb.GetSheetIndex(sh.nama); err != nil {
 			continue

@@ -34,6 +34,7 @@ type Pilihan struct {
 	Negara      map[string]string
 	MataUang    map[string]string
 	JenisAlamat map[string]string
+	Peruntukan  map[string]string
 	Bank        map[string]BankPilihan
 }
 
@@ -43,6 +44,7 @@ func BacaPilihan() (*Pilihan, error) {
 		Negara:      map[string]string{},
 		MataUang:    map[string]string{},
 		JenisAlamat: map[string]string{},
+		Peruntukan:  map[string]string{},
 		Bank:        map[string]BankPilihan{},
 	}
 	for _, d := range []struct {
@@ -52,6 +54,7 @@ func BacaPilihan() (*Pilihan, error) {
 		{"country", p.Negara},
 		{"currency", p.MataUang},
 		{"address_type", p.JenisAlamat},
+		{"address_purpose", p.Peruntukan},
 	} {
 		opts, err := options.Active(d.list, "")
 		if err != nil {
@@ -112,6 +115,33 @@ func terjemahkanVendor(r *Row, p *Pilihan, nama func(sheet, kolom string) string
 	if v, ok := cari(p.JenisAlamat, d["Address Type"]); ok && v != "" {
 		d["Address Type"] = v
 	}
+	// Peruntukan ditulis seperti di portal ("Kantor Utama"); yang tersimpan
+	// nilai ERP-nya ("Main Office"). Yang tidak dikenal ditolak aturannya.
+	if v, ok := cari(p.Peruntukan, d["Address Purpose"]); ok && v != "" {
+		d["Address Purpose"] = v
+	}
+}
+
+// terjemahkanAlamat menerjemahkan kolom pilihan satu alamat tambahan.
+func terjemahkanAlamat(a map[string]string, p *Pilihan) []string {
+	if p == nil {
+		return nil
+	}
+	salah := []string{}
+	if v, ok := cari(p.Negara, a["Country"]); ok {
+		if v != "" {
+			a["Country"] = v
+		}
+	} else {
+		salah = append(salah, fmt.Sprintf("Negara %q tidak ada di daftar Negara portal", a["Country"]))
+	}
+	if v, ok := cari(p.JenisAlamat, a["Address Type"]); ok && v != "" {
+		a["Address Type"] = v
+	}
+	if v, ok := cari(p.Peruntukan, a["Address Purpose"]); ok && v != "" {
+		a["Address Purpose"] = v
+	}
+	return salah
 }
 
 // terjemahkanBank menerjemahkan kolom pilihan satu rekening.
@@ -177,13 +207,22 @@ const kolomKode3 = "_bank_code3"
 // lengkapiDariAnak mengisi kolom tingkat vendor yang pada templat ditulis di
 // sheet anaknya.
 //
-// Templat tidak punya kolom kontak, Subjek Pajak, maupun Metode Pembayaran di
-// Vendor Master: kontak di sheet Contact Person, Subjek Pajak di tiap baris
-// Vendor Tax, Metode Pembayaran di tiap rekening. Portal menyimpan ketiganya
-// juga di tingkat vendor, jadi diambil dari sana. Berkas hasil Export yang
-// sudah mengisinya di Vendor Master tidak diubah.
+// Templat tidak punya kolom alamat, kontak, maupun Subjek Pajak di Vendor
+// Master: alamat di sheet Address, kontak di sheet Contact Person, Subjek Pajak
+// di tiap baris Vendor Tax. Metode Pembayaran ada di Vendor Master dan di tiap
+// rekening; yang di Vendor Master didahulukan. Portal menyimpan semuanya juga
+// di tingkat vendor, jadi diambil dari sana.
 func lengkapiDariAnak(r *Row, nama func(sheet, kolom string) string) {
 	d := r.Data
+
+	// Alamat utama dari sheet Address (templat 2026-12-18). Bila sheetnya
+	// memuat alamat vendor ini, alamat itulah yang dipakai — juga pada berkas
+	// hasil Export lama yang masih menulis alamat di Vendor Master.
+	if len(r.Addresses) > 0 {
+		for _, k := range kolomAlamat {
+			d[k.judul] = r.Addresses[0][k.judul]
+		}
+	}
 
 	if strings.TrimSpace(d["Vendor Tax Category"]) == "" {
 		unik := []string{}

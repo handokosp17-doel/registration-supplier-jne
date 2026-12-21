@@ -16,21 +16,37 @@ import (
 	"backend/internal/workflow"
 )
 
-// Catatan: seeding hanya MEMBUAT akun yang belum ada. Password akun yang sudah
-// ada tidak ikut diperbarui saat ADMIN_PASSWORD di .env diubah — hapus barisnya
-// dari admin_users lalu restart backend bila ingin mereset.
+// Catatan: seeding hanya MEMBUAT akun yang belum pernah dibuat. Password akun
+// yang sudah ada tidak ikut diperbarui saat ADMIN_PASSWORD di .env diubah.
+//
+// Setiap nama yang pernah dibuat dicatat di seeded_staff_accounts dan tidak
+// dibuat lagi. Tanpa catatan itu, akun bawaan yang diganti nama atau dihapus
+// superadmin lahir kembali di restart berikutnya — aktif, dengan password dari
+// .env — sementara superadmin mengira akunnya sudah tidak ada.
 
-// SeedStaffAccounts membuat akun admin dan akun reviewer yang belum ada.
+// SeedStaffAccounts membuat akun admin dan akun reviewer yang belum pernah dibuat.
 func SeedStaffAccounts() {
 	cfg := config.Get()
 
-	ensureStaff(cfg.Accounts.AdminUsername, cfg.Accounts.AdminPassword, workflow.RoleAdmin)
+	// Database yang sudah berisi akun tetapi belum punya catatan seeding
+	// adalah instalasi lama: akun bawaan yang tidak ada di sana mungkin sudah
+	// sengaja diganti nama atau dihapus, jadi tidak dibuat ulang.
+	var akun, tercatat int
+	if err := database.DB.QueryRow(`SELECT
+			(SELECT count(*) FROM admin_users), (SELECT count(*) FROM seeded_staff_accounts)`).
+		Scan(&akun, &tercatat); err != nil {
+		log.Printf("seed akun: gagal membaca catatan seeding: %v", err)
+		return
+	}
+	instalasiLama := akun > 0 && tercatat == 0
+
+	ensureStaff(cfg.Accounts.AdminUsername, cfg.Accounts.AdminPassword, workflow.RoleAdmin, instalasiLama)
 
 	for _, role := range workflow.Roles() {
 		if role == workflow.RoleAdmin {
 			continue // sudah dibuat di atas
 		}
-		ensureStaff("jne_"+role, cfg.Accounts.ReviewerPassword, role)
+		ensureStaff("jne_"+role, cfg.Accounts.ReviewerPassword, role, instalasiLama)
 	}
 
 	syncStaffEmails(cfg.Accounts.AdminUsername, cfg.Accounts.Emails)
@@ -118,14 +134,24 @@ func logStaffAccounts() {
 	}
 }
 
-func ensureStaff(username, password, role string) {
-	var count int
-	if err := database.DB.QueryRow(
-		`SELECT COUNT(*) FROM admin_users WHERE username = $1`, username).Scan(&count); err != nil {
+func ensureStaff(username, password, role string, instalasiLama bool) {
+	var pernah, ada bool
+	if err := database.DB.QueryRow(`SELECT
+			EXISTS (SELECT 1 FROM seeded_staff_accounts WHERE username = $1),
+			EXISTS (SELECT 1 FROM admin_users WHERE lower(username) = lower($1))`, username).
+		Scan(&pernah, &ada); err != nil {
 		log.Printf("seed akun: gagal memeriksa %q: %v", username, err)
 		return
 	}
-	if count > 0 {
+	if pernah {
+		return
+	}
+	if ada || instalasiLama {
+		if !ada {
+			log.Printf("seed akun: %q tidak dibuat ulang — akun bawaan ini tidak ada di database lama "+
+				"(mungkin sudah diganti nama atau dihapus)", username)
+		}
+		recordSeeded(username)
 		return
 	}
 
@@ -140,5 +166,13 @@ func ensureStaff(username, password, role string) {
 		log.Printf("seed akun: gagal membuat %q: %v", username, err)
 		return
 	}
+	recordSeeded(username)
 	log.Printf("seed akun: %q dibuat (role=%s)", username, role)
+}
+
+func recordSeeded(username string) {
+	if _, err := database.DB.Exec(
+		`INSERT INTO seeded_staff_accounts (username) VALUES ($1) ON CONFLICT DO NOTHING`, username); err != nil {
+		log.Printf("seed akun: gagal mencatat %q: %v", username, err)
+	}
 }

@@ -3,7 +3,7 @@ package export
 // Ekspor registrasi yang sudah disetujui ke Excel.
 //
 // Bentuknya mengikuti template-export-supplier.xlsx dari tim Procurement
-// (2026-11-18), yang sendirinya diturunkan dari templat impor
+// (versi 2026-12-17), yang sendirinya diturunkan dari templat impor
 // (importer/template.go): nama sheet, judul kolom, dan urutannya sama, dan
 // gayanya sama — judul abu-abu berbingkai. Yang membaca hasil export dan yang
 // mengisi templat impor adalah orang yang sama, dan dua berkas yang menyebut
@@ -13,11 +13,11 @@ package export
 //	Address         — satu baris per alamat (Alamat Utama + alamat tambahan)
 //	Contact Person  — satu baris per kontak
 //	Vendor Tax      — satu baris per objek pajak
-//	Bank Account    — satu baris per rekening (pembayaran tunai: satu baris tanpa rekening)
+//	Bank Account    — satu baris per rekening
 //	Dokumen         — satu baris per dokumen, dengan tautan berkasnya
 //
-// Supplier ID ada di SEMUA sheet, tepat di kanan Nomor Registrasi (templat
-// export Procurement 2026-11-25): sheet anak yang disaring sendiri — mis.
+// Supplier ID ada di SEMUA sheet, tepat di kanan Nomor Registrasi (sheet
+// Dokumen: setelah Ownership Data): sheet anak yang disaring sendiri — mis.
 // hanya Bank Account — tetap bisa dicocokkan ke kode vendor ERP tanpa VLOOKUP
 // ke Vendor Master. Sheet Dokumen juga menyebut Ownership Data: tim yang
 // memegang jenis dokumen itu.
@@ -27,8 +27,12 @@ package export
 //   - Judul kolom di baris 1, tanpa baris catatan di atasnya.
 //   - Kolom kunci berisi nomor registrasi ("Nomor Registrasi"), bukan Row Key.
 //   - Kolom yang di templat dihitung sistem kini terisi (Tarif PPh, Kategori
-//     PPh, Nama Bank), dan beberapa kolom tambahan di kanan: Aging Supplier
-//     dan empat tanggal di Vendor Master, Kontak Utama, Rekening Utama.
+//     PPh, Nama Bank), dan Vendor Master punya kolom tambahan di kanan: Aging
+//     Supplier dan empat tanggal.
+//   - Sheet Address tanpa kolom Alamat Utama: alamat utama selalu baris
+//     pertama tiap supplier. Contact Person membawa Departemen & Jabatan, dan
+//     Kontak Utama sebelum Email CP. Bank Account tanpa Metode Pembayaran —
+//     kolom itu ada di Vendor Master.
 //
 // Kapan datanya ditarik tertulis di NAMA BERKAS (…_ditarik-2026-11-18_1504),
 // karena kolom tanggalnya adalah perjalanan datanya, bukan waktu penarikan.
@@ -59,12 +63,6 @@ const KolomSupplierID = "Supplier ID"
 
 // KolomOwnership = tim pemegang sebuah jenis dokumen (Procurement/Tax/Treasury).
 const KolomOwnership = "Ownership Data"
-
-// denganSupplierID = penggantian judul untuk sheet anak: Supplier ID disisipkan
-// tepat setelah Nomor Registrasi.
-var denganSupplierID = map[string][]string{
-	importer.KolomKunciEkspor: {importer.KolomKunciEkspor, KolomSupplierID},
-}
 
 // OwnershipDokumen = nama tim pemegang sebuah jenis dokumen, mengikuti
 // pembagian yang sama dengan halaman verifikasi (termasuk pemindahan
@@ -305,19 +303,12 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 			"Nama Supplier":            v.VendorName,
 			importer.KolomHubungan:     v.BusinessRelationship,
 			"Tipe Supplier":            v.RecordType,
-			"Jenis Alamat":             w.nama.jenisAlamat(v.AddressType),
-			"Negara":                   w.nama.negara(v.Country),
-			"Provinsi":                 v.Province,
-			"Kota/Kabupaten":           v.City,
-			"Kecamatan":                v.District,
-			"Kelurahan/Desa":           v.Village,
-			"Kode Pos":                 v.PostalCode,
-			"Alamat Lengkap":           v.Address,
 			"Fax":                      v.Fax,
 			"Kategori Bisnis":          v.BusinessCategory,
 			"Web":                      v.WebURL,
 			"Email":                    v.Email,
 			importer.KolomPaymentTerms: v.PaymentTerms,
+			"Metode Pembayaran":        v.PaymentMethod,
 			"Nama Sesuai NPWP":         v.NpwpName,
 			"NPWP 16 Digit/TIN":        v.Npwp16,
 			"NITKU":                    v.NpwpNitku,
@@ -336,40 +327,15 @@ func (w *workbook) writeVendorMaster(vendors []model.Vendor) error {
 
 // ================= Sheet: Address =================
 
-// SheetAddress = satu baris per alamat supplier, padanan sheet "Supplier
-// Address" di templat Oracle (Data Model 2026-12, alamat Multiple).
-//
-// Sheet ini hanya ada di export, belum di templat impor: berkas impor tetap
-// membawa satu alamat di Vendor Master. Vendor Master pun tetap memuat Alamat
-// Utama apa adanya, supaya pembaca lama tidak perlu berubah.
-const SheetAddress = "Address"
+// SheetAddress = satu baris per alamat supplier: Alamat Utama (kolom vendors)
+// lebih dulu, lalu alamat tambahan menurut urutannya.
+const SheetAddress = importer.SheetAddress
 
-// KolomAddressName = nama alamat untuk Oracle (Address Name), yang harus unik
-// per supplier. Jenis Alamat yang sama dipakai lebih dari sekali diberi nomor:
-// Branch Office, Branch Office 2, Branch Office 3.
-const KolomAddressName = "Address Name"
-
+// judulAddress = judul templat export 2026-12-17: judul sheet Address templat
+// impor tanpa Alamat Utama.
 var judulAddress = []string{
-	importer.KolomKunciEkspor, KolomSupplierID, "Nama Supplier", "No", KolomAddressName,
-	"Jenis Alamat", "Peruntukan Alamat", "Negara", "Provinsi", "Kota/Kabupaten", "Kecamatan",
-	"Kelurahan/Desa", "Kode Pos", "Alamat Lengkap", "Alamat Utama",
-}
-
-// AddressNames memberi setiap alamat nama yang unik per supplier, menurut
-// urutannya: kemunculan pertama sebuah jenis memakai namanya apa adanya,
-// berikutnya diberi nomor urut jenis itu.
-func AddressNames(types []string) []string {
-	seen := map[string]int{}
-	out := make([]string, len(types))
-	for i, t := range types {
-		seen[t]++
-		if seen[t] == 1 {
-			out[i] = t
-		} else {
-			out[i] = fmt.Sprintf("%s %d", t, seen[t])
-		}
-	}
-	return out
+	importer.KolomKunciEkspor, KolomSupplierID, "Nama Supplier", "Jenis Alamat", "Negara", "Provinsi",
+	"Kota/Kabupaten", "Kecamatan", "Kelurahan/Desa", "Kode Pos", "Alamat Lengkap", importer.KolomPeruntukan,
 }
 
 func (w *workbook) writeAddresses(vendors []model.Vendor) error {
@@ -380,20 +346,12 @@ func (w *workbook) writeAddresses(vendors []model.Vendor) error {
 			Province: v.Province, City: v.City, District: v.District, Village: v.Village,
 			PostalCode: v.PostalCode, Address: v.Address,
 		}}, v.Addresses...)
-		jenis := make([]string, len(semua))
-		for i, a := range semua {
-			jenis[i] = a.AddressType
-		}
-		namaAlamat := AddressNames(jenis)
-		for i, a := range semua {
-			r := baris{
+		for _, a := range semua {
+			rows = append(rows, baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
 				KolomSupplierID:           v.VendorCode,
 				"Nama Supplier":           v.VendorName,
-				"No":                      strconv.Itoa(i + 1),
-				KolomAddressName:          namaAlamat[i],
 				"Jenis Alamat":            w.nama.jenisAlamat(a.AddressType),
-				"Peruntukan Alamat":       a.AddressPurpose,
 				"Negara":                  w.nama.negara(a.Country),
 				"Provinsi":                a.Province,
 				"Kota/Kabupaten":          a.City,
@@ -401,11 +359,9 @@ func (w *workbook) writeAddresses(vendors []model.Vendor) error {
 				"Kelurahan/Desa":          a.Village,
 				"Kode Pos":                a.PostalCode,
 				"Alamat Lengkap":          a.Address,
-			}
-			if i == 0 {
-				r["Alamat Utama"] = "Ya"
-			}
-			rows = append(rows, r)
+				// Nilai ERP-nya (Main Office), seperti contoh templat export.
+				importer.KolomPeruntukan: a.AddressPurpose,
+			})
 		}
 	}
 	return w.tulis(SheetAddress, judulAddress, rows)
@@ -413,8 +369,16 @@ func (w *workbook) writeAddresses(vendors []model.Vendor) error {
 
 // ================= Sheet 2: Contact Person =================
 
+// judulKontak = judul templat export 2026-12-17. Departemen & Jabatan hanya
+// ada di export; Kontak Utama sebelum Email CP.
+var judulKontak = []string{
+	importer.KolomKunciEkspor, KolomSupplierID, "Nama Supplier", "No", "Tipe Kontak", "Departemen", "Jabatan",
+	"Nama Depan", "Nama Belakang", importer.KolomNomorKontak1, importer.KolomNomorKontak2,
+	importer.KolomKontakUtama, importer.KolomEmailCP,
+}
+
 func (w *workbook) writeContacts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetContact, denganSupplierID, "Kontak Utama")
+	header := judulKontak
 	rows := []baris{}
 	for _, v := range vendors {
 		for i, ct := range v.Contacts {
@@ -424,6 +388,8 @@ func (w *workbook) writeContacts(vendors []model.Vendor) error {
 				"Nama Supplier":            v.VendorName,
 				"No":                       strconv.Itoa(i + 1),
 				"Tipe Kontak":              ct.ContactType,
+				"Departemen":               ct.Department,
+				"Jabatan":                  ct.JobTitle,
 				"Nama Depan":               ct.FirstName,
 				"Nama Belakang":            ct.LastName,
 				importer.KolomNomorKontak1: ct.Phone,
@@ -432,7 +398,7 @@ func (w *workbook) writeContacts(vendors []model.Vendor) error {
 			}
 			// Kontak pertama adalah kontak utama, sama seperti di formulir.
 			if i == 0 {
-				r["Kontak Utama"] = "Ya"
+				r[importer.KolomKontakUtama] = "Ya"
 			}
 			rows = append(rows, r)
 		}
@@ -447,7 +413,6 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 	// dihitung sistem. Di sini nilainya ada, dan dua nilai dalam satu sel
 	// tidak bisa disaring atau dirumuskan — jadi dipecah.
 	header := judulEkspor(importer.SheetTax, map[string][]string{
-		importer.KolomKunciEkspor:  denganSupplierID[importer.KolomKunciEkspor],
 		"Tarif PPh & Kategori PPh": {"Tarif PPh", "Kategori PPh"},
 	})
 	rows := []baris{}
@@ -477,22 +442,19 @@ func (w *workbook) writeTaxMapping(vendors []model.Vendor) error {
 
 // Satu baris per rekening. Buku rekeningnya ada di sheet Dokumen.
 //
-// Supplier yang dibayar tunai tidak punya rekening, tetapi tetap mendapat satu
-// baris berisi metode pembayarannya. Tanpa itu ia tidak muncul sama sekali di
-// sheet ini, dan "tidak ada barisnya" terbaca sebagai data yang tertinggal.
+// judulBank = judul templat export 2026-12-17: judul sheet Bank Account
+// templat impor tanpa Metode Pembayaran, yang di export ada di Vendor Master.
+// Supplier tanpa rekening tidak punya baris di sini; metode pembayarannya
+// terbaca di Vendor Master.
+var judulBank = []string{
+	importer.KolomKunciEkspor, KolomSupplierID, "Nama Supplier", "No", "Negara Bank", "Bank Group", "Mata Uang",
+	"Nama Pemilik Rekening", "Nomor Rekening Bank", "Swift Code", importer.KolomCabangBank, "Nama Bank",
+	importer.KolomRekeningUtama,
+}
+
 func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
-	header := judulEkspor(importer.SheetBank, denganSupplierID, "Rekening Utama")
 	rows := []baris{}
 	for _, v := range vendors {
-		if len(v.BankAccounts) == 0 {
-			rows = append(rows, baris{
-				importer.KolomKunciEkspor: v.RegistrationNo,
-				KolomSupplierID:           v.VendorCode,
-				"Nama Supplier":           v.VendorName,
-				"Metode Pembayaran":       v.PaymentMethod,
-			})
-			continue
-		}
 		for i, acc := range v.BankAccounts {
 			r := baris{
 				importer.KolomKunciEkspor: v.RegistrationNo,
@@ -500,22 +462,21 @@ func (w *workbook) writeBankAccounts(vendors []model.Vendor) error {
 				"Nama Supplier":           v.VendorName,
 				"No":                      strconv.Itoa(i + 1),
 				"Negara Bank":             w.nama.negara(acc.Country),
-				"Metode Pembayaran":       v.PaymentMethod,
 				"Bank Group":              acc.BankGroup,
 				"Mata Uang":               w.nama.mataUang(acc.Currency),
 				"Nama Pemilik Rekening":   acc.AccountName,
 				"Nomor Rekening Bank":     acc.AccountNo,
 				"Swift Code":              acc.SwiftCode,
-				"Bank Branch":             acc.BankBranch,
+				importer.KolomCabangBank:  acc.BankBranch,
 				"Nama Bank":               acc.BankName,
 			}
 			if i == 0 {
-				r["Rekening Utama"] = "Ya"
+				r[importer.KolomRekeningUtama] = "Ya"
 			}
 			rows = append(rows, r)
 		}
 	}
-	return w.tulis(importer.SheetBank, header, rows)
+	return w.tulis(importer.SheetBank, judulBank, rows)
 }
 
 // ================= Sheet 5: Dokumen =================

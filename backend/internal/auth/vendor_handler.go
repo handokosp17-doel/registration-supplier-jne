@@ -10,8 +10,17 @@ package auth
 //   POST /api/auth/vendor/forgot    → minta tautan reset password
 //   POST /api/auth/vendor/reset     → pasang password baru
 //
-// Prinsip yang dipegang di seluruh file ini: respons TIDAK PERNAH membocorkan
-// apakah sebuah email terdaftar atau tidak.
+// Soal "apakah email ini terdaftar": pendaftaran, aktivasi, dan kirim ulang kode
+// SENGAJA menjawabnya terang-terangan. Pendaftar perlu tahu emailnya sudah
+// dipakai, dan orang yang salah ketik di layar aktivasi perlu tahu sebabnya.
+// Penebakan massal ditahan oleh pembatas percobaan (throttle.go).
+//
+// Yang tetap netral:
+//   - login: email tak terdaftar dan password salah mendapat pesan yang sama,
+//     supaya layar masuk tidak bisa dipakai menebak password sekaligus email;
+//   - lupa password: jawabannya sama untuk email terdaftar maupun tidak, dan
+//     kalimatnya diawali "Jika email ini terdaftar" supaya tidak berbohong
+//     kepada yang emailnya memang belum terdaftar.
 
 import (
 	"crypto/rand"
@@ -22,6 +31,7 @@ import (
 	"math/big"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/gin-gonic/gin"
@@ -226,8 +236,8 @@ func handleVerifyError(c *gin.Context, ip, email string, account vendorAccount, 
 		httpx.NotFound(c, "Email ini belum terdaftar. Silakan daftar terlebih dahulu.")
 
 	case errors.Is(err, ErrTooManyAttempts):
-		httpx.ConflictWith(c,
-			"Kode salah terlalu banyak kali dan sudah dihanguskan. Silakan minta kode baru.",
+		httpx.ConflictWith(c, fmt.Sprintf(
+			"Kode ini sudah tidak berlaku karena salah %d kali. Silakan minta kode baru.", maxVerifyAttempts),
 			gin.H{"action": "resend", "email": email})
 
 	case errors.Is(err, ErrCodeExpired):
@@ -280,8 +290,8 @@ func VendorResendVerification(c *gin.Context) {
 	// Endpoint ini tidak memerlukan sesi — cukup tahu sebuah alamat terdaftar —
 	// jadi tombol yang mati tidak menghentikan siapa pun yang memanggilnya
 	// langsung. Yang dibatasi hanya jedanya, bukan jumlahnya: kode hanya
-	// berumur dua menit dan hangus setelah lima kali salah, jadi meminta yang
-	// baru memang hal yang wajar dan sering.
+	// berumur beberapa menit dan hangus setelah lima kali salah, jadi meminta
+	// yang baru memang hal yang wajar.
 	cfg := config.Get().VendorAccount
 	sisa, err := resendCooldownLeft(account.ID, cfg.ResendCooldown)
 	if err != nil {
@@ -332,7 +342,8 @@ func VendorLogin(c *gin.Context) {
 	if wait := BlockedFor(ip, email); wait > 0 {
 		c.Header("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())+1))
 		httpx.TooManyRequests(c, fmt.Sprintf(
-			"Terlalu banyak percobaan masuk. Coba lagi dalam %d menit.", int(wait.Minutes())+1))
+			"Terlalu banyak percobaan masuk. Coba lagi dalam %d menit, atau atur ulang password lewat \"Lupa password\".",
+			int(wait.Minutes())+1))
 		return
 	}
 
@@ -395,8 +406,11 @@ type changePasswordInput struct {
 // POST /api/vendor/password
 func VendorChangePassword(c *gin.Context) {
 	var in changePasswordInput
+	// "Password saat ini", bukan "password lama": layar yang sama dipakai
+	// akun buatan tim (labelnya "Password Sementara") dan akun biasa (labelnya
+	// "Password Saat Ini"), dan pesannya harus cocok dengan keduanya.
 	if err := c.ShouldBindJSON(&in); err != nil {
-		httpx.BadRequest(c, "Password lama dan password baru wajib diisi")
+		httpx.BadRequest(c, "Password saat ini dan password baru wajib diisi")
 		return
 	}
 	if err := validatePassword(in.NewPassword); err != nil {
@@ -407,11 +421,10 @@ func VendorChangePassword(c *gin.Context) {
 	err := ChangeOwnPassword(VendorID(c), in.CurrentPassword, in.NewPassword)
 	switch {
 	case errors.Is(err, ErrWrongPassword):
-		httpx.BadRequest(c, "Password lama yang Anda masukkan salah.")
+		httpx.BadRequest(c, "Password saat ini yang Anda masukkan salah.")
 		return
 	case errors.Is(err, ErrSamePassword):
-		httpx.BadRequest(c, "Password baru tidak boleh sama dengan password lama Anda. "+
-			"Pilih password yang berbeda.")
+		httpx.BadRequest(c, "Password baru harus berbeda dari password saat ini.")
 		return
 	case errors.Is(err, ErrNotFound):
 		httpx.Unauthorized(c, "Akun tidak ditemukan")
@@ -439,21 +452,68 @@ func VendorForgotPassword(c *gin.Context) {
 	}
 	httpx.AuditActor(c, strings.ToLower(strings.TrimSpace(in.Email)))
 
-	const reply = "Tautan reset password sudah dikirim ke email Anda."
+	// Format email diperiksa dulu. Menolak "bukan-email" tidak membocorkan
+	// apa pun, dan menjawabnya dengan "tautan sudah dikirim" membuat orang
+	// menunggu email yang tidak akan pernah datang.
+	email := normalizeEmail(in.Email)
+	if err := validateEmailFormat(email); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
 
-	account, err := findVendorByEmail(in.Email)
+	cfg := config.Get().VendorAccount
+	// Jawabannya sama untuk email terdaftar maupun tidak, dan untuk permintaan
+	// yang sedang tertahan jeda. Karena itu kalimatnya bersyarat: kepada yang
+	// emailnya memang belum terdaftar, "sudah dikirim" adalah kebohongan.
+	// Jedanya ikut dikirim supaya layar bisa menahan tombolnya tanpa
+	// membedakan email terdaftar atau tidak.
+	reply := gin.H{
+		"message": "Jika email ini terdaftar, kami sudah mengirim tautan untuk membuat password baru. " +
+			"Cek juga folder spam. Tautan berlaku " + durationText(cfg.PasswordResetTTL) + ".",
+		"retry_after": int(cfg.ResetCooldown.Seconds()),
+	}
+
+	account, err := findVendorByEmail(email)
 	if err != nil {
-		httpx.OK(c, gin.H{"message": reply})
+		if !errors.Is(err, ErrNotFound) {
+			httpx.Internal(c, "auth.VendorForgotPassword/find", err)
+			return
+		}
+		httpx.OK(c, reply)
+		return
+	}
+
+	// Selama jedanya berjalan tidak ada email baru dan tidak ada tautan baru.
+	// Tautan baru mematikan tautan di email sebelumnya, jadi tanpa jeda ini
+	// orang yang menekan tombolnya dua kali lalu membuka email pertama
+	// mendapati tautannya sudah tidak berlaku, dan siapa pun bisa membanjiri
+	// inbox orang lain.
+	sisa, err := resetCooldownLeft(account.ID, cfg.ResetCooldown)
+	if err != nil {
+		httpx.Internal(c, "auth.VendorForgotPassword/cooldown", err)
+		return
+	}
+	if sisa > 0 {
+		httpx.OK(c, reply)
 		return
 	}
 
 	token := randomToken()
-	if err := setResetToken(account.ID, token, config.Get().VendorAccount.PasswordResetTTL); err != nil {
+	if err := setResetToken(account.ID, token, cfg.PasswordResetTTL); err != nil {
 		httpx.Internal(c, "auth.VendorForgotPassword", err)
 		return
 	}
 	mailer.ResetPasswordEmail(account.Email, account.Name, token)
-	httpx.OK(c, gin.H{"message": reply})
+	httpx.OK(c, reply)
+}
+
+// durationText menulis masa berlaku untuk dibaca orang: "2 jam" atau
+// "30 menit".
+func durationText(d time.Duration) string {
+	if d >= time.Hour && d%time.Hour == 0 {
+		return fmt.Sprintf("%d jam", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d menit", int(d.Minutes()))
 }
 
 type resetInput struct {
@@ -549,17 +609,15 @@ func VendorAuthOptions(c *gin.Context) {
 		// angkanya diubah di sini.
 		"verification_ttl_minutes": int(cfg.VendorAccount.VerificationTTL.Minutes()),
 		"resend_cooldown_seconds":  int(cfg.VendorAccount.ResendCooldown.Seconds()),
+		"reset_cooldown_seconds":   int(cfg.VendorAccount.ResetCooldown.Seconds()),
 	})
 }
 
 // ================= Validasi =================
 
 func validateEmail(email string) error {
-	if len(email) > 200 {
-		return errors.New("Email terlalu panjang")
-	}
-	if _, err := mail.ParseAddress(email); err != nil {
-		return errors.New("Format email tidak valid")
+	if err := validateEmailFormat(email); err != nil {
+		return err
 	}
 	if !EmailDomainAllowed(email) {
 		return fmt.Errorf("Domain email %s tidak diizinkan mendaftar", domainOf(email))
@@ -567,11 +625,46 @@ func validateEmail(email string) error {
 	return nil
 }
 
+// validateEmailFormat memastikan yang diketik adalah SATU alamat email polos.
+//
+// mail.ParseAddress saja tidak cukup: ia juga menerima bentuk berlabel seperti
+// "Budi <budi@contoh.co.id>". Bentuk itu sempat lolos, tersimpan apa adanya,
+// tidak bisa dikirimi email (server email menolaknya), dan melewati
+// pemeriksaan "email sudah terdaftar" karena teksnya berbeda dari alamat
+// aslinya. Jadi hasil uraiannya harus sama persis dengan yang diketik.
+//
+// Domainnya juga harus punya titik ("a@b" bukan alamat yang bisa dikirimi).
+// ValidateEmailFormat = validateEmailFormat untuk paket lain (akun staf di
+// layar superadmin), supaya kedua jenis akun memakai aturan alamat yang sama.
+func ValidateEmailFormat(email string) error { return validateEmailFormat(email) }
+
+func validateEmailFormat(email string) error {
+	if len(email) > 200 {
+		return errors.New("Email terlalu panjang")
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Name != "" || addr.Address != email {
+		return errors.New("Format email tidak valid")
+	}
+	host := domainOf(email)
+	if !strings.Contains(host, ".") || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return errors.New("Format email tidak valid")
+	}
+	return nil
+}
+
 // validatePassword menjaga password minimal panjangnya dan mengandung
 // setidaknya satu huruf serta satu angka.
+//
+// Spasi di awal dan akhir ditolak. Sebagian besar terbawa saat menempel dari
+// catatan, dan tanpa aturan ini "a1" diikuti enam spasi lolos sebagai password
+// delapan karakter.
 func validatePassword(password string) error {
 	min := config.Get().VendorAccount.MinPasswordLength
 
+	if strings.TrimSpace(password) != password {
+		return errors.New("Password tidak boleh diawali atau diakhiri spasi")
+	}
 	if len(password) < min {
 		return fmt.Errorf("Password minimal %d karakter", min)
 	}
