@@ -21,6 +21,7 @@ import { Decision, ReviewResponse } from "./reviewTypes";
 // Daftar kolom dipakai bersama sisi supplier. Menyalinnya ke sini akan
 // membuat keduanya bisa berbeda diam-diam — persis cara bug lama lahir.
 import { columnsOf, fixKeysOf } from "@/lib/fieldColumns";
+import { kodeBoqApplies } from "@/lib/taxObjects";
 import MaskedNumber, { isPhoneField } from "@/components/MaskedNumber";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
@@ -205,7 +206,7 @@ export default function ReviewPanel({
     setDecisions((prev) => {
       const cur = prev[key];
       if (!cur) return prev;
-      const all = columnsOf(key).map((c) => c.col);
+      const all = rejectableColumnsOf(key, data.vendor).map((c) => c.col);
       const done = (cur.columns ?? []).length === all.length;
       return { ...prev, [key]: { ...cur, columns: done ? [] : all } };
     });
@@ -410,7 +411,8 @@ export default function ReviewPanel({
                     onToggleAllColumns={() => toggleAllColumns(f.key)}
                     pendingEdit={pendingEdit.has(f.key)}
                     vendor={data.vendor}
-                    canFix={data.can_correct && data.vendor.status !== "submitted"}
+                    canFix={data.can_correct}
+                    confirmedAt={data.doc_confirmations?.[f.key]}
                     fixNeedsApproval={data.correction_needs_approval ?? true}
                     pendingFix={pendingFix.has(f.key)}
                     staffEditBy={staffEdits[f.key]}
@@ -791,6 +793,21 @@ function slugify(text: string): string {
 
 // ================= Baris field =================
 
+/**
+ * Kolom yang bisa dipilih verifikator sebagai "yang salah".
+ *
+ * Kode BOQ tidak ditawarkan untuk objek pajak tanpa Kode BOQ (Pembelian
+ * Barang): kolomnya tidak pernah tampil di layar supplier, jadi menolaknya
+ * membuka baris yang tidak punya satu pun kotak untuk diperbaiki. Server ikut
+ * menjaganya (vendor/kodeboq_unlock.go).
+ */
+function rejectableColumnsOf(key: string, vendor: Vendor) {
+  const cols = columnsOf(key);
+  if (!key.startsWith("mapping.")) return cols;
+  const m = vendor.mappings?.find((x) => String(x.id) === key.split(".")[1]);
+  return m && !kodeBoqApplies(m.object_category ?? "") ? cols.filter((c) => c.col !== "kode_boq") : cols;
+}
+
 function FieldRow({
   field,
   token,
@@ -812,6 +829,7 @@ function FieldRow({
   fixNeedsApproval,
   pendingFix,
   staffEditBy,
+  confirmedAt,
   dependents,
   onFixed,
   onSessionExpired,
@@ -830,6 +848,8 @@ function FieldRow({
   pendingFix: boolean;
   /** Pengedit, bila data ini sedang dicek ulang karena edit tim internal. */
   staffEditBy?: string;
+  /** Dokumen: supplier menyatakan berkas lamanya sesuai saat perbaikan (tanpa unggah ulang). */
+  confirmedAt?: string;
   /** Field/kolom → kolom yang ikut dibuka untuk supplier bila ia ditolak. */
   dependents: Record<string, { key: string; label: string }[]>;
   onFixed: (message: string) => void;
@@ -938,6 +958,15 @@ function FieldRow({
             </p>
           )}
           <FieldWarning field={field} />
+          {/* Data yang tercetak di berkas ini ditolak, dan supplier memilih
+              tidak mengunggah ulang: ia menyatakan berkas lamanya sudah
+              sesuai. Verifikator boleh menolak lagi bila tidak setuju. */}
+          {confirmedAt && (
+            <p className="mt-1.5 rounded-lg border border-warning-200 bg-warning-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning-900">
+              <span className="font-semibold">Tidak diunggah ulang:</span> supplier menyatakan berkas lama sudah
+              sesuai ({confirmedAt}). Periksa lagi kecocokannya dengan data yang tadinya ditolak.
+            </p>
+          )}
 
           {/* fileName memakai stored_name karena ekstensinya terjamin utuh. */}
           {field.file_name && token && (
@@ -1067,13 +1096,13 @@ function FieldRow({
               onClick={onToggleAllColumns}
               className="text-[11px] font-semibold text-jne-navy underline-offset-2 hover:underline"
             >
-              {(decision?.columns ?? []).length === columnsOf(field.key).length
+              {(decision?.columns ?? []).length === rejectableColumnsOf(field.key, vendor).length
                 ? "Kosongkan semua"
                 : "Pilih semua"}
             </button>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {columnsOf(field.key).map(({ col, label }) => (
+            {rejectableColumnsOf(field.key, vendor).map(({ col, label }) => (
               <label key={col} className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-700">
                 <input
                   type="checkbox"

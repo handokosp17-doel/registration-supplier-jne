@@ -128,6 +128,31 @@ func ValidFromRequired(docType string) bool {
 	return strings.EqualFold(strings.TrimSpace(docType), DocSKB)
 }
 
+// ExpiryDocTypes = dokumen yang SELALU punya masa berlaku: Berlaku Sampai
+// wajib begitu berkasnya diunggah, Berlaku Dari opsional. Cerminan
+// DOCS_NEED_EXPIRY di formulir registrasi dan EXPIRY_DOC_TYPES di
+// frontend/lib/documentTypes.ts.
+//
+// Form DGT dan SKD/COR berlaku maksimal 12 bulan (PER-25/PJ/2018); begitu
+// lewat, tarifnya kembali ke 20% penuh — tanpa tanggal berakhir tidak ada yang
+// tahu kapan itu terjadi.
+var ExpiryDocTypes = []string{
+	"SKET Legalisir KPP",
+	"Form DGT",
+	"Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
+}
+
+// ExpiryRequired menjawab apakah dokumen berjenis ini selalu wajib bertanggal
+// berakhir, lepas dari objek pajak vendornya.
+func ExpiryRequired(docType string) bool {
+	for _, d := range ExpiryDocTypes {
+		if strings.EqualFold(strings.TrimSpace(docType), d) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckValidity menolak masa berlaku yang tidak lengkap untuk dokumen yang
 // mewajibkannya. Tanggalnya teks YYYY-MM-DD apa adanya dari form (formatnya
 // diperiksa parseDate). Kosong = sah.
@@ -135,6 +160,9 @@ func CheckValidity(docType, validFrom, validTo string) string {
 	validFrom, validTo = strings.TrimSpace(validFrom), strings.TrimSpace(validTo)
 	if IssuedDateRequired(docType) && validFrom == "" {
 		return fmt.Sprintf("Tanggal Terbit wajib diisi untuk %s", docType)
+	}
+	if ExpiryRequired(docType) && validTo == "" {
+		return fmt.Sprintf("Berlaku Sampai wajib diisi untuk %s", docType)
 	}
 	if !ValidFromRequired(docType) {
 		return ""
@@ -160,6 +188,50 @@ func ValidToRequired(v *model.Vendor, docType string) bool {
 		}
 	}
 	return false
+}
+
+// annotateDocDates mengisi aturan tanggal setiap dokumen tersimpan menurut
+// data vendornya sekarang — aturan yang sama dengan yang diperiksa server saat
+// berkasnya diganti (docMeta.check, ValidToRequired).
+func annotateDocDates(v *model.Vendor) {
+	if v == nil || len(v.Documents) == 0 {
+		return
+	}
+	slots := RequiredDocSlots(v)
+	for i := range v.Documents {
+		d := &v.Documents[i]
+		d.ValidFromRequired = ValidFromRequired(d.DocType)
+		d.ValidToRequired = d.ValidFromRequired || ExpiryRequired(d.DocType)
+		for _, s := range slots {
+			if s.ValidToRequired && strings.EqualFold(s.DocType, strings.TrimSpace(d.DocType)) {
+				d.ValidToRequired = true
+			}
+		}
+		d.AnchorKey = docAnchor(v, d)
+	}
+}
+
+// docAnchor = data yang dibuktikan sebuah dokumen (lihat AnchorKey).
+func docAnchor(v *model.Vendor, d *model.VendorDocument) string {
+	jenis := strings.TrimSpace(d.DocType)
+	switch {
+	case d.BankAccountID != nil:
+		return fmt.Sprintf("bank.%d", *d.BankAccountID)
+	case d.MappingID != nil:
+		return fmt.Sprintf("mapping.%d", *d.MappingID)
+	case strings.EqualFold(jenis, DocNPWP):
+		return "vendor.npwp_address"
+	case strings.EqualFold(jenis, DocSPPKP), strings.EqualFold(jenis, DocNonPKP):
+		return "vendor.pkp_status"
+	}
+	for _, m := range v.Mappings {
+		for _, j := range append(DocTypesFromRequiredDoc(m.RequiredDoc), DocTypesFromRequiredDoc(m.ProvisionDoc)...) {
+			if strings.EqualFold(j, jenis) {
+				return fmt.Sprintf("mapping.%d", m.ID)
+			}
+		}
+	}
+	return ""
 }
 
 func sameAccount(a, b *int) bool {

@@ -41,7 +41,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import FilePicker from "@/components/FilePicker";
-import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/DocMetaFields";
+import DocMetaFields, { DocMeta, docMetaError, docMetaForSend, docMetaOf } from "@/components/DocMetaFields";
 import { useI18n } from "@/lib/i18n";
 import { AddressEditor, FieldEditor, useFieldRules, validateValue } from "@/components/FieldEditor";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
@@ -225,7 +225,10 @@ export default function StaffFieldFix({
         form.append("fields", JSON.stringify(berubah));
         wajib.forEach((n) => {
           form.append(n.key, docFiles[n.key]);
-          form.append(`meta.${n.key}`, JSON.stringify(metaOf(n)));
+          form.append(
+            `meta.${n.key}`,
+            JSON.stringify(docMetaForSend(metaOf(n), n.doc_type || n.label, n.valid_from_required, n.valid_to_required))
+          );
         });
         init = { method: "PUT", body: form };
       }
@@ -492,7 +495,14 @@ function StaffDocumentFix({
   needsApproval: boolean;
   documentId: string;
   /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
-  doc?: { doc_type: string; doc_number: string; valid_from: string | null; valid_to: string | null };
+  doc?: {
+    doc_type: string;
+    doc_number: string;
+    valid_from: string | null;
+    valid_to: string | null;
+    valid_from_required?: boolean;
+    valid_to_required?: boolean;
+  };
   onSaved: (message: string) => void;
   onClose: () => void;
   onSessionExpired: () => void;
@@ -504,13 +514,15 @@ function StaffDocumentFix({
   const [error, setError] = useState("");
   const { t } = useI18n();
   const docType = doc?.doc_type ?? "";
+  const dari = Boolean(doc?.valid_from_required);
+  const sampai = Boolean(doc?.valid_to_required);
 
   const simpan = async () => {
     if (!file) {
       setError("Pilih berkas pengganti dulu.");
       return;
     }
-    const salah = docMetaError(meta, docType, t);
+    const salah = docMetaError(meta, docType, t, dari, sampai);
     if (salah) {
       setError(salah);
       return;
@@ -521,9 +533,10 @@ function StaffDocumentFix({
       const form = new FormData();
       form.append("document_id", documentId);
       form.append("file", file);
-      form.append("doc_number", meta.doc_number.trim());
-      form.append("valid_from", meta.valid_from);
-      form.append("valid_to", meta.valid_to);
+      const kirim = docMetaForSend(meta, docType, dari, sampai);
+      form.append("doc_number", kirim.doc_number.trim());
+      form.append("valid_from", kirim.valid_from);
+      form.append("valid_to", kirim.valid_to);
       const res = await adminFetch(`/api/vendors/${vendorId}/correction/document`, { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || "Gagal mengganti dokumen");
@@ -552,7 +565,7 @@ function StaffDocumentFix({
         onPick={setFile}
         className="w-full rounded-lg border border-dashed border-jne-border bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-3 file:rounded file:border-0 file:bg-jne-navy file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
       />
-      <DocMetaFields docType={docType} value={meta} onChange={setMeta} />
+      <DocMetaFields docType={docType} value={meta} onChange={setMeta} fromRequired={dari} toRequired={sampai} />
 
       {error && <p className="mt-2 text-[11px] font-semibold text-jne-red">{error}</p>}
 

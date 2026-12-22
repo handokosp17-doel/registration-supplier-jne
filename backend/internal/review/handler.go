@@ -109,8 +109,8 @@ func Get(c *gin.Context) {
 		"required_documents":         vendor.RequiredDocSlots(v),
 		"missing_required_documents": missingDocs,
 		"docs_pending_upload":        docsPending,
-		"fields":             fields,
-		"reviews":            reviews,
+		"fields":                     fields,
+		"reviews":                    reviews,
 		// Seluruh keputusan yang pernah disimpan per field, termasuk yang sudah
 		// ditimpa — mengubah Setuju jadi Tolak tidak menghapus jejak yang lama.
 		"decision_history": history,
@@ -143,7 +143,7 @@ func Get(c *gin.Context) {
 		"my_field_keys": keysInScope(fields, rc.Scopes),
 		// Boleh mengedit data (tombol Edit di panel). Dihitung di sini supaya
 		// layar dan server memakai satu aturan yang sama.
-		"can_correct": vendor.CanCorrect(role),
+		"can_correct": vendor.CanCorrect(role) && vendor.CorrectionBlocked(v) == "",
 		// Edit dari akun ini menunggu persetujuan superadmin dulu (lihat
 		// vendor/correction_request.go); layar menyebutnya sebelum Simpan.
 		"correction_needs_approval": vendor.CorrectionNeedsApproval(role),
@@ -153,6 +153,10 @@ func Get(c *gin.Context) {
 		// Menolaknya membatalkan edit itu (lihat vendor/staffedit_undo.go),
 		// jadi panel menyebutnya sebelum verifikator memutuskan.
 		"staff_edit_keys": vendor.StaffEditKeys(v.ID),
+		// Dokumen yang berkas lamanya dinyatakan sesuai oleh supplier saat
+		// perbaikan, tanpa diunggah ulang (vendor/fixdocs_rejected.go) —
+		// "document.<id>" → kapan. Panel menandainya di baris dokumennya.
+		"doc_confirmations": vendor.DocConfirmations(v.ID),
 		// Kolom yang ikut dibuka untuk supplier bila sebuah field/kolom
 		// ditolak (kota → kecamatan, kelurahan, kode pos). Lihat
 		// vendor/dependents.go.
@@ -335,6 +339,16 @@ func Submit(c *gin.Context) {
 				return
 			}
 			httpx.Internal(c, "review.Submit/save", err)
+			return
+		}
+	}
+
+	// Pernyataan supplier "berkas lama sudah sesuai" selesai tugasnya begitu
+	// tim pemiliknya memutuskan berkas itu — penandanya tidak boleh terbawa
+	// ke putaran verifikasi berikutnya. Draf ("save") belum menghabiskannya.
+	if in.Action == "submit" {
+		if err := vendor.ConsumeDocConfirmations(tx, id, decidedKeys(in.Decisions)); err != nil {
+			httpx.Internal(c, "review.Submit/confirmations", err)
 			return
 		}
 	}
@@ -823,4 +837,13 @@ func labelOf(fields []model.FieldRef, key string) string {
 		}
 	}
 	return key
+}
+
+// decidedKeys = key field yang diputuskan dalam satu kiriman.
+func decidedKeys(ds []model.ReviewDecisionInput) []string {
+	out := make([]string, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, d.FieldKey)
+	}
+	return out
 }

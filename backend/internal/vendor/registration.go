@@ -502,6 +502,12 @@ func SubmitMine(c *gin.Context) {
 // meminta dokumennya. Menahan di sini tidak menambah keamanan, hanya
 // memindahkan kebuntuan ke pihak yang tidak bisa menyelesaikannya.
 //
+// PEMBARUAN 2026-12: atas permintaan tim, data yang DITOLAK dan tercetak di
+// sebuah berkas kini mewajibkan berkasnya diunggah ulang juga — atau
+// dinyatakan sesuai oleh supplier, dan pernyataan itu terlihat verifikator.
+// Aturannya tinggal di FixDocNeeds (fixdocs_rejected.go), bukan di sini; fungsi
+// ini tetap hanya mengurus blok yang dibuka permintaan ubah data.
+//
 // Error sudah ditulis ke response; pemanggil cukup return.
 func requireSupportingDocuments(c *gin.Context, v *model.Vendor, unlocked map[string]string) error {
 	keys := make([]string, 0, len(unlocked))
@@ -666,6 +672,9 @@ func UpdateMine(c *gin.Context) {
 	defer tx.Rollback()
 
 	updated := 0
+	// Yang dihitung untuk pesan adalah DATA, bukan kolom: satu rekening yang
+	// disimpan tujuh kolomnya tetap satu perubahan (uji 2026-12-22).
+	perData := map[string]bool{}
 	for _, key := range OrderedFixKeys(in.Fields) {
 		value := in.Fields[key]
 		if !CanEditField(unlocked, allOpen, key) {
@@ -677,6 +686,11 @@ func UpdateMine(c *gin.Context) {
 			return
 		}
 		updated++
+		if rk := reviewKeyOf(key); rk != "" {
+			perData[rk] = true
+		} else {
+			perData[key] = true
+		}
 	}
 
 	if err := syncPrimaryContactFromContacts(tx, id); err != nil {
@@ -704,7 +718,7 @@ func UpdateMine(c *gin.Context) {
 		// Sisa field yang masih harus ditinjau — supaya frontend bisa berkata
 		// "tinggal 2 lagi" alih-alih membiarkan supplier menebak.
 		"pending_review": fieldLabels(v, pending),
-		"message":        savedMessage(updated, len(pending)),
+		"message":        savedMessage(len(perData), len(pending)),
 	})
 }
 

@@ -487,8 +487,35 @@ export const en: Record<string, string> = {
     "Your current data stays in effect until Procurement approves. Once approved, the changes apply immediately and are verified by the owning team.",
   "Kirim Permintaan": "Submit Request",
   "← Kembali ke Portal Supplier": "← Back to the Supplier Portal",
-  "Sudah diperiksa": "Checked",
-  "Belum diperiksa": "Not yet checked",
+  "Sudah Anda tinjau": "Reviewed by you",
+  // Unggah ulang berkas saat perbaikan (uji 2026-12)
+  "Berkas yang wajib diunggah ulang": "Documents that must be re-uploaded",
+  "Data di bawah ini tercetak di berkasnya, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.":
+    "The data below is printed on these documents, so they must be re-uploaded — even if their content is the same. Without them the registration cannot be resubmitted.",
+  "Wajib diunggah ulang": "Must be re-uploaded",
+  "Sudah diunggah ulang": "Re-uploaded",
+  "Dinyatakan sesuai": "Declared correct",
+  "Siap diunggah": "Ready to upload",
+  "Karena {fields} ditolak verifikator.": "Because {fields} was rejected by the reviewer.",
+  "Unggah berkas terbarunya — juga bila isinya sama.": "Upload the latest file — even if its content is the same.",
+  "Unggah berkas terbarunya. Bila berkas yang ada sudah benar, tekan \"Berkas lama sudah sesuai\" — verifikator akan melihat pernyataan Anda.":
+    "Upload the latest file. If the existing file is already correct, press \"Existing file is correct\" — the reviewer will see your statement.",
+  "Anda menyatakan berkas lama sudah sesuai. Verifikator akan memeriksanya lagi; Anda tetap bisa mengunggah berkas baru di bawah.":
+    "You declared the existing file correct. The reviewer will check it again; you can still upload a new file below.",
+  "Berkas lama sudah sesuai": "Existing file is correct",
+  "Tanpa mengunggah ulang. Pernyataan ini dicatat.": "Without re-uploading. This statement is recorded.",
+  "Dicatat: berkas lama dinyatakan sudah sesuai.": "Recorded: the existing file was declared correct.",
+  "Ikut terkirim saat Anda menekan Simpan atau Kirim:": "Will be sent when you press Save or Submit:",
+  "Unggah di baris dokumennya ↓": "Upload it in the document's row ↓",
+  "{n} berkas terunggah.": "{n} file(s) uploaded.",
+  "Tinggalkan halaman ini?": "Leave this page?",
+  "NPWP: nomor kartu ({a}) tidak sama dengan NPWP 16 Digit ({b}).":
+    "NPWP: the card number ({a}) does not match the 16-digit NPWP ({b}).",
+  "Ada isian atau berkas yang belum disimpan. Bila halaman ini ditinggalkan, semuanya hilang dan harus diisi ulang.":
+    "There are entries or files that have not been saved. If you leave this page, they will be lost and must be filled in again.",
+  "Tinggalkan": "Leave",
+  "Tetap di sini": "Stay here",
+  "Belum Anda tinjau": "Not yet reviewed by you",
   "Ikut terbuka": "Opened along with it",
   "Catatan verifikator:": "Reviewer's note:",
   "Ikut terbuka bersama {block} karena isinya saling terkait — harus diperiksa bersama supaya datanya tidak bertentangan.":
@@ -498,7 +525,7 @@ export const en: Record<string, string> = {
   "Tandai sudah sesuai": "Mark as correct",
   "Kolom ini tidak termasuk yang perlu diperbaiki":
     "This field is not among the ones that need fixing",
-  "Isinya sudah benar — tandai sudah diperiksa tanpa mengubah apa pun":
+  "Isinya sudah benar — tandai sudah Anda tinjau tanpa mengubah apa pun":
     "The value is already correct — mark it reviewed without changing anything",
   "Otomatis": "Automatic",
   "Menunggu keputusan perubahan": "Awaiting change decision",
@@ -511,7 +538,6 @@ export const en: Record<string, string> = {
   "File pengganti": "Replacement file",
   "Nomor dokumen": "Document number",
   "Mengunggah…": "Uploading…",
-  "Ganti Dokumen": "Replace Document",
 
   // ---------- Formulir registrasi: judul langkah ----------
   "1. Data Supplier": "1. Company Details",
@@ -1123,12 +1149,8 @@ export const en: Record<string, string> = {
   "Ikut diisi ulang": "Refill required",
   "Ikut diisi ulang karena {field} ditolak — isinya bergantung pada data itu, jadi periksa dan pilih ulang bila perlu.":
     "Reopened because {field} was rejected — its value depends on that data, so check it and choose again if needed.",
-  "Berkas wajib karena perubahan": "Documents required by your changes",
-  "Data yang Anda ubah tercetak di berkas di bawah ini, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.":
-    "The data you changed is printed on the documents below, so they must be uploaded again — even if the file is the same. Without them the registration cannot be resubmitted.",
   "Karena {fields} diubah.": "Because {fields} was changed.",
   "Sudah diunggah": "Uploaded",
-  "Unggah Dokumen": "Upload Document",
   "Unggah dulu berkas wajib karena perubahan": "Upload the documents required by your changes first",
   "{n} berkas wajib belum diunggah": "{n} required document(s) not uploaded yet",
   "Menunggu {n} dokumen wajib": "Waiting for {n} required document(s)",

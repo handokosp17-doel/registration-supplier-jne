@@ -114,6 +114,8 @@ func registerVendorRoutes(r *gin.Engine) {
 	g.GET("/vendor/registrations/:id", vendor.GetMine)
 	g.PUT("/vendor/registrations/:id", vendor.UpdateMine)
 	g.POST("/vendor/registrations/:id/submit", vendor.SubmitMine)
+	// "Berkas lama sudah sesuai" — lihat vendor/fixdocs_rejected.go.
+	g.POST("/vendor/registrations/:id/documents/:docId/confirm", vendor.ConfirmFixDocument)
 	g.DELETE("/vendor/registrations/:id", vendor.DeleteMine)
 	g.GET("/vendor/files/:name", vendor.ServeOwnedFile)
 

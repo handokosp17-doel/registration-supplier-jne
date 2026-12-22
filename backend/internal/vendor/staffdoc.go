@@ -124,6 +124,10 @@ func StaffUploadDocument(c *gin.Context) {
 			httpx.BadRequest(c, err.Error())
 			return
 		}
+		if err := checkNpwpCardOf(vendorID, docType, docNumber); err != nil {
+			httpx.BadRequest(c, err.Error())
+			return
+		}
 		if msg := CheckValidity(docType, c.PostForm("valid_from"), c.PostForm("valid_to")); msg != "" {
 			httpx.BadRequest(c, msg)
 			return

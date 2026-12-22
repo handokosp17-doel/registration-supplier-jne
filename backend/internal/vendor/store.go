@@ -252,6 +252,7 @@ func LoadByID(id int) (*model.Vendor, error) {
 	if err := attachDocuments(index); err != nil {
 		return nil, err
 	}
+	annotateDocDates(&v)
 	return &v, nil
 }
 

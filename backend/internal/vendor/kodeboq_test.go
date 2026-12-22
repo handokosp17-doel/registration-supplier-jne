@@ -2,7 +2,10 @@ package vendor
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+
+	"backend/internal/model"
 )
 
 func TestKodeBoqApplies(t *testing.T) {
@@ -63,5 +66,52 @@ func TestTanggalTerbitWajib(t *testing.T) {
 	}
 	if msg := CheckValidity(DocSKB, "2026-01-01", ""); msg == "" {
 		t.Error("SKB tetap wajib kedua tanggal")
+	}
+}
+
+func TestKodeBoqTersembunyiMembukaBaris(t *testing.T) {
+	v := &model.Vendor{Mappings: []model.TaxMapping{
+		{ID: 1, ObjectCategory: "Pembelian Barang / Material"},
+		{ID: 2, ObjectCategory: "Jasa Teknik"},
+	}}
+	got := withoutHiddenKodeBoq(v, []string{"mapping.1.kode_boq", "mapping.2.kode_boq", "vendor.email"})
+	want := []string{"mapping.1", "mapping.2.kode_boq", "vendor.email"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("dapat %v, harap %v", got, want)
+	}
+	// Objek pajaknya ikut dibuka: pilihannya bisa berganti ke yang ber-Kode
+	// BOQ, jadi kolomnya dibiarkan.
+	got = withoutHiddenKodeBoq(v, []string{"mapping.1.pph_reference_id", "mapping.1.kode_boq"})
+	if strings.Join(got, ",") != "mapping.1.pph_reference_id,mapping.1.kode_boq" {
+		t.Errorf("objek pajak ikut terbuka: dapat %v", got)
+	}
+	// Barisnya sudah terbuka utuh: dibiarkan apa adanya.
+	got = withoutHiddenKodeBoq(v, []string{"mapping.1", "mapping.1.kode_boq"})
+	if strings.Join(got, ",") != "mapping.1,mapping.1.kode_boq" {
+		t.Errorf("baris sudah terbuka: dapat %v", got)
+	}
+}
+
+func TestMasaBerlakuWajibDokumenKedaluwarsa(t *testing.T) {
+	for _, jenis := range ExpiryDocTypes {
+		if msg := CheckValidity(jenis, "", ""); msg == "" {
+			t.Errorf("%s tanpa Berlaku Sampai harus ditolak", jenis)
+		}
+		if msg := CheckValidity(jenis, "", "2027-01-01"); msg != "" {
+			t.Errorf("%s dengan Berlaku Sampai saja harus lolos, dapat %q", jenis, msg)
+		}
+	}
+	v := &model.Vendor{Documents: []model.VendorDocument{
+		{DocType: "SKET Legalisir KPP"}, {DocType: DocSKB}, {DocType: "KTP"},
+	}}
+	annotateDocDates(v)
+	if !v.Documents[0].ValidToRequired || v.Documents[0].ValidFromRequired {
+		t.Errorf("SKET: %+v", v.Documents[0])
+	}
+	if !v.Documents[1].ValidToRequired || !v.Documents[1].ValidFromRequired {
+		t.Errorf("SKB: %+v", v.Documents[1])
+	}
+	if v.Documents[2].ValidToRequired || v.Documents[2].ValidFromRequired {
+		t.Errorf("KTP: %+v", v.Documents[2])
 	}
 }

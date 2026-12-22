@@ -58,6 +58,8 @@ export interface ReviewResponse {
    * Menolaknya membatalkan edit itu: datanya kembali ke isi sebelum edit.
    */
   staff_edit_keys?: Record<string, string>;
+  /** "document.<id>" → kapan supplier menyatakan berkas lamanya sesuai (tanpa unggah ulang). */
+  doc_confirmations?: Record<string, string>;
   /**
    * Field atau kolom (address.7.city) → kolom yang ikut dibuka untuk supplier
    * bila ia ditolak, karena isinya bergantung padanya. Lihat

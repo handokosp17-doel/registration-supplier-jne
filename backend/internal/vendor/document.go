@@ -161,6 +161,12 @@ func UploadDocument(c *gin.Context) {
 
 	docNumber := strings.TrimSpace(c.PostForm("doc_number"))
 	if err := RequireDocNumber(docType, docNumber); err != nil {
+		storage.Remove(storedName)
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+	if err := checkNpwpCardOf(vendorID, docType, docNumber); err != nil {
+		storage.Remove(storedName)
 		httpx.BadRequest(c, err.Error())
 		return
 	}

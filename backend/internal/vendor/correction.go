@@ -65,6 +65,44 @@ const ActorStaff = "Tim Internal"
 // atas nama petugasnya.
 func CanCorrect(role string) bool { return workflow.Can(role, workflow.PermEditInternal) }
 
+// CorrectionBlocked menjawab kenapa data registrasi ini belum boleh diedit tim
+// internal, atau "" bila boleh.
+//
+// Edit internal hanya untuk registrasi yang SUDAH DISETUJUI SEMUA TIM dan tidak
+// sedang punya permintaan ubah data dari suppliernya (uji 2026-12: "Edit
+// Internal dan Approve tabrakan"). Sebelumnya hanya status "sedang
+// diverifikasi" yang dikunci, sehingga tombol Edit juga muncul pada registrasi
+// yang DITOLAK — supplier sedang memperbaiki, tim internal ikut mengubah data
+// yang sama, dan persetujuan Head menandai field "disetujui" padahal
+// registrasinya masih ditolak. Pada registrasi yang disetujui tetapi punya
+// permintaan ubah data yang belum diputuskan, supplier dan tim internal bisa
+// mengubah data yang sama bersamaan.
+//
+// Aturan yang sama berlaku saat usulan edit DIAJUKAN dan saat Head
+// MENYETUJUINYA — keadaan registrasi bisa berubah di antara keduanya.
+func CorrectionBlocked(v *model.Vendor) string {
+	if v == nil {
+		return "Registrasi tidak ditemukan."
+	}
+	switch v.Status {
+	case workflow.StatusApproved:
+	case workflow.StatusSubmitted:
+		return "Registrasi ini sedang dalam proses verifikasi. Edit internal baru bisa dilakukan setelah registrasinya disetujui semua tim."
+	case workflow.StatusRejected:
+		return "Registrasi ini sedang dikembalikan ke supplier untuk diperbaiki. Edit internal baru bisa dilakukan setelah registrasinya disetujui semua tim."
+	default:
+		return "Registrasi ini belum disetujui semua tim, jadi datanya belum bisa diedit tim internal."
+	}
+	req, err := OpenEditRequest(v.ID)
+	if err != nil {
+		return "Status permintaan ubah data registrasi ini tidak terbaca. Coba lagi sebentar."
+	}
+	if req != nil {
+		return "Supplier sedang mengajukan perubahan data untuk registrasi ini. Edit internal bisa dilakukan setelah permintaannya diputuskan."
+	}
+	return ""
+}
+
 // outsideScope mengembalikan key pertama yang BUKAN bagian akun ini, atau ""
 // bila semuanya boleh diedit.
 //
@@ -125,11 +163,10 @@ func Correct(c *gin.Context) {
 		httpx.NotFound(c, "Registrasi tidak ditemukan")
 		return
 	}
-	// Selama verifikasi berjalan datanya dikunci, juga untuk tim internal: nilai
-	// yang berganti di tengah pemeriksaan membuat tim yang sedang mencentang
-	// menilai sesuatu yang sudah tidak ada.
-	if v.Status == workflow.StatusSubmitted {
-		httpx.Conflict(c, "Registrasi ini sedang dalam proses verifikasi, jadi datanya tidak bisa dikoreksi sekarang.")
+	// Hanya registrasi yang sudah disetujui semua tim, tanpa permintaan ubah
+	// data supplier yang menunggu (lihat CorrectionBlocked).
+	if msg := CorrectionBlocked(v); msg != "" {
+		httpx.Conflict(c, msg)
 		return
 	}
 
@@ -154,7 +191,12 @@ func Correct(c *gin.Context) {
 		httpx.Internal(c, "vendor.Correct/docneeds", err)
 		return
 	}
-	docs, ok := saveCorrectionSwaps(c, v, needs, files)
+	// Kartu NPWP yang ikut edit ini dibandingkan dengan NPWP SESUDAH edit.
+	sesudah := *v
+	if x, ada := fields["vendor.npwp_16"]; ada {
+		sesudah.Npwp16 = x
+	}
+	docs, ok := saveCorrectionSwaps(c, &sesudah, needs, files)
 	if !ok {
 		return
 	}

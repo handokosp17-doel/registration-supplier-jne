@@ -39,11 +39,13 @@
 // ditawarkan.
 
 import { useRef, useState } from "react";
+import DocMetaFields, { DocMeta, docMetaError, docMetaForSend, docMetaOf } from "@/components/DocMetaFields";
 import FilePicker from "@/components/FilePicker";
 import { Permission, RequiredDocSlot, VendorDocument } from "@/lib/types";
-import { ALL_DOC_TYPES, BOQ_DOC_TYPES, docNumberRequired, issuedDateRequired, validFromRequired } from "@/lib/documentTypes";
+import { ALL_DOC_TYPES, BOQ_DOC_TYPES } from "@/lib/documentTypes";
 import { useOptions } from "@/lib/options";
 import { adminFetch, isSessionExpired } from "@/lib/adminAuth";
+import { useI18n } from "@/lib/i18n";
 
 export default function StaffDocumentsCard({
   vendorId,
@@ -402,32 +404,28 @@ function UploadForm({
   const { slot, doc } = row;
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [nomor, setNomor] = useState(doc?.doc_number ?? "");
-  const [dari, setDari] = useState(doc?.valid_from ?? "");
-  const [sampai, setSampai] = useState(doc?.valid_to ?? "");
+  const { t } = useI18n();
+  const [meta, setMeta] = useState<DocMeta>(() => docMetaOf(doc ?? undefined));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const skb = !!slot?.valid_from_required || validFromRequired(row.docType);
-  // NIB, Surat PKS, Surat Penawaran Harga: Tanggal Terbit wajib, tanpa
-  // menuntut tanggal berakhir.
-  const terbitWajib = issuedDateRequired(row.docType);
-  const dariWajib = skb || terbitWajib;
-  const sampaiWajib = skb || !!slot?.valid_to_required;
+  // Tanggal yang ditanyakan mengikuti jenis dokumennya (DocMetaFields): tanpa
+  // tanggal, Tanggal Terbit saja, atau masa berlaku — ditambah tuntutan objek
+  // pajak vendor ini (slot / dokumen tersimpan).
+  const dariWajib = Boolean(slot?.valid_from_required || doc?.valid_from_required);
+  const sampaiWajib = Boolean(slot?.valid_to_required || doc?.valid_to_required);
 
   const simpan = async () => {
     if (blocked) return setError(blocked);
     if (!file) return setError("Pilih berkasnya dulu.");
-    if (docNumberRequired(row.docType) && !nomor.trim()) return setError("Nomor dokumen wajib diisi.");
-    if (terbitWajib && !dari) return setError("Tanggal Terbit wajib diisi untuk dokumen ini.");
-    if (dariWajib && !dari) return setError("Berlaku Dari wajib diisi untuk dokumen ini.");
-    if (sampaiWajib && !sampai) return setError("Berlaku Sampai wajib diisi untuk dokumen ini.");
-    if (dari && sampai && sampai < dari) return setError("Berlaku Sampai tidak boleh sebelum Berlaku Dari.");
+    const salah = docMetaError(meta, row.docType, t, dariWajib, sampaiWajib);
+    if (salah) return setError(salah);
+    const kirim = docMetaForSend(meta, row.docType, dariWajib, sampaiWajib);
     const form = new FormData();
     form.append("file", file);
     form.append("doc_type", row.docType);
-    form.append("doc_number", nomor.trim());
-    form.append("valid_from", dari);
-    form.append("valid_to", sampai);
+    form.append("doc_number", kirim.doc_number.trim());
+    form.append("valid_from", kirim.valid_from);
+    form.append("valid_to", kirim.valid_to);
     const rekening = slot?.bank_account_id ?? doc?.bank_account_id;
     if (rekening) form.append("bank_account_id", String(rekening));
     if (doc) form.append("replace_document_id", String(doc.id));
@@ -442,26 +440,15 @@ function UploadForm({
     }
   };
 
-  const input =
-    "w-full rounded-lg border border-jne-border bg-white px-2.5 py-1.5 text-xs text-jne-navy focus:border-jne-navy focus:outline-none";
-
   return (
     <div className="mt-2.5 rounded-lg border border-jne-border bg-jne-bg/40 p-3">
-      <div className="grid gap-2 sm:grid-cols-3">
-        <label className="text-[11px] font-semibold text-zinc-600">
-          Nomor dokumen{docNumberRequired(row.docType) && <span className="text-jne-red"> *</span>}
-          <input value={nomor} onChange={(e) => setNomor(e.target.value)} className={`mt-1 ${input}`} />
-        </label>
-        <label className="text-[11px] font-semibold text-zinc-600">
-          Berlaku Dari / Terbit{dariWajib && <span className="text-jne-red"> *</span>}
-          <input type="date" value={dari} onChange={(e) => setDari(e.target.value)} className={`mt-1 ${input}`} />
-        </label>
-        <label className="text-[11px] font-semibold text-zinc-600">
-          Berlaku Sampai{sampaiWajib && <span className="text-jne-red"> *</span>}
-          <input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} className={`mt-1 ${input}`} />
-        </label>
-      </div>
-      <p className="mt-1.5 text-[11px] text-zinc-400">Kosongkan tanggal bila dokumennya tidak punya masa berlaku.</p>
+      <DocMetaFields
+        docType={row.docType}
+        value={meta}
+        onChange={setMeta}
+        fromRequired={dariWajib}
+        toRequired={sampaiWajib}
+      />
       <div className="mt-2.5">
         <FilePicker
           inputRef={fileRef}

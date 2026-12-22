@@ -590,6 +590,21 @@ CREATE TABLE IF NOT EXISTS vendor_edit_unlocks (
 );
 ALTER TABLE vendor_edit_unlocks ADD COLUMN IF NOT EXISTS touched BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Supplier menyatakan berkas lama sudah sesuai, tanpa mengunggah ulang.
+--
+-- Data yang tercetak di sebuah berkas ditolak (mis. nomor NPWP) mewajibkan
+-- berkasnya diunggah ulang saat perbaikan — kecuali supplier menyatakan berkas
+-- yang ada memang sudah benar. Pernyataan itu dicatat di sini dan ditampilkan
+-- ke verifikator di baris dokumennya, supaya ia bisa menolak lagi bila tidak
+-- setuju. Berlaku untuk putaran perbaikan saat dibuat (confirmed_at
+-- dibandingkan dengan saat datanya ditolak); unggahan baru menggantikannya.
+CREATE TABLE IF NOT EXISTS vendor_doc_confirmations (
+	vendor_id INT NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+	document_id INT NOT NULL REFERENCES vendor_documents(id) ON DELETE CASCADE,
+	confirmed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (vendor_id, document_id)
+);
+
 -- Permintaan supplier untuk mengubah data yang sudah disetujui.
 --
 -- Hanya Procurement yang memutuskan. Supplier boleh mengajukan lagi tanpa batas

@@ -26,6 +26,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"backend/internal/database"
 	"backend/internal/model"
 )
 
@@ -75,6 +76,11 @@ func readPlainDocMeta(c *gin.Context) *docMeta {
 func (m docMeta) check(v *model.Vendor, docType string, toRequired bool) error {
 	if err := RequireDocNumber(docType, m.Number); err != nil {
 		return err
+	}
+	if v != nil {
+		if err := NpwpCardMismatch(v, v.Npwp16, docType, m.Number); err != nil {
+			return err
+		}
 	}
 	if _, err := parseDate(m.ValidFrom); err != nil {
 		return fmt.Errorf("Tanggal Berlaku Dari %s tidak valid (YYYY-MM-DD)", docType)
@@ -204,4 +210,50 @@ func dateText(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// NpwpCardMismatch menolak kartu NPWP yang nomornya berbeda dari NPWP 16 Digit
+// registrasinya (uji 2026-12-22): nomor NPWP diganti, kartunya diunggah ulang,
+// tetapi nomor dokumennya masih nomor lama.
+//
+// Yang dibandingkan hanya angkanya — titik dan strip pada kartu lama tidak
+// dihitung — dan NPWP 15 digit lama dianggap sama dengan bentuk 16 digitnya
+// ("0" + 15 digit). Hanya untuk vendor Indonesia: luar negeri mengisi TIN
+// dengan bentuknya sendiri. Kosong di salah satu sisi tidak diperiksa di sini.
+func NpwpCardMismatch(v *model.Vendor, npwp, docType, number string) error {
+	if v == nil || !strings.EqualFold(strings.TrimSpace(docType), DocNPWP) {
+		return nil
+	}
+	if c := strings.TrimSpace(v.Country); c != "" && !strings.EqualFold(c, "ID") && !strings.EqualFold(c, "Indonesia") {
+		return nil
+	}
+	a, b := onlyDigits(npwp), onlyDigits(number)
+	if a == "" || b == "" || a == b || "0"+a == b || "0"+b == a {
+		return nil
+	}
+	return fmt.Errorf("Nomor kartu NPWP (%s) tidak sama dengan NPWP 16 Digit (%s). "+
+		"Samakan nomor kartunya, atau perbaiki NPWP 16 Digit lebih dulu", strings.TrimSpace(number), strings.TrimSpace(npwp))
+}
+
+func onlyDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// checkNpwpCardOf = NpwpCardMismatch untuk jalur yang hanya memegang id vendor.
+func checkNpwpCardOf(vendorID int, docType, number string) error {
+	if !strings.EqualFold(strings.TrimSpace(docType), DocNPWP) {
+		return nil
+	}
+	var v model.Vendor
+	if err := database.DB.QueryRow(`SELECT coalesce(country,''), coalesce(npwp_16,'') FROM vendors WHERE id = $1`,
+		vendorID).Scan(&v.Country, &v.Npwp16); err != nil {
+		return nil
+	}
+	return NpwpCardMismatch(&v, v.Npwp16, docType, number)
 }
