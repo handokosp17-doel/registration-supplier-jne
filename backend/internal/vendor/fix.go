@@ -113,8 +113,10 @@ func applyFieldFix(tx *sql.Tx, vendorID, revision int, key, value, label string)
 func writeField(tx *sql.Tx, vendorID, revision int, key, value, label, actor string) (string, error) {
 	// Aturan pengisian dipakai bersama form registrasi, jadi nilai yang lolos di
 	// sini pasti juga lolos kalau diketik saat mendaftar (lihat rules.go).
-	if err := ValidateFieldValue(key, value); err != nil {
-		return "", err
+	if !emptyKodeBoqAllowed(tx, vendorID, key, value) {
+		if err := ValidateFieldValue(key, value); err != nil {
+			return "", err
+		}
 	}
 	// Tarif & kategori PPh khusus hanya boleh ditulis tim internal. Penjaganya
 	// di sini, di satu-satunya penulis kolom, supaya jalur mana pun yang

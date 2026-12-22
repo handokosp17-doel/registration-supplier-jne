@@ -110,6 +110,11 @@ export interface VendorDocument {
   bank_account_id: number | null;
   /** Keterangan rekening siap tampil, mis. "Bank Central Asia (BCA) · 1234567890". */
   bank_label: string;
+  /** Aturan tanggal menurut data vendornya sekarang (dihitung server). */
+  valid_from_required?: boolean;
+  valid_to_required?: boolean;
+  /** Data yang dibuktikan dokumen ini (vendor.npwp_address, mapping.3, bank.7, …); kosong bila berdiri sendiri. */
+  anchor_key?: string;
 }
 
 /**
@@ -179,6 +184,8 @@ export interface Vendor {
   /** Situs web resmi perusahaan; "" bila tidak ada. */
   web_url: string;
   primary_contact: string;
+  /** Nomor NPWP 16 digit (TIN untuk luar negeri). */
+  npwp_16?: string;
   npwp_name: string;
   npwp_address: string;
   npwp_nitku: string;
@@ -251,6 +258,8 @@ export interface Vendor {
   last_change_at?: string;
   // Hanya ada di endpoint staf — posisi tiap tim verifikator
   teams?: TeamStatus[];
+  /** Jumlah dokumen wajib yang belum diunggah untuk vendor input internal. */
+  missing_docs_count?: number;
 }
 
 /** Posisi satu tim verifikator terhadap satu registrasi. */
@@ -791,8 +800,18 @@ export interface FixDocNeed {
   bank_label?: string;
   because: string[];
   because_labels: string[];
-  /** true = berkasnya sudah diunggah setelah data penyebabnya diubah. */
+  /** true = berkasnya sudah diunggah setelah data penyebabnya diubah/ditolak, atau dinyatakan sesuai. */
   done: boolean;
+  /** Sebabnya: data yang diubah supplier, data yang ditolak verifikator, atau keduanya. */
+  changed?: boolean;
+  rejected?: boolean;
+  /** Boleh dijawab "berkas lama sudah sesuai": berkasnya ada dan sebabnya hanya penolakan. */
+  confirmable?: boolean;
+  /** Supplier sudah menyatakan berkas lamanya sesuai. */
+  confirmed?: boolean;
+  /** Aturan tanggal berkasnya menurut data sesudah perbaikan. */
+  valid_from_required?: boolean;
+  valid_to_required?: boolean;
 }
 
 // Field mana dari FieldRef.key yang bisa diperbaiki sendiri oleh supplier lewat form teks.

@@ -39,8 +39,22 @@ type FixDocNeed struct {
 	// namanya untuk dibaca supplier.
 	Because       []string `json:"because"`
 	BecauseLabels []string `json:"because_labels"`
-	// Done = berkasnya sudah diunggah SETELAH data penyebabnya diubah.
+	// Done = berkasnya sudah diunggah SETELAH data penyebabnya diubah atau
+	// ditolak — atau, untuk yang Confirmable, supplier sudah menyatakan berkas
+	// lamanya sesuai (Confirmed).
 	Done bool `json:"done"`
+	// Changed / Rejected = sebabnya: data yang diubah supplier, data yang
+	// ditolak verifikator, atau keduanya.
+	Changed  bool `json:"changed"`
+	Rejected bool `json:"rejected"`
+	// Confirmable = boleh dijawab "berkas lama sudah sesuai" tanpa unggah ulang:
+	// berkasnya sudah ada dan sebabnya HANYA penolakan. Data yang benar-benar
+	// diubah supplier pasti tidak lagi cocok dengan berkas lamanya.
+	Confirmable bool `json:"confirmable"`
+	Confirmed   bool `json:"confirmed"`
+	// Aturan tanggal berkasnya menurut data SESUDAH perbaikan.
+	ValidFromRequired bool `json:"valid_from_required,omitempty"`
+	ValidToRequired   bool `json:"valid_to_required,omitempty"`
 }
 
 // Name = nama berkas untuk pesan, lengkap dengan rekeningnya.
@@ -73,10 +87,21 @@ func FixDocNeeds(v *model.Vendor) ([]FixDocNeed, error) {
 		return nil, nil
 	}
 	changes, err := fixChanges(v.ID, mulai.Time)
-	if err != nil || len(changes) == 0 {
+	if err != nil {
 		return nil, err
 	}
+	rejected, err := rejectedUnlockTimes(v.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(changes) == 0 && len(rejected) == 0 {
+		return nil, nil
+	}
 	uploaded, err := uploadTimes(v.ID)
+	if err != nil {
+		return nil, err
+	}
+	confirmed, err := docConfirmTimes(v.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +120,8 @@ func FixDocNeeds(v *model.Vendor) ([]FixDocNeed, error) {
 			return nil, err
 		}
 	}
-	return fixDocNeedsFrom(v, changes, uploaded, mulai.Time, refs, provs), nil
+	out := fixDocNeedsFrom(v, changes, uploaded, mulai.Time, refs, provs)
+	return withRejectionNeeds(v, out, rejected, uploaded, confirmed), nil
 }
 
 // fixDocNeedsFrom = inti FixDocNeeds tanpa basis data, supaya bisa diuji.
@@ -109,7 +135,8 @@ func fixDocNeedsFrom(v *model.Vendor, changes map[string]fixChange, uploaded map
 
 	out := []FixDocNeed{}
 	for _, n := range DocNeedsForChange(before, usul, refs, provs) {
-		need := FixDocNeed{DocType: n.DocType, DocumentID: n.ReplaceDocID, BankLabel: n.BankLabel, Because: n.Because}
+		need := FixDocNeed{DocType: n.DocType, DocumentID: n.ReplaceDocID, BankLabel: n.BankLabel, Because: n.Because, Changed: true,
+			ValidFromRequired: n.ValidFromRequired, ValidToRequired: n.ValidToRequired}
 		if strings.HasPrefix(n.Owner, "bank.") {
 			if id, err := strconv.Atoi(strings.TrimPrefix(n.Owner, "bank.")); err == nil {
 				need.BankAccountID = &id
@@ -146,6 +173,41 @@ func fixDocNeedsFrom(v *model.Vendor, changes map[string]fixChange, uploaded map
 			}
 		}
 		out = append(out, need)
+	}
+
+	// Kode BOQ yang DIUBAH: Surat PKS / Penawaran Harga objek pajak itu memuat
+	// kode lama, jadi wajib diunggah ulang — tanpa pilihan "sudah sesuai".
+	// Hanya di putaran perbaikan; permintaan ubah data & edit tim internal
+	// memakai DocNeedsForChange apa adanya.
+	ids := make([]int, 0)
+	for k := range changes {
+		p := strings.Split(k, ".")
+		if len(p) == 3 && p[0] == "mapping" && p[2] == "kode_boq" {
+			if id, err := strconv.Atoi(p[1]); err == nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		key := fmt.Sprintf("mapping.%d.kode_boq", id)
+		c := changes[key]
+		for _, r := range mappingDocRefs(v, id) {
+			dup := false
+			for _, n := range out {
+				dup = dup || n.DocumentID == r.docID
+			}
+			if dup {
+				continue
+			}
+			need := FixDocNeed{DocType: r.docType, DocumentID: r.docID, BankLabel: r.label,
+				Because: []string{key}, BecauseLabels: []string{FieldLabel(v, key)}, Changed: true,
+				ValidFromRequired: ValidFromRequired(r.docType)}
+			if t, ok := uploaded[r.docID]; ok && !t.Before(c.at) {
+				need.Done = true
+			}
+			out = append(out, need)
+		}
 	}
 	return out
 }
@@ -267,7 +329,11 @@ func pendingFixDocs(needs []FixDocNeed) string {
 		if n.Done {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s (karena %s diubah)", n.Name(), strings.Join(n.BecauseLabels, ", ")))
+		sebab := "diubah"
+		if !n.Changed {
+			sebab = "ditolak verifikator"
+		}
+		out = append(out, fmt.Sprintf("%s (karena %s %s)", n.Name(), strings.Join(n.BecauseLabels, ", "), sebab))
 	}
 	sort.Strings(out)
 	return strings.Join(out, "; ")

@@ -18,7 +18,7 @@
 // bukan status keputusan reviewer — menyimpan perbaikan tidak lagi membuat
 // kolomnya menghilang.
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -43,14 +43,15 @@ import DocumentPreview from "@/components/DocumentPreview";
 import FilePicker from "@/components/FilePicker";
 import { FieldValue, FieldWarning } from "@/components/FieldValue";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { serverLabel, useI18n } from "@/lib/i18n";
 import { optionalDocsFor } from "@/lib/optionalDocs";
 import LanguageToggle from "@/components/LanguageToggle";
-import DocMetaFields, { DocMeta, docMetaError, docMetaOf } from "@/components/DocMetaFields";
+import DocMetaFields, { DocMeta, docMetaError, docMetaForSend, docMetaOf } from "@/components/DocMetaFields";
 import RegistrationTimeline from "../../RegistrationTimeline";
 import EditRequestTracker, { EditTrack } from "../../EditRequestTracker";
 import { AddressEditor, FieldEditor, fixInputCls, useFieldRules, validateValue } from "@/components/FieldEditor";
-import { ADDRESS_REGION_COLUMNS, addressRegionRole } from "@/lib/fieldColumns";
+import { ADDRESS_REGION_COLUMNS, addressRegionRole, rowKeyOf } from "@/lib/fieldColumns";
 import { ProvisionEditor, TaxObjectEditor, useTaxReference } from "@/components/TaxObjectEditor";
 import { kodeBoqApplies } from "@/lib/taxObjects";
 import { countryName } from "@/lib/countries";
@@ -128,6 +129,16 @@ export default function VendorRegistrationDetailPage() {
 
   // Perbaikan data
   const [edits, setEdits] = useState<Record<string, string>>({});
+  /**
+   * Berkas pengganti yang sudah DIPILIH tetapi belum terkirim, dikunci
+   * "document.<id>" (atau stagedKeyOfNeed untuk berkas baru).
+   *
+   * Dulu memilih berkas belum mengirim apa-apa: supplier harus menekan tombol
+   * "Ganti Dokumen" lagi, dan tombol itu langsung mengganti berkas di server,
+   * terpisah dari Simpan / Kirim Ulang (uji 2026-12: "rancu"). Sekarang berkas
+   * yang dipilih ikut terkirim bersama perbaikan lain saat Simpan atau Kirim.
+   */
+  const [staged, setStaged] = useState<Record<string, StagedDoc>>({});
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
@@ -194,8 +205,14 @@ export default function VendorRegistrationDetailPage() {
     vendorJson<DetailResponse>(`/api/vendor/registrations/${id}`)
       .then((d) => {
         setData(d);
-        if (keepEdits !== true) setEdits({});
-        setError("");
+        // Muat ulang di latar (keepEdits) TIDAK menghapus pesan kesalahan:
+        // ia dipanggil justru setelah simpan / kirim gagal, dan pesan itulah
+        // satu-satunya penjelasan bagi supplier (uji 2026-12-22).
+        if (keepEdits !== true) {
+          setEdits({});
+          setStaged({});
+          setError("");
+        }
       })
       .catch((e: Error) => {
         if (e.message === "SESSION_EXPIRED") {
@@ -348,9 +365,19 @@ export default function VendorRegistrationDetailPage() {
     [picked, mandatoryDocKeys]
   );
 
+  // Isian dan berkas yang belum terkirim hilang bila halaman ditinggalkan atau
+  // dimuat ulang. Dulu tanpa peringatan apa pun — terutama berkas yang sudah
+  // dipilih, karena sekarang berkas baru terkirim saat Simpan / Kirim
+  // (uji 2026-12-22).
+  const belumTerkirim =
+    Object.keys(edits).length > 0 ||
+    Object.keys(staged).length > 0 ||
+    (selecting && (Object.keys(proposals).length > 0 || Object.keys(files).length > 0));
+  const leaveGuard = useLeaveGuard(belumTerkirim);
+
   const groups = useMemo(() => {
     const g: { name: string; fields: FieldRef[] }[] = [];
-    (data?.fields ?? []).forEach((f) => {
+    placeDocsUnderData(data?.fields ?? [], data?.vendor.documents ?? []).forEach((f) => {
       const last = g[g.length - 1];
       if (last && last.name === f.group) last.fields.push(f);
       else g.push({ name: f.group, fields: [f] });
@@ -464,49 +491,153 @@ export default function VendorRegistrationDetailPage() {
   // sebagai peninjauan, bukan sebagai perubahan.
   const confirmField = (reviewKey: string) => {
     if (!data) return;
+    const terbuka = data.unlocked ?? {};
     const next: Record<string, string> = {};
-    fixKeysOf(reviewKey).forEach((fk) => {
+    // Hanya kolom yang benar-benar terbuka. Verifikator boleh menolak satu
+    // kolom saja (bank.4.bank_account_number); menyalin seluruh kolom baris
+    // membuat server menolak penyimpanan dengan "Data ini tidak sedang
+    // terbuka untuk diubah" — dan Kirim Ulang ikut gagal (uji 2026-12-22).
+    fixKeysOf(reviewKey)
+      .filter((fk) => Boolean(terbuka[fk]) || Boolean(terbuka[rowKeyOf(fk)]))
+      .forEach((fk) => {
       next[fk] = edits[fk] ?? currentValue(data.vendor, fk);
     });
     setEdits((s) => ({ ...s, ...next }));
   };
 
+  /**
+   * Mengunggah berkas yang sudah dipilih (staged), satu per satu.
+   *
+   * Dipanggil SESUDAH isian disimpan: berkas yang dituntut karena data diubah
+   * baru sah bila diunggah setelah perubahannya tercatat (fixdocs.go). Isian
+   * nomor & tanggal seluruh berkas diperiksa lebih dulu, supaya satu isian yang
+   * kurang tidak membuat separuh berkas terkirim dan separuh tertinggal.
+   */
+  const stagedError = () => {
+    for (const s of Object.values(staged)) {
+      const salah = docMetaError(s.meta, s.docType, t, s.dari, s.sampai);
+      if (salah) return `${t(s.docType)}: ${salah}`;
+      // Sama dengan NpwpCardMismatch di server, supaya ketahuan sebelum
+      // apa pun terkirim.
+      const npwpNow = edits["vendor.npwp_16"] ?? data?.vendor?.npwp_16;
+      if (s.docType === "NPWP" && !npwpCocok(s.meta.doc_number, npwpNow, data?.vendor?.country)) {
+        return tf("NPWP: nomor kartu ({a}) tidak sama dengan NPWP 16 Digit ({b}).", {
+          a: s.meta.doc_number.trim(),
+          b: (npwpNow ?? "").trim(),
+        });
+      }
+    }
+    return "";
+  };
+  const uploadStaged = async (): Promise<number> => {
+    const daftar = Object.entries(staged);
+    for (const [key, s] of daftar) {
+      const kirim = docMetaForSend(s.meta, s.docType, s.dari, s.sampai);
+      const fd = new FormData();
+      fd.append("doc_type", s.docType);
+      fd.append("doc_number", kirim.doc_number.trim());
+      fd.append("valid_from", kirim.valid_from);
+      fd.append("valid_to", kirim.valid_to);
+      if (s.documentId) fd.append("replace_document_id", String(s.documentId));
+      else if (s.bankAccountId) fd.append("bank_account_id", String(s.bankAccountId));
+      fd.append("file", s.file);
+      const res = await vendorFetch(`/api/vendors/${id}/documents`, { method: "POST", body: fd });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`${t(s.docType)}: ${d.error || t("Gagal mengunggah dokumen")}`);
+      setStaged((cur) => {
+        if (cur[key] !== s) return cur;
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
+    }
+    return daftar.length;
+  };
+
   const saveFixes = async () => {
-    if (Object.keys(edits).length === 0) return;
+    if (Object.keys(edits).length === 0 && Object.keys(staged).length === 0) return;
+    // Isian berkas diperiksa SEBELUM apa pun terkirim, supaya tidak ada
+    // perbaikan yang tersimpan separuh.
+    const salahBerkas = stagedError();
+    if (salahBerkas) {
+      setError(salahBerkas);
+      return;
+    }
     setSaving(true);
     setError("");
+    // Pesan simpanan sebelumnya tidak boleh tertinggal di samping hasil
+    // simpanan ini (uji 2026-12-22).
+    setNotice("");
     // Yang dikirim dicatat: isian yang diketik SELAMA penyimpanan berjalan
     // bukan bagian dari kiriman ini dan tidak boleh ikut terhapus.
     const terkirim = { ...edits };
+    let pesan = "";
     try {
-      const res = await vendorJson<{ message?: string }>(`/api/vendor/registrations/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fields: withPairedBankCode(terkirim) }),
-      });
-      setNotice(res.message ?? t("Perubahan tersimpan dan masih bisa Anda ubah lagi."));
-      setEdits((cur) => {
-        const sisa: Record<string, string> = {};
-        Object.entries(cur).forEach(([k, val]) => {
-          if (terkirim[k] !== val) sisa[k] = val;
+      if (Object.keys(terkirim).length > 0) {
+        const res = await vendorJson<{ message?: string }>(`/api/vendor/registrations/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: withPairedBankCode(terkirim) }),
         });
-        return sisa;
-      });
+        pesan = res.message ?? t("Perubahan tersimpan dan masih bisa Anda ubah lagi.");
+        setEdits((cur) => {
+          const sisa: Record<string, string> = {};
+          Object.entries(cur).forEach(([k, val]) => {
+            if (terkirim[k] !== val) sisa[k] = val;
+          });
+          return sisa;
+        });
+      }
+      const berkas = await uploadStaged();
+      if (berkas > 0) {
+        pesan = [pesan, tf("{n} berkas terunggah.", { n: berkas })].filter(Boolean).join(" ");
+      }
+      setNotice(pesan);
       load(true);
     } catch (e) {
+      // Isian yang sudah tersimpan sebelum berkasnya gagal tetap disebut.
+      setNotice(pesan);
       setError(e instanceof Error ? e.message : t("Gagal menyimpan perubahan"));
+      load(true);
     } finally {
       setSaving(false);
     }
   };
 
+  // "Berkas lama sudah sesuai": tidak mengunggah ulang, tetapi dicatat dan
+  // terlihat verifikator (fixdocs_rejected.go). Hanya untuk berkas yang
+  // dituntut karena penolakan, bukan karena datanya diubah.
+  const confirmDoc = async (documentId: number) => {
+    setError("");
+    try {
+      const res = await vendorJson<{ message?: string }>(
+        `/api/vendor/registrations/${id}/documents/${documentId}/confirm`,
+        { method: "POST" }
+      );
+      setNotice(res.message ?? t("Dicatat: berkas lama dinyatakan sudah sesuai."));
+      setStaged((cur) => {
+        const next = { ...cur };
+        delete next[`document.${documentId}`];
+        return next;
+      });
+      load(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("Gagal menyimpan"));
+    }
+  };
+
   const submitAgain = async () => {
-    const pending = Object.keys(edits).length;
+    const pending = Object.keys(edits).length + Object.keys(staged).length;
     setConfirmSubmit(false);
+    const salahBerkas = stagedError();
+    if (salahBerkas) {
+      setError(salahBerkas);
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
-      if (pending > 0) {
+      if (Object.keys(edits).length > 0) {
         await vendorJson(`/api/vendor/registrations/${id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -516,6 +647,9 @@ export default function VendorRegistrationDetailPage() {
         // tampil lagi sebagai "belum disimpan".
         setEdits({});
       }
+      // Berkas yang dipilih ikut terkirim di sini — tidak ada lagi tombol
+      // unggah tersendiri yang harus ditekan lebih dulu.
+      await uploadStaged();
       const result = await vendorJson<{ message?: string }>(
         `/api/vendor/registrations/${id}/submit`,
         { method: "POST" }
@@ -570,8 +704,8 @@ export default function VendorRegistrationDetailPage() {
     return {
       jenis: lama?.doc_type ?? slot?.jenis ?? "",
       lama,
-      dari: Boolean(need?.valid_from_required),
-      sampai: Boolean(need?.valid_to_required),
+      dari: Boolean(need?.valid_from_required || lama?.valid_from_required),
+      sampai: Boolean(need?.valid_to_required || lama?.valid_to_required),
     };
   };
   // Dokumen lama: isian tersimpannya diisikan lebih dulu.
@@ -600,7 +734,8 @@ export default function VendorRegistrationDetailPage() {
       );
       Object.entries(fs).forEach(([key, file]) => {
         fd.append(`file.${key}`, file);
-        fd.append(`meta.${key}`, JSON.stringify(metaFor(key)));
+        const i = docInfo(key);
+        fd.append(`meta.${key}`, JSON.stringify(docMetaForSend(metaFor(key), i.jenis, i.dari, i.sampai)));
       });
 
       const res = await vendorFetch(`/api/vendor/registrations/${id}/edit-requests`, {
@@ -634,12 +769,32 @@ export default function VendorRegistrationDetailPage() {
   const touched = data.touched ?? {};
   const openCount = Object.keys(unlocked).length;
 
-  const isReady = (key: string) => touched[key] === true || fixKeysOf(key).some((fk) => fk in edits);
-  const pendingReview = Object.keys(unlocked).filter((k) => !isReady(k)).length;
+  const isReady = (key: string) =>
+    touched[key] === true || fixKeysOf(key).some((fk) => fk in edits) || Boolean(staged[key]);
+  // Per data juga: kolom-kolom yang ditolak pada satu rekening = satu data.
+  const pendingReview = new Set(
+    Object.keys(unlocked)
+      .filter((k) => !isReady(k))
+      .map((k) => reviewKeyOfFix(k) || k),
+  ).size;
   // Berkas yang masih ditunggu: perbaikan yang mengubah isi sebuah berkas
   // (Status PKP, nomor NPWP, rekening) tidak bisa dikirim tanpa berkas barunya.
   const fixDocs = data.fix_doc_needs ?? [];
-  const pendingDocs = fixDocs.filter((n) => !n.done).length;
+  // Berkas yang sudah dipilih dihitung terpenuhi: ia ikut terkirim saat Kirim.
+  const pendingDocs = fixDocs.filter((n) => !n.done && !staged[stagedKeyOfNeed(n)]).length;
+  // Dihitung per DATA, bukan per kolom: "Tandai sudah sesuai" pada satu
+  // rekening menyalin semua kolomnya, tetapi bagi supplier itu satu perubahan
+  // (uji 2026-12-22). Berkas yang dipilih dihitung satu-satu.
+  const unsaved =
+    new Set(Object.keys(edits).map((k) => reviewKeyOfFix(k) || k)).size + Object.keys(staged).length;
+  const needOfDoc = (key: string) => fixDocs.find((n) => n.document_id && `document.${n.document_id}` === key);
+  const stage = (key: string, s: StagedDoc | null) =>
+    setStaged((cur) => {
+      const next = { ...cur };
+      if (s) next[key] = s;
+      else delete next[key];
+      return next;
+    });
   const dependentOf = data.dependent_of ?? {};
   const canSend = data.editable && pendingReview === 0 && pendingDocs === 0;
 
@@ -683,7 +838,7 @@ export default function VendorRegistrationDetailPage() {
   // data itu sendiri, bukan hanya di baris dokumen jauh di bawah.
   const wajibKarena = (fieldKey: string) => wajibDocs.filter((d) => d.sebab.includes(fieldKey));
   const keBaris = (key: string) =>
-    document.getElementById(`baris-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById(`baris-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // Field alamat diedit lewat satu pemilih bertingkat. Pemimpinnya adalah field
   // alamat pertama yang benar-benar ada di daftar DAN sedang terbuka — data lama
@@ -924,23 +1079,41 @@ export default function VendorRegistrationDetailPage() {
           </div>
         )}
         {error && (
-          <div className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red">
+          <div
+            ref={(el) => {
+              // Tombol Simpan / Kirim ada di bar bawah, sedangkan pesan ini di
+              // atas halaman — tanpa digulir, supplier hanya melihat tombolnya
+              // "tidak bereaksi".
+              if (el && el.dataset.pesan !== error) {
+                el.dataset.pesan = error;
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+              }
+            }}
+            role="alert"
+            className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-medium text-jne-red"
+          >
             {error}
           </div>
         )}
 
-        {/* Berkas yang wajib ikut karena perbaikan yang sudah disimpan.
-            Dihitung server dengan aturan yang sama dengan permintaan ubah data
-            (fixdocs.go): Status PKP berganti → SPPKP / Surat Keterangan Non
-            PKP, nomor/nama NPWP berganti → kartu NPWP, rekening berganti →
-            buku rekening, objek pajak berganti → dokumen objek pajaknya. */}
+        {/* Berkas yang wajib diunggah ulang karena perbaikan: data yang
+            tercetak di berkasnya DIUBAH supplier atau DITOLAK verifikator.
+            Dihitung server (fixdocs.go, fixdocs_rejected.go): Status PKP →
+            SPPKP / Surat Keterangan Non PKP, nama/nomor/alamat NPWP → kartu
+            NPWP, rekening → buku rekening, objek pajak → dokumen objek
+            pajaknya.
+
+            Panel ini hanya RINGKASAN. Berkas yang sudah ada diunggah ulang di
+            barisnya sendiri, tepat di bawah data yang memuatnya — supplier
+            tidak perlu bolak-balik menggulir. Hanya berkas yang belum pernah
+            ada (mis. SPPKP saat menjadi PKP) diunggah di sini. */}
         {!selecting && fixDocs.length > 0 && (
           <section id="berkas-wajib" className="mb-4 overflow-hidden rounded-2xl border border-warning-300 bg-white shadow-sm">
             <h2 className="border-b border-warning-200 bg-warning-50 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wide text-warning-900">
-              {t("Berkas wajib karena perubahan")}
+              {t("Berkas yang wajib diunggah ulang")}
             </h2>
             <p className="px-5 pt-3 text-xs leading-relaxed text-zinc-600">
-              {t("Data yang Anda ubah tercetak di berkas di bawah ini, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.")}
+              {t("Data di bawah ini tercetak di berkasnya, jadi berkasnya wajib diunggah ulang — juga bila isinya sama. Tanpa itu registrasi tidak bisa dikirim ulang.")}
             </p>
             <ul className="divide-y divide-jne-border/50">
               {fixDocs.map((n) => (
@@ -950,28 +1123,29 @@ export default function VendorRegistrationDetailPage() {
                       {t(n.doc_type)}
                       {n.bank_label ? ` — ${n.bank_label}` : ""}
                     </p>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        n.done ? "bg-success-100 text-success-800" : "bg-danger-100 text-jne-red"
-                      }`}
-                    >
-                      {n.done ? t("Sudah diunggah") : t("Wajib diunggah")}
-                    </span>
+                    <NeedBadge need={n} staged={Boolean(staged[stagedKeyOfNeed(n)])} />
                   </div>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    {tf("Karena {fields} diubah.", {
-                      fields: n.because_labels.map((l) => serverLabel(l, { t, tf })).join(", "),
-                    })}
+                    <NeedReason need={n} />
                   </p>
-                  {!n.done && (
+                  {!n.done && n.document_id > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => keBaris(`document.${n.document_id}`)}
+                      className="mt-1.5 text-[11px] font-semibold text-jne-navy underline-offset-2 hover:underline"
+                    >
+                      {t("Unggah di baris dokumennya ↓")}
+                    </button>
+                  )}
+                  {!n.done && !n.document_id && (
                     <div className="mt-2">
-                      <DocumentReplacer
-                        vendorId={v.id}
-                        documentId={n.document_id}
-                        bankAccountId={n.bank_account_id}
-                        doc={v.documents?.find((d) => d.id === n.document_id)}
+                      <StagedDocPicker
                         docType={n.doc_type}
-                        onDone={() => load(true)}
+                        bankAccountId={n.bank_account_id}
+                        fromRequired={n.valid_from_required}
+                        toRequired={n.valid_to_required}
+                        value={staged[stagedKeyOfNeed(n)]}
+                        onChange={(s) => stage(stagedKeyOfNeed(n), s)}
                       />
                     </div>
                   )}
@@ -1026,7 +1200,10 @@ export default function VendorRegistrationDetailPage() {
                   onConfirm={confirmField}
                   onTogglePick={togglePick}
                   onRemoveDraft={removeDraftRow}
-                  onDocumentReplaced={() => load(true)}
+                  need={selecting ? undefined : needOfDoc(f.key)}
+                  stagedDoc={staged[f.key]}
+                  onStage={(s) => stage(f.key, s)}
+                  onConfirmDoc={confirmDoc}
                   opened={openedFields.includes(f.key)}
                   onOpenField={openField}
                   taxRefs={taxRefs}
@@ -1225,24 +1402,27 @@ export default function VendorRegistrationDetailPage() {
       ) : data.editable ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-jne-border bg-white/95 p-4 shadow-lg backdrop-blur">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-end gap-2">
-            <p className="mr-auto text-xs text-zinc-500">
-              {pendingReview > 0
-                ? tf("{n} data belum diperiksa", { n: pendingReview })
-                : pendingDocs > 0
-                  ? tf("{n} berkas wajib belum diunggah", { n: pendingDocs })
-                : Object.keys(edits).length > 0
-                  ? tf("{n} perubahan belum disimpan", { n: Object.keys(edits).length })
-                  : t("Semua data sudah diperiksa")}
+            <p className="mr-auto min-w-0 flex-1 text-xs text-zinc-500">
+              {/* Semua yang masih tersisa disebut sekaligus: dulu "belum
+                  diperiksa" menutupi "belum disimpan", jadi berkas yang sudah
+                  dipilih tidak terlihat menunggu Simpan (uji 2026-12-22). */}
+              {[
+                pendingReview > 0 ? tf("{n} data belum diperiksa", { n: pendingReview }) : "",
+                pendingDocs > 0 ? tf("{n} berkas wajib belum diunggah", { n: pendingDocs }) : "",
+                unsaved > 0 ? tf("{n} perubahan belum disimpan", { n: unsaved }) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || t("Semua data sudah diperiksa")}
             </p>
             <button
               onClick={saveFixes}
-              disabled={saving || Object.keys(edits).length === 0}
+              disabled={saving || unsaved === 0}
               className="rounded-lg border border-jne-border px-4 py-2.5 text-sm font-semibold text-jne-navy hover:bg-jne-bg disabled:opacity-50"
             >
               {saving ? t("Menyimpan…") : t("Simpan Perubahan")}
             </button>
             <button
-              onClick={() => (Object.keys(edits).length > 0 ? setConfirmSubmit(true) : submitAgain())}
+              onClick={() => (unsaved > 0 ? setConfirmSubmit(true) : submitAgain())}
               disabled={submitting || !canSend}
               title={
                 canSend
@@ -1274,10 +1454,21 @@ export default function VendorRegistrationDetailPage() {
       ) : null}
 
       <ConfirmDialog
+        open={leaveGuard.pendingHref !== null}
+        tone="danger"
+        title={t("Tinggalkan halaman ini?")}
+        description={t("Ada isian atau berkas yang belum disimpan. Bila halaman ini ditinggalkan, semuanya hilang dan harus diisi ulang.")}
+        confirmLabel={t("Tinggalkan")}
+        cancelLabel={t("Tetap di sini")}
+        onConfirm={leaveGuard.leave}
+        onCancel={leaveGuard.stay}
+      />
+
+      <ConfirmDialog
         open={confirmSubmit}
         title={status === "draft" ? t("Kirim untuk verifikasi?") : t("Kirim ulang registrasi?")}
         description={
-          tf("Ada {n} perubahan yang belum disimpan. Perubahan itu akan disimpan lebih dulu, lalu registrasi Anda dikirim ke tim JNE untuk diverifikasi.", { n: Object.keys(edits).length })
+          tf("Ada {n} perubahan yang belum disimpan. Perubahan itu akan disimpan lebih dulu, lalu registrasi Anda dikirim ke tim JNE untuk diverifikasi.", { n: unsaved })
         }
         highlight={t("Setelah dikirim, data tidak bisa diubah lagi sampai ada hasil verifikasi.")}
         confirmLabel={t("Simpan & Kirim")}
@@ -1489,7 +1680,10 @@ function FieldRow({
   onConfirm,
   onTogglePick,
   onRemoveDraft,
-  onDocumentReplaced,
+  need,
+  stagedDoc,
+  onStage,
+  onConfirmDoc,
   pendingEdit,
   opened,
   onOpenField,
@@ -1537,7 +1731,12 @@ function FieldRow({
   onTogglePick: (reviewKey: string) => void;
   /** Membuang data baru yang sedang disusun; tidak berlaku untuk data lama. */
   onRemoveDraft: (key: string) => void;
-  onDocumentReplaced: () => void;
+  /** Dokumen: berkas ini wajib diunggah ulang karena perbaikan (diubah / ditolak). */
+  need?: FixDocNeed;
+  /** Dokumen: berkas pengganti yang sudah dipilih, terkirim saat Simpan / Kirim. */
+  stagedDoc?: StagedDoc;
+  onStage: (s: StagedDoc | null) => void;
+  onConfirmDoc: (documentId: number) => Promise<void>;
   /** true bila data ini sedang diajukan perubahannya dan belum diputuskan. */
   pendingEdit: boolean;
   /** true = supplier sudah meminta data ini dibuka untuk diisi. */
@@ -1655,7 +1854,7 @@ function FieldRow({
   return (
     <li
       id={`baris-${field.key}`}
-      className={`py-3.5 ${
+      className={`scroll-mt-24 py-3.5 ${
         reason
           ? partial
             ? "border-l-4 border-jne-red bg-warning-50/25 pl-4 pr-5"
@@ -1694,13 +1893,16 @@ function FieldRow({
                 {t(UNLOCK_LABEL[reason])}
               </span>
             )}
+            {/* Status tinjauan SUPPLIER sendiri, bukan verifikator. Dulu
+                tertulis "Sudah diperiksa" — di samping "Perlu diperbaiki" itu
+                terbaca seolah JNE sudah memeriksanya (keluhan uji 2026-12). */}
             {reason && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   ready ? "bg-success-100 text-success-800" : "bg-zinc-100 text-zinc-500"
                 }`}
               >
-                {ready ? t("Sudah diperiksa") : t("Belum diperiksa")}
+                {ready ? t("Sudah Anda tinjau") : t("Belum Anda tinjau")}
               </span>
             )}
 
@@ -1716,7 +1918,7 @@ function FieldRow({
               <button
                 type="button"
                 onClick={() => onConfirm(field.key)}
-                title={t("Isinya sudah benar — tandai sudah diperiksa tanpa mengubah apa pun")}
+                title={t("Isinya sudah benar — tandai sudah Anda tinjau tanpa mengubah apa pun")}
                 className="rounded-full border border-jne-border bg-white px-2.5 py-0.5 text-[10px] font-bold text-jne-navy transition-colors hover:bg-jne-bg"
               >
                 {t("Tandai sudah sesuai")}
@@ -1739,6 +1941,7 @@ function FieldRow({
                 {t("Wajib diunggah")}
               </span>
             )}
+            {isDocument && need && <NeedBadge need={need} staged={Boolean(stagedDoc)} />}
             {isDraft && (
               <>
                 <span className="rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-bold uppercase text-success-800">
@@ -1858,6 +2061,22 @@ function FieldRow({
             </div>
           )}
 
+          {/* Dokumen yang tidak dibuka verifikator tetapi wajib diunggah ulang
+              karena data yang tercetak di dalamnya ditolak / diubah. */}
+          {isDocument && !editing && need && (
+            <div className="mt-2.5">
+              <DocUploadBlock
+                field={field}
+                vendor={vendor}
+                need={need}
+                stagedDoc={stagedDoc}
+                onStage={onStage}
+                onConfirmDoc={onConfirmDoc}
+                npwpNow={edits["vendor.npwp_16"] ?? vendor.npwp_16}
+              />
+            </div>
+          )}
+
           {/* ===== Kolom isian, langsung di baris ini ===== */}
           {editing && (
             <div className="mt-2.5">
@@ -1872,12 +2091,14 @@ function FieldRow({
                   onMeta={(m) => onDocMeta(field.key, m)}
                 />
               ) : isDocument ? (
-                <DocumentReplacer
-                  vendorId={vendor.id}
-                  documentId={Number(field.key.split(".")[1])}
-                  doc={vendor.documents?.find((d) => `document.${d.id}` === field.key)}
-                  docType={field.label}
-                  onDone={onDocumentReplaced}
+                <DocUploadBlock
+                  field={field}
+                  vendor={vendor}
+                  need={need}
+                  stagedDoc={stagedDoc}
+                  onStage={onStage}
+                  onConfirmDoc={onConfirmDoc}
+                  npwpNow={edits["vendor.npwp_16"] ?? vendor.npwp_16}
                 />
               ) : isAddressFollower ? (
                 <p className="text-[11px] text-zinc-500">
@@ -2006,7 +2227,9 @@ function FieldRow({
             Yang disetujui adalah nilai LAMA; yang baru masih menunggu
             keputusan Procurement. Menandainya hijau membuat supplier mengira
             usulannya sudah diterima. */}
-        {!editing && !selectable && (
+        {/* Dokumen yang wajib diunggah ulang tidak memakai lencana keputusan
+            lama: "Disetujui" di sebelah "Wajib diunggah ulang" bertentangan. */}
+        {!editing && !selectable && !(isDocument && need && !need.done) && (
           <span
             className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
               field.system
@@ -2129,60 +2352,195 @@ function SingleEditor({
   );
 }
 
-function DocumentReplacer({
-  vendorId,
-  documentId,
-  bankAccountId,
-  doc,
-  docType,
-  onDone,
-}: {
-  vendorId: number;
-  /** Dokumen yang berkasnya diganti; 0 = unggahan baru (mis. SPPKP yang belum pernah ada). */
-  documentId: number;
-  /** Rekening pemilik dokumen baru (buku rekening). */
-  bankAccountId?: number;
-  /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
-  doc?: VendorDocument;
+/**
+ * Dokumen ditaruh tepat di bawah data yang dibuktikannya: kartu NPWP di bawah
+ * data NPWP, SPPKP / Surat Non PKP di bawah Status PKP, dokumen objek pajak di
+ * bawah objek pajaknya, buku rekening di bawah rekeningnya (uji 2026-12).
+ *
+ * Dulu semua dokumen dikumpulkan di bagian paling bawah, jadi supplier yang
+ * nomor NPWP-nya ditolak harus menggulir jauh untuk mengunggah ulang kartunya.
+ * Pasangannya dihitung server (VendorDocument.anchor_key); dokumen tanpa
+ * pasangan (KTP, NIB, Akta, …) tetap di bagian dokumennya. Hanya halaman
+ * supplier — panel verifikasi tim internal tetap seperti semula.
+ */
+function placeDocsUnderData(fields: FieldRef[], docs: VendorDocument[]): FieldRef[] {
+  const anchorOf = new Map<string, string>();
+  docs.forEach((d) => {
+    if (d.anchor_key) anchorOf.set(`document.${d.id}`, d.anchor_key);
+  });
+  const ada = new Set(fields.map((f) => f.key));
+  const under = new Map<string, FieldRef[]>();
+  const rest: FieldRef[] = [];
+  fields.forEach((f) => {
+    const a = anchorOf.get(f.key);
+    if (a && ada.has(a)) under.set(a, [...(under.get(a) ?? []), f]);
+    else rest.push(f);
+  });
+  const out: FieldRef[] = [];
+  rest.forEach((f) => {
+    out.push(f);
+    // Ikut kelompok datanya, supaya tidak memecah kelompok itu menjadi dua.
+    (under.get(f.key) ?? []).forEach((d) => out.push({ ...d, group: f.group }));
+  });
+  return out;
+}
+
+/** Berkas pengganti yang sudah dipilih, belum terkirim. */
+interface StagedDoc {
+  file: File;
+  meta: DocMeta;
   docType: string;
-  onDone: () => void;
+  /** Dokumen yang berkasnya diganti; 0 = unggahan baru. */
+  documentId: number;
+  bankAccountId?: number;
+  dari: boolean;
+  sampai: boolean;
+}
+
+/** Kunci staged untuk sebuah kebutuhan berkas: dokumen lama, atau slot baru. */
+function stagedKeyOfNeed(n: FixDocNeed): string {
+  return n.document_id ? `document.${n.document_id}` : `baru|${n.doc_type}|${n.bank_account_id ?? ""}`;
+}
+
+/** Lencana status satu berkas wajib. */
+function NeedBadge({ need, staged }: { need: FixDocNeed; staged: boolean }) {
+  const { t } = useI18n();
+  const [cls, label] = need.done
+    ? ["bg-success-100 text-success-800", need.confirmed ? t("Dinyatakan sesuai") : t("Sudah diunggah ulang")]
+    : staged
+      ? ["bg-info-100 text-info-800", t("Siap diunggah")]
+      : ["bg-danger-100 text-jne-red", t("Wajib diunggah ulang")];
+  return <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cls}`}>{label}</span>;
+}
+
+/** Kenapa berkas ini wajib: datanya diubah, atau ditolak verifikator. */
+function NeedReason({ need }: { need: FixDocNeed }) {
+  const { t, tf } = useI18n();
+  const fields = need.because_labels.map((l) => serverLabel(l, { t, tf })).join(", ");
+  return <>{need.changed ? tf("Karena {fields} diubah.", { fields }) : tf("Karena {fields} ditolak verifikator.", { fields })}</>;
+}
+
+/**
+ * Unggah ulang satu dokumen, langsung di barisnya: alasan, kotak pilih berkas,
+ * dan — bila sebabnya hanya penolakan — tombol "Berkas lama sudah sesuai".
+ */
+function DocUploadBlock({
+  field,
+  vendor,
+  need,
+  stagedDoc,
+  onStage,
+  onConfirmDoc,
+  npwpNow,
+}: {
+  field: FieldRef;
+  vendor: Vendor;
+  need?: FixDocNeed;
+  stagedDoc?: StagedDoc;
+  onStage: (s: StagedDoc | null) => void;
+  onConfirmDoc: (documentId: number) => Promise<void>;
+  /** Nomor NPWP terbaru (termasuk yang baru diketik) — nomor kartu NPWP ikut nomor ini. */
+  npwpNow?: string;
 }) {
   const { t } = useI18n();
-  const [file, setFile] = useState<File | null>(null);
-  const [meta, setMeta] = useState<DocMeta>(() => docMetaOf(doc));
-  const jenis = doc?.doc_type ?? docType;
+  const doc = vendor.documents?.find((d) => `document.${d.id}` === field.key);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const bolehSesuai = Boolean(need?.confirmable && !need.done && !stagedDoc && doc);
+  return (
+    <div className="flex flex-col gap-2">
+      {need && !need.done && (
+        <p className="text-[11px] leading-relaxed text-jne-red">
+          <NeedReason need={need} />{" "}
+          {need.changed
+            ? t("Unggah berkas terbarunya — juga bila isinya sama.")
+            : t("Unggah berkas terbarunya. Bila berkas yang ada sudah benar, tekan \"Berkas lama sudah sesuai\" — verifikator akan melihat pernyataan Anda.")}
+        </p>
+      )}
+      {need?.done && need.confirmed && (
+        <p className="text-[11px] leading-relaxed text-success-700">
+          {t("Anda menyatakan berkas lama sudah sesuai. Verifikator akan memeriksanya lagi; Anda tetap bisa mengunggah berkas baru di bawah.")}
+        </p>
+      )}
+      <StagedDocPicker
+        docType={doc?.doc_type ?? field.label}
+        doc={doc}
+        numberNow={(doc?.doc_type ?? field.label) === "NPWP" ? npwpNow : undefined}
+        documentId={doc?.id}
+        value={stagedDoc}
+        onChange={onStage}
+      />
+      {bolehSesuai && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirmDoc(doc!.id);
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="rounded-full border border-jne-border bg-white px-3 py-1 text-[11px] font-bold text-jne-navy transition-colors hover:bg-jne-bg disabled:opacity-50"
+          >
+            {t("Berkas lama sudah sesuai")}
+          </button>
+          <span className="text-[11px] text-zinc-500">{t("Tanpa mengunggah ulang. Pernyataan ini dicatat.")}</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
-  const upload = async () => {
-    if (!file) return;
-    const salah = docMetaError(meta, jenis, t);
-    if (salah) {
-      setErr(salah);
-      return;
-    }
-    setBusy(true);
-    setErr("");
-    try {
-      const fd = new FormData();
-      fd.append("doc_type", docType);
-      fd.append("doc_number", meta.doc_number.trim());
-      fd.append("valid_from", meta.valid_from);
-      fd.append("valid_to", meta.valid_to);
-      if (documentId) fd.append("replace_document_id", String(documentId));
-      else if (bankAccountId) fd.append("bank_account_id", String(bankAccountId));
-      fd.append("file", file);
-      const res = await vendorFetch(`/api/vendors/${vendorId}/documents`, { method: "POST", body: fd });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || t("Gagal mengunggah dokumen"));
-      setFile(null);
-      onDone();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : t("Gagal mengunggah dokumen"));
-    } finally {
-      setBusy(false);
-    }
-  };
+/**
+ * Kotak pilih berkas pengganti. Memilih berkas sudah cukup: berkasnya ikut
+ * terkirim saat supplier menekan Simpan atau Kirim Ulang — tidak ada lagi
+ * tombol "Ganti Dokumen" yang harus ditekan terpisah (uji 2026-12).
+ */
+function StagedDocPicker({
+  docType,
+  doc,
+  numberNow,
+  documentId,
+  bankAccountId,
+  fromRequired,
+  toRequired,
+  value,
+  onChange,
+}: {
+  docType: string;
+  /** Dokumen yang diganti — nomor & masa berlakunya diisikan lebih dulu. */
+  doc?: VendorDocument;
+  /**
+   * Nomor dokumen yang seharusnya, bila datanya sendiri memuat nomor itu
+   * (kartu NPWP = nomor NPWP). Mengisikan nomor berkas LAMA membuat kartu
+   * baru tersimpan dengan nomor NPWP yang sudah diganti (uji 2026-12-22).
+   */
+  numberNow?: string;
+  /** Dokumen yang berkasnya diganti; kosong = unggahan baru. */
+  documentId?: number;
+  /** Rekening pemilik dokumen baru (buku rekening). */
+  bankAccountId?: number;
+  fromRequired?: boolean;
+  toRequired?: boolean;
+  value?: StagedDoc;
+  onChange: (s: StagedDoc | null) => void;
+}) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLInputElement | null>(null);
+  // Aturan tanggal: dari kebutuhannya (berkas baru) atau dari dokumen
+  // tersimpan menurut data vendornya (annotateDocDates di server).
+  const dari = Boolean(fromRequired || doc?.valid_from_required);
+  const sampai = Boolean(toRequired || doc?.valid_to_required);
+  const jenis = doc?.doc_type ?? docType;
+  const salah = value ? docMetaError(value.meta, jenis, t, dari, sampai) : "";
+  // Berkas sudah terkirim (atau dibuang dari luar): kotak pilih berkas
+  // dikosongkan juga. Tanpa ini nama berkas tetap tertulis di sebelah tombol
+  // seolah masih menunggu dikirim (uji 2026-12-22).
+  useEffect(() => {
+    if (!value && ref.current) ref.current.value = "";
+  }, [value]);
 
   return (
     <div className="rounded-lg border border-jne-border bg-white p-3">
@@ -2191,20 +2549,67 @@ function DocumentReplacer({
           {documentId ? t("File pengganti") : t("Berkas")}
         </span>
         <FilePicker
+          inputRef={ref}
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-          onPick={setFile}
+          onPick={(file) =>
+            onChange(
+              file
+                ? {
+                    file,
+                    meta:
+                      value?.meta ??
+                      (numberNow ? { ...docMetaOf(doc), doc_number: numberNow } : docMetaOf(doc)),
+                    docType: jenis,
+                    documentId: documentId ?? 0,
+                    bankAccountId,
+                    dari,
+                    sampai,
+                  }
+                : null
+            )
+          }
           className="w-full text-xs text-zinc-600 file:mr-2 file:rounded-md file:border-0 file:bg-jne-navy/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-jne-navy"
         />
       </label>
-      <DocMetaFields docType={jenis} value={meta} onChange={setMeta} />
-      {err && <p className="mt-2 text-xs font-medium text-jne-red">{err}</p>}
-      <button
-        onClick={upload}
-        disabled={!file || busy}
-        className="mt-2 rounded-lg bg-jne-navy px-4 py-2 text-xs font-bold text-white hover:bg-jne-navy/90 disabled:opacity-50"
-      >
-        {busy ? t("Mengunggah…") : documentId ? t("Ganti Dokumen") : t("Unggah Dokumen")}
-      </button>
+      {value && (
+        <>
+          <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-success-700">
+            <span>
+              {t("Ikut terkirim saat Anda menekan Simpan atau Kirim:")}{" "}
+              <span className="font-medium">{value.file.name}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (ref.current) ref.current.value = "";
+                onChange(null);
+              }}
+              className="font-semibold text-jne-red underline-offset-2 hover:underline"
+            >
+              {t("Batal")}
+            </button>
+          </p>
+          <DocMetaFields
+            docType={jenis}
+            value={value.meta}
+            onChange={(meta) => onChange({ ...value, meta })}
+            fromRequired={dari}
+            toRequired={sampai}
+          />
+          {salah && <p className="mt-1 text-[11px] font-medium text-jne-red">{salah}</p>}
+        </>
+      )}
     </div>
   );
+}
+
+/** Nomor kartu NPWP harus sama dengan NPWP 16 Digit (angkanya saja; NPWP 15
+ *  digit lama = "0" + 15 digit). Vendor luar negeri dan isian kosong lolos —
+ *  sama dengan NpwpCardMismatch di server. */
+function npwpCocok(nomor: string, npwp: string | undefined, country: string | undefined): boolean {
+  const c = (country ?? "").trim().toLowerCase();
+  if (c !== "" && c !== "id" && c !== "indonesia") return true;
+  const a = (npwp ?? "").replace(/\D/g, "");
+  const b = nomor.replace(/\D/g, "");
+  return a === "" || b === "" || a === b || "0" + a === b || "0" + b === a;
 }

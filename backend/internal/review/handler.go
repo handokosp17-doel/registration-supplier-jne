@@ -95,13 +95,22 @@ func Get(c *gin.Context) {
 	rc := contextFor(role)
 	alreadySigned := rc.allSignedIn(signoffs)
 
+	missingDocs := []vendor.DocSlot{}
+	docsPending := false
+	if v.Status == workflow.StatusSubmitted && vendor.IsInternalCreated(v) {
+		missingDocs = vendor.MissingRequiredDocs(v)
+		docsPending = len(missingDocs) > 0
+	}
+
 	httpx.OK(c, gin.H{
 		"vendor": v,
 		// Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor
 		// untuk vendor hasil impor, yang dokumennya diunggah tim internal.
-		"required_documents": vendor.RequiredDocSlots(v),
-		"fields":             fields,
-		"reviews":            reviews,
+		"required_documents":         vendor.RequiredDocSlots(v),
+		"missing_required_documents": missingDocs,
+		"docs_pending_upload":        docsPending,
+		"fields":                     fields,
+		"reviews":                    reviews,
 		// Seluruh keputusan yang pernah disimpan per field, termasuk yang sudah
 		// ditimpa — mengubah Setuju jadi Tolak tidak menghapus jejak yang lama.
 		"decision_history": history,
@@ -128,11 +137,13 @@ func Get(c *gin.Context) {
 		"completed":  len(signoffs),
 		// Mengunci bagian sendiri BUKAN keputusan permanen: selama registrasi
 		// belum final, reviewer masih boleh memperbaiki keputusannya.
-		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0,
+		// Untuk vendor input internal, verifikasi terkunci sampai seluruh
+		// dokumen wajib diunggah Procurement.
+		"can_review":    v.Status == workflow.StatusSubmitted && len(rc.Scopes) > 0 && !docsPending,
 		"my_field_keys": keysInScope(fields, rc.Scopes),
 		// Boleh mengedit data (tombol Edit di panel). Dihitung di sini supaya
 		// layar dan server memakai satu aturan yang sama.
-		"can_correct": vendor.CanCorrect(role),
+		"can_correct": vendor.CanCorrect(role) && vendor.CorrectionBlocked(v) == "",
 		// Edit dari akun ini menunggu persetujuan superadmin dulu (lihat
 		// vendor/correction_request.go); layar menyebutnya sebelum Simpan.
 		"correction_needs_approval": vendor.CorrectionNeedsApproval(role),
@@ -142,6 +153,10 @@ func Get(c *gin.Context) {
 		// Menolaknya membatalkan edit itu (lihat vendor/staffedit_undo.go),
 		// jadi panel menyebutnya sebelum verifikator memutuskan.
 		"staff_edit_keys": vendor.StaffEditKeys(v.ID),
+		// Dokumen yang berkas lamanya dinyatakan sesuai oleh supplier saat
+		// perbaikan, tanpa diunggah ulang (vendor/fixdocs_rejected.go) —
+		// "document.<id>" → kapan. Panel menandainya di baris dokumennya.
+		"doc_confirmations": vendor.DocConfirmations(v.ID),
 		// Kolom yang ikut dibuka untuk supplier bila sebuah field/kolom
 		// ditolak (kota → kecamatan, kelurahan, kode pos). Lihat
 		// vendor/dependents.go.
@@ -254,6 +269,16 @@ func Submit(c *gin.Context) {
 		return
 	}
 
+	// Registrasi hasil input internal: selama dokumen wajib belum lengkap
+	// diunggah Procurement, tidak ada tim (Procurement, Tax, maupun Treasury)
+	// yang boleh menyetujui, menolak, atau menyelesaikan verifikasi.
+	if vendor.IsInternalCreated(v) {
+		if missingDocs := vendor.MissingRequiredDocs(v); len(missingDocs) > 0 {
+			httpx.Conflict(c, missingDocsError(missingDocs))
+			return
+		}
+	}
+
 	// Registrasi hasil input internal: dokumen yang diunggah setelah
 	// registrasinya dibuat ikut dianggap disetujui Procurement.
 	vendor.AutoApproveInternal(v)
@@ -314,6 +339,16 @@ func Submit(c *gin.Context) {
 				return
 			}
 			httpx.Internal(c, "review.Submit/save", err)
+			return
+		}
+	}
+
+	// Pernyataan supplier "berkas lama sudah sesuai" selesai tugasnya begitu
+	// tim pemiliknya memutuskan berkas itu — penandanya tidak boleh terbawa
+	// ke putaran verifikasi berikutnya. Draf ("save") belum menghabiskannya.
+	if in.Action == "submit" {
+		if err := vendor.ConsumeDocConfirmations(tx, id, decidedKeys(in.Decisions)); err != nil {
+			httpx.Internal(c, "review.Submit/confirmations", err)
 			return
 		}
 	}
@@ -512,6 +547,9 @@ func CompleteIfAllSigned(vendorID int, actor string) error {
 	v, err := vendor.LoadByID(vendorID)
 	if err != nil || v == nil || v.Status != workflow.StatusSubmitted {
 		return err
+	}
+	if vendor.IsInternalCreated(v) && len(vendor.MissingRequiredDocs(v)) > 0 {
+		return nil
 	}
 	tx, err := database.DB.Begin()
 	if err != nil {
@@ -777,6 +815,21 @@ func pathID(c *gin.Context) (int, bool) {
 
 // labelOf mengembalikan label tampilan sebuah field, atau key-nya bila tidak
 // ditemukan.
+func missingDocsError(missing []vendor.DocSlot) string {
+	names := make([]string, 0, len(missing))
+	for _, s := range missing {
+		if s.BankLabel != "" {
+			names = append(names, s.DocType+" ("+s.BankLabel+")")
+		} else {
+			names = append(names, s.DocType)
+		}
+	}
+	return fmt.Sprintf(
+		"Dokumen wajib belum lengkap (%d belum diunggah: %s). "+
+			"Procurement harus mengunggah seluruh dokumen wajib terlebih dahulu sebelum verifikasi dapat dilanjutkan.",
+		len(missing), strings.Join(names, ", "))
+}
+
 func labelOf(fields []model.FieldRef, key string) string {
 	for _, f := range fields {
 		if f.Key == key {
@@ -784,4 +837,13 @@ func labelOf(fields []model.FieldRef, key string) string {
 		}
 	}
 	return key
+}
+
+// decidedKeys = key field yang diputuskan dalam satu kiriman.
+func decidedKeys(ds []model.ReviewDecisionInput) []string {
+	out := make([]string, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, d.FieldKey)
+	}
+	return out
 }

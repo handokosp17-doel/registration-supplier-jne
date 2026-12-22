@@ -22,6 +22,10 @@ export interface ReviewResponse {
   vendor: Vendor;
   /** Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor. */
   required_documents?: RequiredDocSlot[];
+  /** Dokumen wajib yang belum diunggah untuk vendor input internal. */
+  missing_required_documents?: RequiredDocSlot[];
+  /** true bila vendor input internal masih menunggu dokumen wajib dari Procurement. */
+  docs_pending_upload?: boolean;
   /** Seluruh field registrasi — termasuk yang bukan bagian role ini, sebagai konteks. */
   fields: FieldRef[];
   reviews: FieldReview[];
@@ -54,6 +58,8 @@ export interface ReviewResponse {
    * Menolaknya membatalkan edit itu: datanya kembali ke isi sebelum edit.
    */
   staff_edit_keys?: Record<string, string>;
+  /** "document.<id>" → kapan supplier menyatakan berkas lamanya sesuai (tanpa unggah ulang). */
+  doc_confirmations?: Record<string, string>;
   /**
    * Field atau kolom (address.7.city) → kolom yang ikut dibuka untuk supplier
    * bila ia ditolak, karena isinya bergantung padanya. Lihat

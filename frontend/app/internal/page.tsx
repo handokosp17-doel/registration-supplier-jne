@@ -188,7 +188,9 @@ function VendorList({ onLogout }: { onLogout: () => void }) {
 
   /** Registrasi masih menunggu tim ini: berstatus submitted dan belum selesai. */
   const waitingFor = (v: Vendor, role: string) =>
-    (v.status ?? "submitted") === "submitted" && v.teams?.some((x) => x.role === role && !x.done);
+    (v.status ?? "submitted") === "submitted" &&
+    !((v.missing_docs_count ?? 0) > 0 && role !== "procurement") &&
+    v.teams?.some((x) => x.role === role && !x.done);
 
   const waitingCount = (role: string) => vendors.filter((v) => waitingFor(v, role)).length;
 
@@ -1008,12 +1010,21 @@ function TaxMappingList({ vendor, field }: { vendor: Vendor; field: "object_cate
  * Sisanya abu atau hijau pucat, jadi mata langsung berhenti di tempat yang
  * benar — dan pertanyaan "siapa yang belum" terjawab tanpa hover.
  */
-function TeamTrack({ teams, myTeam }: { teams: TeamStatus[]; myTeam: string }) {
+function TeamTrack({
+  teams,
+  myTeam,
+  blockedDocs = false,
+}: {
+  teams: TeamStatus[];
+  myTeam: string;
+  blockedDocs?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <span className="flex flex-wrap items-center gap-1">
       {teams.map((team) => {
-        const mine = team.role === myTeam;
+        const waitingDocs = blockedDocs && team.role !== "procurement" && !team.done;
+        const mine = team.role === myTeam && !waitingDocs;
         const cls = team.done
           ? team.has_rejection
             ? "bg-danger-50 text-jne-red"
@@ -1027,7 +1038,9 @@ function TeamTrack({ teams, myTeam }: { teams: TeamStatus[]; myTeam: string }) {
             title={
               team.done
                 ? `${team.role_label} — ${team.reviewer || "?"}${team.signed_at ? ` (${team.signed_at})` : ""}`
-                : `${team.role_label} — ${t("belum diperiksa")}`
+                : waitingDocs
+                  ? `${team.role_label} — ${t("menunggu Procurement mengunggah seluruh dokumen wajib")}`
+                  : `${team.role_label} — ${t("belum diperiksa")}`
             }
             className={`max-w-[9rem] truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${cls}`}
           >
@@ -1297,9 +1310,12 @@ function VendorRow({
   const status = displayStatusOf(v);
   const teams = v.teams ?? [];
   const submitted = (v.status ?? "submitted") === "submitted";
+  const missingDocsCount = submitted ? (v.missing_docs_count ?? 0) : 0;
+  const blockedDocs = missingDocsCount > 0;
+  const canUploadMissing = blockedDocs && (!myTeam || myTeam === "procurement");
   // Permintaan ubah data menunggu keputusan pembacanya sendiri: itu pekerjaan
   // yang harus ditinjau, bukan sekadar detail untuk dilihat.
-  const actionable = submitted || (status === "edit_pending" && canDecide);
+  const actionable = (submitted && (!blockedDocs || canUploadMissing)) || (status === "edit_pending" && canDecide);
 
   return (
     <tr className="cursor-pointer transition-colors hover:bg-jne-bg/60" onClick={onOpen}>
@@ -1314,7 +1330,17 @@ function VendorRow({
           statusnya sendiri. */}
       <td className="px-4 py-3.5">
         {submitted && teams.length > 0 ? (
-          <TeamTrack teams={teams} myTeam={myTeam} />
+          <div className="flex flex-col gap-1">
+            {blockedDocs && (
+              <span
+                title={t("Dokumen wajib belum lengkap diunggah Procurement. Tax dan Treasury belum dapat memverifikasi.")}
+                className="inline-flex w-fit rounded-full bg-warning-100 px-2 py-0.5 text-[10.5px] font-bold text-warning-800"
+              >
+                {tf("Menunggu {n} dokumen wajib", { n: missingDocsCount })}
+              </span>
+            )}
+            <TeamTrack teams={teams} myTeam={myTeam} blockedDocs={blockedDocs} />
+          </div>
         ) : (
           <span
             title={
@@ -1352,7 +1378,7 @@ function VendorRow({
             actionable ? "bg-jne-red text-white" : "border border-jne-border text-jne-navy"
           }`}
         >
-          {actionable ? t("Review") : t("Detail")}
+          {canUploadMissing ? t("Lengkapi Dokumen") : actionable ? t("Review") : t("Detail")}
           <span aria-hidden>→</span>
         </span>
       </td>
@@ -1393,9 +1419,12 @@ function VendorCard({
   const status = displayStatusOf(v);
   const teams = v.teams ?? [];
   const submitted = (v.status ?? "submitted") === "submitted";
+  const missingDocsCount = submitted ? (v.missing_docs_count ?? 0) : 0;
+  const blockedDocs = missingDocsCount > 0;
+  const canUploadMissing = blockedDocs && (!myTeam || myTeam === "procurement");
   // Permintaan ubah data menunggu keputusan pembacanya sendiri: itu pekerjaan
   // yang harus ditinjau, bukan sekadar detail untuk dilihat.
-  const actionable = submitted || (status === "edit_pending" && canDecide);
+  const actionable = (submitted && (!blockedDocs || canUploadMissing)) || (status === "edit_pending" && canDecide);
 
   return (
     <li>
@@ -1437,7 +1466,17 @@ function VendorCard({
         </div>
 
         {submitted && teams.length > 0 ? (
-          <TeamTrack teams={teams} myTeam={myTeam} />
+          <div className="flex flex-col gap-1">
+            {blockedDocs && (
+              <span
+                title={t("Dokumen wajib belum lengkap diunggah Procurement. Tax dan Treasury belum dapat memverifikasi.")}
+                className="inline-flex w-fit rounded-full bg-warning-100 px-2 py-0.5 text-[10.5px] font-bold text-warning-800"
+              >
+                {tf("Menunggu {n} dokumen wajib", { n: missingDocsCount })}
+              </span>
+            )}
+            <TeamTrack teams={teams} myTeam={myTeam} blockedDocs={blockedDocs} />
+          </div>
         ) : (
           <span
             title={
@@ -1464,7 +1503,7 @@ function VendorCard({
 
         <div className="flex items-center text-[11px]">
           <span className="ml-auto font-bold text-jne-navy">
-            {actionable ? t("Review") : t("Detail")} →
+            {canUploadMissing ? t("Lengkapi Dokumen") : actionable ? t("Review") : t("Detail")} →
           </span>
         </div>
       </div>

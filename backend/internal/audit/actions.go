@@ -28,13 +28,14 @@ var actions = map[string]action{
 	"POST /api/auth/password":        {"auth.staff.change_password", "Ganti password staf"},
 
 	// ---- Supplier ----
-	"POST /api/vendors":                                {"vendor.create", "Buat registrasi"},
-	"POST /api/vendors/:id/documents":                  {"vendor.document.upload", "Unggah dokumen"},
-	"PUT /api/vendor/registrations/:id":                {"vendor.update", "Simpan registrasi"},
-	"POST /api/vendor/registrations/:id/submit":        {"vendor.submit", "Kirim registrasi"},
-	"DELETE /api/vendor/registrations/:id":             {"vendor.draft.delete", "Hapus draf"},
-	"POST /api/vendor/registrations/:id/edit-requests": {"vendor.edit_request.create", "Ajukan ubah data"},
-	"GET /api/vendor/files/:name":                      {"document.view.vendor", "Supplier membuka dokumen"},
+	"POST /api/vendors":                                           {"vendor.create", "Buat registrasi"},
+	"POST /api/vendors/:id/documents":                             {"vendor.document.upload", "Unggah dokumen"},
+	"PUT /api/vendor/registrations/:id":                           {"vendor.update", "Simpan registrasi"},
+	"POST /api/vendor/registrations/:id/submit":                   {"vendor.submit", "Kirim registrasi"},
+	"POST /api/vendor/registrations/:id/documents/:docId/confirm": {"vendor.document.confirm", "Nyatakan berkas lama sesuai"},
+	"DELETE /api/vendor/registrations/:id":                        {"vendor.draft.delete", "Hapus draf"},
+	"POST /api/vendor/registrations/:id/edit-requests":            {"vendor.edit_request.create", "Ajukan ubah data"},
+	"GET /api/vendor/files/:name":                                 {"document.view.vendor", "Supplier membuka dokumen"},
 
 	// ---- Staf ----
 	"POST /api/vendors/:id/review":              {"review.decide", "Keputusan verifikasi"},

@@ -252,6 +252,7 @@ func LoadByID(id int) (*model.Vendor, error) {
 	if err := attachDocuments(index); err != nil {
 		return nil, err
 	}
+	annotateDocDates(&v)
 	return &v, nil
 }
 
@@ -392,6 +393,17 @@ func AttachTeamStatus(vendors []model.Vendor) error {
 		vendors[i].Teams = teams
 	}
 	return nil
+}
+
+// AttachMissingDocsCount menghitung dokumen wajib yang belum berberkas untuk
+// vendor hasil input internal yang masih menunggu verifikasi. Dipanggil HANYA
+// dari endpoint staf.
+func AttachMissingDocsCount(vendors []model.Vendor) {
+	for i := range vendors {
+		if IsInternalCreated(&vendors[i]) && vendors[i].Status == workflow.StatusSubmitted {
+			vendors[i].MissingDocsCount = len(MissingRequiredDocs(&vendors[i]))
+		}
+	}
 }
 
 // OwnerOf mengembalikan pemilik registrasi (nil bila data lama tanpa pemilik).

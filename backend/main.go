@@ -66,6 +66,14 @@ func main() {
 	// begitu backend menyala lagi.
 	mailer.StartWorker()
 
+	// Penolakan lama yang hanya membuka Kode BOQ pada objek pajak tanpa Kode
+	// BOQ (kolomnya tersembunyi) dibuka seluruh barisnya.
+	vendor.RepairHiddenKodeBoqUnlocks()
+
+	// Cabut auto-approve Procurement lama pada vendor input internal yang
+	// dokumen wajibnya belum lengkap diunggah.
+	vendor.RevokeIncompleteInternalProcurement()
+
 	// Registrasi hasil input internal tidak menunggu verifikasi Procurement
 	// (vendor/internalapprove.go). Yang telanjur menunggu sebelum aturan ini
 	// ada dibereskan di sini, dan yang kini sudah selesai di semua tim

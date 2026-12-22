@@ -440,8 +440,8 @@ func DecideCorrectionRequest(c *gin.Context) {
 
 	// Aturan yang sama dengan saat diajukan: data dikunci selama verifikasi
 	// berjalan.
-	if v.Status == workflow.StatusSubmitted {
-		httpx.Conflict(c, "Registrasi ini sedang dalam proses verifikasi. Usulannya bisa disetujui setelah verifikasinya selesai, atau ditolak sekarang.")
+	if msg := CorrectionBlocked(v); msg != "" {
+		httpx.Conflict(c, msg+" Usulan ini bisa disetujui setelah itu, atau ditolak sekarang.")
 		return
 	}
 	inTx := func(tx *sql.Tx) error { return tandai(tx, CorrectionApproved) }

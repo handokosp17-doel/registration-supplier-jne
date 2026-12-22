@@ -329,7 +329,7 @@ console.log("\nKolom turunan & berkas wajib saat perbaikan:");
   cek("panel Berkas wajib karena perubahan ada", /id="berkas-wajib"/.test(page), true);
   cek("tombol kirim ulang menunggu berkas wajib", /pendingReview === 0 && pendingDocs === 0/.test(page), true);
   cek("unggah berkas baru (bukan pengganti) bila dokumennya belum ada",
-      /if \(documentId\) fd\.append\("replace_document_id"/.test(page), true);
+      /if \(s\.documentId\) fd\.append\("replace_document_id"/.test(page), true);
 
   // Temuan uji UAT: tiga cacat yang muncul di skenario ini.
   cek("kode bank boleh ditulis bersama Bank Grup yang terbuka",
@@ -1137,7 +1137,7 @@ console.log("\nTombol tandai sudah sesuai:");
 const sup = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
 const posTombol = sup.indexOf("onConfirm(field.key)");
 const posNilai = sup.indexOf("<FieldValue field={field} />");
-const posLencana = sup.indexOf('{ready ? t("Sudah diperiksa") : t("Belum diperiksa")}');
+const posLencana = sup.indexOf('{ready ? t("Sudah Anda tinjau") : t("Belum Anda tinjau")}');
 
 cek("tombolnya ada", posTombol > 0, true);
 // Berada di baris kepala kartu, sebelum nilai dan kolom isian dirender.
@@ -1361,7 +1361,7 @@ cek("pemilik dokumen baru ikut terkirim", /if \(d\.owner\) owners\[d\.key\] = d\
 // ── Tombol daftar registrasi untuk pemutus permintaan ubah data ───────
 const daftarStaf = fs.readFileSync("app/internal/page.tsx", "utf8");
 cek("permintaan ubah data tampil sebagai Review bagi pemutusnya",
-    (daftarStaf.match(/const actionable = submitted \|\| \(status === "edit_pending" && canDecide\);/g) ?? []).length, 2);
+    (daftarStaf.match(/const actionable = \(submitted && \(!blockedDocs \|\| canUploadMissing\)\) \|\| \(status === "edit_pending" && canDecide\);/g) ?? []).length, 2);
 cek("kalimatnya menyuruh unggah ulang, bukan 'biarkan saja'",
     /juga bila berkasnya sama/.test(sup4) && !/bila tidak berubah, biarkan saja/.test(sup4), true);
 
@@ -2347,7 +2347,7 @@ cek("objek pajak tidak menambah baris referensi",
 
 // Layar menyebutkan apa yang dilakukan dan tidak dilakukan impor ini.
 cek("dokumen disebut diunggah setelah vendornya masuk",
-    /Dokumen diunggah setelah vendornya masuk\./.test(impPage), true);
+    /Dokumen diunggah satu per satu setelah vendornya masuk\./.test(impPage), true);
 cek("sheet Dokumen disebut diabaikan", /tidak perlu diisi — bila\s*\n?\s*ada,\s*\n?\s*diabaikan/.test(impPage), true);
 cek("kelima sheet disebut di layar",
     /Kelima sheetnya dibaca:/.test(impPage), true);
@@ -2740,7 +2740,7 @@ cek("endpoint lama tidak ditinggalkan menganga", /vendors\/:id\/master/.test(rou
 cek("panel data master dicabut",
     fs.existsSync("app/internal/registrations/[id]/MasterDataPanel.tsx"), false);
 cek("semua registrasi memakai panel verifikasi",
-    /<EditRequestsPanel vendorId=\{v\.id\}[\s\S]{0,400}<ReviewPanel data=\{data\}/.test(detailInt), true);
+    /<EditRequestsPanel vendorId=\{v\.id\}[\s\S]{0,1600}<ReviewPanel data=\{data\}/.test(detailInt), true);
 cek("tidak ada lagi percabangan panel menurut asal data",
     /\{v\.imported_by \? \(/.test(detailInt), false);
 cek("lencana bagian terkunci berlaku untuk semua",
@@ -2755,7 +2755,9 @@ cek("kartunya menyembunyikan diri untuk registrasi bersupplier",
 cek("tombol koreksi dipasang di baris field",
     /canFix &&\s*mine &&\s*!fixing &&\s*\(fixKeysOf\(field\.key\)\.length > 0 \|\| isDocumentKey\(field\.key\)\) && \(\s*<StaffFixButton/.test(reviewKoreksi), true);
 cek("izinnya dihitung dari role, bukan dari asal data",
-    /canFix=\{data\.can_correct && data\.vendor\.status !== "submitted"\}/.test(reviewKoreksi), true);
+    /canFix=\{data\.can_correct\}/.test(reviewKoreksi) &&
+    /"can_correct": vendor\.CanCorrect\(role\) && vendor\.CorrectionBlocked\(v\) == ""/.test(
+      fs.readFileSync("../backend/internal/review/handler.go", "utf8")), true);
 // Kotak isiannya melebar penuh di bawah baris, bukan terjepit di kolom kanan —
 // karena itu keadaan bukanya dipegang barisnya, bukan komponennya.
 cek("kotak isiannya dirender di luar kolom kanan",
@@ -2881,7 +2883,7 @@ cek("hanya yang terbuka yang jadi kotak isian",
     /const editing = \(Boolean\(reason\) \|\| proposing \|\| isDraft\) && !collapsed/.test(supFix), true);
 cek("kolom yang tidak dibuka digambar sebagai teks",
     /title=\{t\("Kolom ini tidak termasuk yang perlu diperbaiki"\)\}/.test(supFix), true);
-cek("yang lolos tetap menyandang statusnya", /\{!editing && !selectable && \(/.test(supFix), true);
+cek("yang lolos tetap menyandang statusnya", /\{!editing && !selectable && (\(|!\(isDocument && need && !need\.done\) && \()/.test(supFix), true);
 cek("catatan penolakan verifikator ikut tampil",
     /\{rejected && review\?\.note && \(/.test(supFix) && /\{t\("Catatan verifikator:"\)\}/.test(supFix), true);
 
@@ -4094,7 +4096,7 @@ cek("masa berlaku objek pajak ikut terbawa",
     /ValidToRequired: m\.RequiresValidity/.test(slotDok) && /r\.requires_validity, m\.kode_boq/.test(
       fs.readFileSync("../backend/internal/vendor/store.go", "utf8")), true);
 cek("daftarnya dikirim ke halaman detail",
-    /"required_documents": vendor\.RequiredDocSlots\(v\)/.test(
+    /"required_documents":\s+vendor\.RequiredDocSlots\(v\)/.test(
       fs.readFileSync("../backend/internal/review/handler.go", "utf8")), true);
 cek("kelima nama dokumen didefinisikan", Object.keys(namaDok).sort().join(","), "DocKTP,DocNIB,DocNPWP,DocNonPKP,DocSPPKP");
 cek("namanya ada persis di daftar jenis dokumen formulir",
@@ -4405,9 +4407,9 @@ console.log("\nKode Bukti Potong Pajak / Kode Pajak BOQ:");
   cek("formulir: NIB wajib bertanggal",
       /if \(d\.file && issuedDateRequired\(docType\) && !d\.validFrom\) \{/.test(frmBoq), true);
   cek("jalur unggah lain ikut (DocMetaFields)",
-      /if \(wajib\.terbit && !m\.valid_from\)/.test(fs.readFileSync("components/DocMetaFields.tsx", "utf8")), true);
+      /if \(d\.terbitWajib && !m\.valid_from\)/.test(fs.readFileSync("components/DocMetaFields.tsx", "utf8")), true);
   cek("kartu Dokumen staf ikut",
-      /const terbitWajib = issuedDateRequired\(row\.docType\);/.test(
+      /docMetaError\(meta, row\.docType, t, dariWajib, sampaiWajib\)/.test(
         fs.readFileSync("app/internal/registrations/[id]/StaffDocumentsCard.tsx", "utf8")), true);
 }
 
@@ -4848,7 +4850,7 @@ console.log("\nRole & akses, nilai lama saat dicek ulang, export:");
   cek("kartu NPWP hanya bila isinya benar-benar berganti",
       /strings\.TrimSpace\(x\) != strings\.TrimSpace\(npwpCardValue\(v, k\)\)/.test(dn), true);
   cek("edit internal memeriksa berkas wajib sebelum diajukan/diterapkan",
-      /docs, ok := saveCorrectionSwaps\(c, v, needs, files\)\n\tif !ok \{\n\t\treturn\n\t\}\n\n\tstaf := auth\.Username\(c\)\n\tif CorrectionNeedsApproval/.test(cg), true);
+      /docs, ok := saveCorrectionSwaps\(c, &sesudah, needs, files\)\n\tif !ok \{\n\t\treturn\n\t\}\n\n\tstaf := auth\.Username\(c\)\n\tif CorrectionNeedsApproval/.test(cg), true);
   cek("kurang satu berkas ditolak", /if files\[n\.Key\] == nil \{\n\t\t\tkurang = append/.test(cd), true);
   cek("edit internal juga menuntut dokumen yang BARU menjadi wajib (mis. SPPKP)",
       /New:\s+n\.ReplaceDocID <= 0/.test(cd) && /if d\.DocumentID <= 0 \{\n\t\t\tf, err := insertCorrectionDocument/.test(cg), true);
@@ -4936,8 +4938,8 @@ console.log("\nRole & akses, nilai lama saat dicek ulang, export:");
   cek("pembatalan edit staf mengembalikan nomor & tanggal",
       /"document": \{"file_name", "stored_name", "uploaded_at", "doc_number", "valid_from", "valid_to"\}/.test(und), true);
   // Layar.
-  cek("kotak edit internal mengirim isian per berkas", /form\.append\(`meta\.\$\{n\.key\}`, JSON\.stringify\(metaOf\(n\)\)\)/.test(sff), true);
-  cek("permintaan supplier mengirim isian per berkas", /fd\.append\(`meta\.\$\{key\}`, JSON\.stringify\(metaFor\(key\)\)\)/.test(sup), true);
+  cek("kotak edit internal mengirim isian per berkas", /`meta\.\$\{n\.key\}`,\s*JSON\.stringify\(docMetaForSend\(metaOf\(n\)/.test(sff), true);
+  cek("permintaan supplier mengirim isian per berkas", /fd\.append\(`meta\.\$\{key\}`, JSON\.stringify\(docMetaForSend\(metaFor\(key\)/.test(sup), true);
   cek("ajukan ditahan selama isian berkas belum lengkap", /metaErrors\.length > 0 \|\|/.test(sup), true);
 }
 
@@ -5058,7 +5060,7 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
   }
   cek("nomor dokumen: formulir supplier tidak memakai kewajiban lama per jenis", /required: docNumberRequired\(t\) \};/.test(fb) && !/required: (true|false) \}/.test(fb.slice(fb.indexOf("const DOC_NUMBER_INFO"), fb.indexOf("const docNumberInfo"))), true);
   cek("nomor dokumen: kotak perbaikan/ubah data menuntutnya", /if \(docNumberRequired\(docType\) && !m\.doc_number\.trim\(\)\)/.test(dmf), true);
-  cek("nomor dokumen: kartu Dokumen Vendor internal menuntutnya", /if \(docNumberRequired\(row\.docType\) && !nomor\.trim\(\)\)/.test(sdc), true);
+  cek("nomor dokumen: kartu Dokumen Vendor internal menuntutnya", /docMetaError\(meta, row\.docType, t, dariWajib, sampaiWajib\)/.test(sdc) && /if \(docNumberRequired\(docType\) && !m\.doc_number\.trim\(\)\)/.test(dmf), true);
   cek("nomor dokumen: formulir registrasi (termasuk Dokumen Tambahan)",
       /required: docNumberRequired\(t\) \}/.test(fb) && /if \(docNumberRequired\(nama\) && !od\.number\.trim\(\)\)/.test(fb), true);
 
@@ -5080,8 +5082,8 @@ console.log("\nCatatan UAT 18/11 — template, nomor dokumen, email, tracker:");
       /confirmDisabled=\{missingNote\}/.test(fs.readFileSync("components/RejectReasonDialog.tsx", "utf8")), true);
 
   // Bug nilai kembali ke yang salah
-  cek("ganti dokumen tidak menghapus isian perbaikan", /onDocumentReplaced=\{\(\) => load\(true\)\}/.test(sd) &&
-      /if \(keepEdits !== true\) setEdits\(\{\}\);/.test(sd), true);
+  cek("ganti dokumen tidak menghapus isian perbaikan", /const berkas = await uploadStaged\(\);[\s\S]{0,300}load\(true\);/.test(sd) &&
+      /if \(keepEdits !== true\) \{\s*setEdits\(\{\}\);/.test(sd), true);
   cek("simpan hanya membuang isian yang terkirim", /if \(terkirim\[k\] !== val\) sisa\[k\] = val;/.test(sd), true);
 }
 
@@ -5296,7 +5298,7 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
   cek("seed Kategori Bisnis berisi 9 pilihan Data Model", seed("business_category").trim().split("\n").length, 10);
   cek("Web opsional dengan format URL", /"vendor\.web_url": \{\s*Label: "Web", Input: InputText, MaxLen: 255,\s*pattern: reURL/.test(rg), true);
   cek("formulir: Tipe Supplier → Kategori Bisnis (wajib) → Email Perusahaan → Web",
-      /<Field label=\{t\("Tipe Supplier"\)\} required>[\s\S]{0,800}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,400}<Field label=\{t\("Web"\)\}>/.test(fr), true);
+      /<Field label=\{t\("Tipe Supplier"\)\} required>[\s\S]{0,800}<Field label=\{t\("Kategori Bisnis"\)\} required>[\s\S]{0,800}<Field label=\{t\("Email Perusahaan"\)\} required>[\s\S]{0,1000}<Field label=\{t\("Web"\)\}>/.test(fr), true);
   cek("formulir: Web diperiksa dengan pola yang sama dengan server",
       fr.includes('if (form.web_url.trim() && !WEB_RE.test(form.web_url.trim()))'), true);
   cek("draf lama dipulihkan di atas INITIAL_FORM (kolom baru tidak undefined)",
@@ -5316,6 +5318,170 @@ console.log("\nAlamat konsol staf dibaca saat berjalan, tidak ditanam saat build
       /department, job_title, email, phone, phone2, sort_order\)\n\t+VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\n/.test(ad), true);
   cek("Cabang Bank opsional: tidak diwajibkan saat menambah rekening",
       /"bank": \{[^}]*"bank_branch"/.test(ad), false);
+}
+
+
+// ── Tanggal dokumen: hanya yang berlaku untuk jenisnya (uji 2026-12) ─────
+// Kotak ganti/unggah berkas dulu selalu menampilkan Nomor + Berlaku Dari/Terbit
+// + Berlaku Sampai untuk dokumen apa pun — KTP pun ditanyai masa berlaku.
+// Sekarang tiga bentuk: tanpa tanggal, Tanggal Terbit saja, atau masa berlaku,
+// dengan aturan yang sama di semua tempat unggah.
+{
+  console.log("\nTanggal dokumen mengikuti jenisnya:");
+  const { docDates, EXPIRY_DOC_TYPES } = await import("../lib/documentTypes.ts");
+  const bentuk = (j, dari, sampai) => {
+    const d = docDates(j, dari, sampai);
+    return `${d.mode}${d.terbitWajib ? "+terbit" : ""}${d.dariWajib ? "+dari" : ""}${d.sampaiWajib ? "+sampai" : ""}`;
+  };
+  cek("NPWP tanpa tanggal", bentuk("NPWP"), "none");
+  cek("KTP tanpa tanggal", bentuk("KTP"), "none");
+  cek("buku rekening tanpa tanggal", bentuk("Buku Rekening / Rekening Koran"), "none");
+  cek("NIB: Tanggal Terbit wajib", bentuk("NIB"), "terbit+terbit");
+  cek("Akta: Tanggal Terbit opsional", bentuk("Akta Pendirian"), "terbit");
+  cek("SKB: Dari & Sampai wajib", bentuk("SKB PPh 23 (Legalisir KPP)"), "masa+dari+sampai");
+  cek("SKET: Berlaku Sampai wajib", bentuk("SKET Legalisir KPP"), "masa+sampai");
+  cek("objek pajak bermasa berlaku memunculkan tanggal pada dokumen tanpa tanggal", bentuk("Sertifikat Badan Usaha / Kompetensi Kerja (SBU)", false, true), "masa+sampai");
+  cek("dokumen lain-lain: masa berlaku opsional", bentuk("Sertifikat ISO 9001"), "masa");
+  const goReq = fs.readFileSync("../backend/internal/vendor/requireddocs.go", "utf8");
+  const goExpiry = [...(goReq.match(/var ExpiryDocTypes = \[\]string\{([\s\S]*?)\}/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  cek("daftar dokumen bermasa berlaku frontend = server", JSON.stringify(EXPIRY_DOC_TYPES), JSON.stringify(goExpiry));
+  cek("server menuntut Berlaku Sampai dokumen bermasa berlaku",
+      /if ExpiryRequired\(docType\) && validTo == "" \{/.test(goReq), true);
+  cek("server mengirim aturan tanggal per dokumen tersimpan",
+      /annotateDocDates\(&v\)/.test(fs.readFileSync("../backend/internal/vendor/store.go", "utf8")), true);
+  const dmf2 = fs.readFileSync("components/DocMetaFields.tsx", "utf8");
+  cek("label gabungan 'Berlaku Dari / Terbit' tidak dipakai lagi", /Berlaku Dari \/ Terbit/.test(dmf2), false);
+  cek("tanggal yang disembunyikan tidak ikut terkirim", /export function docMetaForSend\(/.test(dmf2), true);
+  const pemakai = {
+    "supplier: ganti berkas saat perbaikan": ["app/supplier/registrations/[id]/page.tsx", /const kirim = docMetaForSend\(s\.meta, s\.docType, s\.dari, s\.sampai\);/],
+    "supplier: berkas permintaan ubah data": ["app/supplier/registrations/[id]/page.tsx", /docMetaForSend\(metaFor\(key\), i\.jenis, i\.dari, i\.sampai\)/],
+    "internal: berkas wajib edit internal": ["components/StaffFieldFix.tsx", /docMetaForSend\(metaOf\(n\), n\.doc_type \|\| n\.label/],
+    "internal: ganti dokumen edit internal": ["components/StaffFieldFix.tsx", /const kirim = docMetaForSend\(meta, docType, dari, sampai\);/],
+    "internal: kartu Dokumen Vendor": ["app/internal/registrations/[id]/StaffDocumentsCard.tsx", /const kirim = docMetaForSend\(meta, row\.docType, dariWajib, sampaiWajib\);/],
+  };
+  for (const [nama, [berkas, pola]] of Object.entries(pemakai)) cek(nama, pola.test(fs.readFileSync(berkas, "utf8")), true);
+}
+
+// ── Kode BOQ tersembunyi tidak bisa menjadi satu-satunya kolom terbuka ──
+// Verifikator sempat bisa menolak "Kode BOQ" pada objek Pembelian Barang; kolom
+// itu disembunyikan di layar supplier, jadi barisnya terbuka tanpa satu kotak
+// pun untuk diisi (uji 2026-12).
+{
+  console.log("\nKode BOQ tersembunyi:");
+  const rp3 = fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8");
+  cek("panel verifikasi tidak menawarkan Kode BOQ untuk objek tanpa Kode BOQ",
+      /function rejectableColumnsOf\(/.test(rp3) && /rejectableColumnsOf\(field\.key, vendor\)\.map\(/.test(rp3), true);
+  cek("Pilih semua ikut daftar yang sama", /const all = rejectableColumnsOf\(key, data\.vendor\)/.test(rp3), true);
+  cek("server membuka seluruh baris", /keys = withoutHiddenKodeBoq\(v, keys\)/.test(
+      fs.readFileSync("../backend/internal/vendor/dependents.go", "utf8")), true);
+  cek("penolakan lama dibereskan saat startup", /vendor\.RepairHiddenKodeBoqUnlocks\(\)/.test(
+      fs.readFileSync("../backend/main.go", "utf8")), true);
+  const sup5 = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  cek("lencana tinjauan menyebut supplier sendiri", /t\("Sudah Anda tinjau"\) : t\("Belum Anda tinjau"\)/.test(sup5) && !/t\("Sudah diperiksa"\)/.test(sup5), true);
+}
+
+
+// ── Edit internal hanya setelah disetujui semua tim (uji 2026-12, bug 1) ──
+{
+  console.log("\nEdit internal setelah disetujui semua tim:");
+  const be = (f) => fs.readFileSync(`../backend/internal/vendor/${f}`, "utf8");
+  const cor = be("correction.go");
+  cek("aturannya satu fungsi: disetujui & tanpa permintaan ubah data yang menunggu",
+      /func CorrectionBlocked\(v \*model\.Vendor\) string \{/.test(cor) &&
+      /case workflow\.StatusApproved:\n\tcase workflow\.StatusSubmitted:/.test(cor) &&
+      /req, err := OpenEditRequest\(v\.ID\)/.test(cor), true);
+  cek("dipakai saat mengajukan edit data, ganti dokumen, dan saat Head menyetujui",
+      [cor, be("correction_document.go"), be("correction_request.go")].every((x) => /if msg := CorrectionBlocked\(v\); msg != "" \{/.test(x)), true);
+  cek("status lama 'asal bukan submitted' tidak dipakai lagi",
+      /v\.Status == workflow\.StatusSubmitted \{\n\t\thttpx\.Conflict\(c, "Registrasi ini sedang dalam proses verifikasi, jadi datanya/.test(cor), false);
+}
+
+// ── Unggah ulang berkas saat perbaikan (uji 2026-12, bug 2) ──
+{
+  console.log("\nUnggah ulang berkas saat perbaikan:");
+  const be = (f) => fs.readFileSync(`../backend/${f}`, "utf8");
+  const fd = be("internal/vendor/fixdocs.go");
+  const fr = be("internal/vendor/fixdocs_rejected.go");
+  cek("data yang ditolak ikut menuntut berkasnya", /withRejectionNeeds\(v, out, rejected, uploaded, confirmed\)/.test(fd), true);
+  cek("NPWP, Status PKP, rekening, objek pajak dipetakan ke berkasnya",
+      /return \[\]docRef\{\{docType: DocNPWP\}\}/.test(fr) && /key == "vendor\.pkp_status"/.test(fr) &&
+      /case "bank":/.test(fr) && /case "mapping":/.test(fr), true);
+  cek("'berkas lama sudah sesuai' hanya bila sebabnya murni penolakan", /n\.Confirmable = n\.DocumentID != 0/.test(fr) && /if n\.Changed \{\n\t\t\t\/\//.test(fr), true);
+  cek("pernyataannya dicatat di tabel sendiri", /CREATE TABLE IF NOT EXISTS vendor_doc_confirmations/.test(be("internal/database/migrate.go")), true);
+  cek("rute pernyataan terdaftar & beraudit",
+      /g\.POST\("\/vendor\/registrations\/:id\/documents\/:docId\/confirm", vendor\.ConfirmFixDocument\)/.test(be("internal/router/router.go")) &&
+      /"POST \/api\/vendor\/registrations\/:id\/documents\/:docId\/confirm":/.test(be("internal/audit/actions.go")), true);
+  cek("verifikator melihat pernyataannya", /"doc_confirmations": vendor\.DocConfirmations\(v\.ID\)/.test(be("internal/review/handler.go")) &&
+      /Tidak diunggah ulang:/.test(fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8")), true);
+
+  const sp = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  cek("tidak ada lagi tombol 'Ganti Dokumen' terpisah", /t\("Ganti Dokumen"\)/.test(sp) || /function DocumentReplacer\(/.test(sp), false);
+  cek("berkas yang dipilih ikut terkirim saat Simpan", /function StagedDocPicker\(/.test(sp) && /const berkas = await uploadStaged\(\);/.test(sp), true);
+  cek("berkas yang dipilih ikut terkirim saat Kirim Ulang", /await uploadStaged\(\);\n[\s\S]{0,200}\/submit`/.test(sp), true);
+  const simpan = sp.slice(sp.indexOf("const saveFixes = async"), sp.indexOf("const confirmDoc = async"));
+  cek("isian disimpan LEBIH DULU, baru berkasnya (berkas sah bila sesudah perubahan)",
+      simpan.indexOf('method: "PUT"') > 0 && simpan.indexOf('method: "PUT"') < simpan.indexOf("await uploadStaged()"), true);
+  cek("berkas yang sudah dipilih dihitung terpenuhi", /!n\.done && !staged\[stagedKeyOfNeed\(n\)\]/.test(sp), true);
+  cek("tombol 'Berkas lama sudah sesuai' hanya untuk yang boleh", /need\?\.confirmable && !need\.done && !stagedDoc && doc/.test(sp) && /t\("Berkas lama sudah sesuai"\)/.test(sp), true);
+  cek("dokumen ditaruh di bawah datanya (halaman supplier)", /placeDocsUnderData\(data\?\.fields \?\? \[\], data\?\.vendor\.documents \?\? \[\]\)/.test(sp), true);
+  cek("pasangannya dihitung server", /d\.AnchorKey = docAnchor\(v, d\)/.test(be("internal/vendor/requireddocs.go")), true);
+  cek("panel verifikasi tidak ikut diubah urutannya",
+      /placeDocsUnderData/.test(fs.readFileSync("app/internal/registrations/[id]/ReviewPanel.tsx", "utf8")), false);
+}
+
+
+// ── Temuan uji browser 2026-12-22 (alur perbaikan supplier) ──
+{
+  console.log("\nTemuan uji browser 2026-12-22:");
+  const sp = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  const be = (f) => fs.readFileSync(`../backend/internal/${f}`, "utf8");
+  cek("'Tandai sudah sesuai' hanya menyalin kolom yang terbuka",
+      /\.filter\(\(fk\) => Boolean\(terbuka\[fk\]\) \|\| Boolean\(terbuka\[rowKeyOf\(fk\)\]\)\)/.test(sp), true);
+  cek("muat ulang di latar tidak menghapus pesan gagal",
+      /if \(keepEdits !== true\) \{\s*setEdits\(\{\}\);\s*setStaged\(\{\}\);\s*setError\(""\);\s*\}/.test(sp), true);
+  cek("pesan gagal digulir ke layar", /role="alert"[\s\S]{0,40}|scrollIntoView\(\{ behavior: "smooth", block: "center" \}\);\s*\}\s*\}\}\s*role="alert"/.test(sp), true);
+  cek("lencana 'Disetujui' tidak tampil di samping 'Wajib diunggah ulang'",
+      /!editing && !selectable && !\(isDocument && need && !need\.done\)/.test(sp), true);
+  cek("nomor kartu NPWP mengikuti nomor NPWP terbaru",
+      /npwpNow=\{edits\["vendor\.npwp_16"\] \?\? vendor\.npwp_16\}/.test(sp) && /doc_number: numberNow/.test(sp), true);
+  cek("kotak berkas dikosongkan setelah terkirim", /if \(!value && ref\.current\) ref\.current\.value = "";/.test(sp), true);
+  cek("lompat ke baris dokumen tidak tertutup header", /block: "start"/.test(sp) && /scroll-mt-24/.test(sp), true);
+  cek("Kode BOQ kosong sah untuk pembelian barang (edit supplier & tim internal)",
+      /if !emptyKodeBoqAllowed\(tx, vendorID, key, value\) \{/.test(be("vendor/fix.go")) &&
+      /return !KodeBoqApplies\(kategori\)/.test(be("vendor/kodeboq_unlock.go")), true);
+  cek("berkas yang dinyatakan sesuai diperiksa ulang, tidak terkunci",
+      /for key := range DocConfirmations\(v\.ID\) \{/.test(be("vendor/resubmit.go")), true);
+  cek("pernyataan habis setelah tim memutuskan berkasnya",
+      /vendor\.ConsumeDocConfirmations\(tx, id, decidedKeys\(in\.Decisions\)\)/.test(be("review/handler.go")), true);
+}
+
+// ── Uji lanjutan 2026-12-22: Kode BOQ ↔ Surat PKS, hitungan per data, kartu NPWP ──
+{
+  console.log("\nUji lanjutan 2026-12-22:");
+  const sp = fs.readFileSync("app/supplier/registrations/[id]/page.tsx", "utf8");
+  const be = (f) => fs.readFileSync(`../backend/internal/${f}`, "utf8");
+  const rej = be("vendor/fixdocs_rejected.go");
+  cek("Kode BOQ ditolak menuntut Surat PKS / Penawaran Harga objek pajaknya",
+      /p\[2\] == "kode_boq"\) \|\| \(len\(p\) == 2 && KodeBoqApplies\(m\.ObjectCategory\)\) \{\s*out = append\(out, mappingDocRefs\(v, id\)\.\.\.\)/.test(rej), true);
+  cek("berkas objek pajak dicocokkan per id dokumen", /if r\.docID != 0 \{\s*sama = out\[i\]\.DocumentID == r\.docID/.test(rej), true);
+  cek("Kode BOQ diubah → Surat PKS wajib diunggah (tanpa 'sudah sesuai')",
+      /p\[2\] == "kode_boq"[\s\S]*?mappingDocRefs\(v, id\)[\s\S]*?Changed: true/.test(be("vendor/fixdocs.go")), true);
+  cek("server menolak kartu NPWP yang nomornya beda", /func NpwpCardMismatch\(/.test(be("vendor/docmeta.go")), true);
+  cek("docMeta.check memeriksa kartu NPWP", /NpwpCardMismatch\(v, v\.Npwp16, docType, m\.Number\)/.test(be("vendor/docmeta.go")), true);
+  cek("unggahan dokumen supplier memeriksa kartu NPWP", /checkNpwpCardOf\(vendorID, docType, docNumber\)/.test(be("vendor/document.go")), true);
+  cek("unggahan Dokumen Vendor (staf) memeriksa kartu NPWP", /checkNpwpCardOf\(vendorID, docType, docNumber\)/.test(be("vendor/staffdoc.go")), true);
+  cek("edit tim internal membandingkan kartu NPWP dengan NPWP sesudah edit",
+      /sesudah\.Npwp16 = x[\s\S]*?saveCorrectionSwaps\(c, &sesudah, needs, files\)/.test(be("vendor/correction.go")), true);
+  cek("permintaan ubah data membandingkan kartu NPWP dengan NPWP yang diajukan",
+      /vv\.Npwp16 = x[\s\S]*?meta\.check\(&vv, jenis, false\)/.test(be("vendor/editrequest.go")), true);
+  cek("browser memeriksa kartu NPWP sebelum mengirim", /s\.docType === "NPWP" && !npwpCocok\(/.test(sp), true);
+  cek("perubahan belum disimpan dihitung per data",
+      /new Set\(Object\.keys\(edits\)\.map\(\(k\) => reviewKeyOfFix\(k\) \|\| k\)\)\.size \+ Object\.keys\(staged\)\.length/.test(sp), true);
+  cek("data belum diperiksa dihitung per data", /\.filter\(\(k\) => !isReady\(k\)\)\s*\.map\(\(k\) => reviewKeyOfFix\(k\) \|\| k\),?\s*\)\.size/.test(sp), true);
+  cek("pesan simpan server dihitung per data", /savedMessage\(len\(perData\), len\(pending\)\)/.test(be("vendor/registration.go")), true);
+  cek("bilah bawah menyebut semua sisa sekaligus", /\.filter\(Boolean\)\s*\.join\(" · "\) \|\| t\("Semua data sudah diperiksa"\)/.test(sp), true);
+  cek("pesan simpanan lama dikosongkan saat Simpan", /setError\(""\);[\s\S]{0,200}?setNotice\(""\);\s*\/\/ Yang dikirim dicatat/.test(sp), true);
+  cek("halaman perbaikan memperingatkan sebelum ditinggalkan", /useLeaveGuard\(belumTerkirim\)/.test(sp) && /Object\.keys\(staged\)\.length > 0/.test(sp), true);
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

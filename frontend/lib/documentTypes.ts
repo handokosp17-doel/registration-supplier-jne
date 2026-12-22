@@ -125,3 +125,73 @@ export function docNumberRequired(docType: string): boolean {
   if (docType.trim().toLowerCase() === "npwp") return true;
   return !isProcurementDoc(docType);
 }
+
+/**
+ * Dokumen yang SELALU bermasa berlaku: Berlaku Sampai wajib begitu berkasnya
+ * diunggah, Berlaku Dari opsional. Cerminan ExpiryDocTypes di server
+ * (vendor/requireddocs.go) dan DOCS_NEED_EXPIRY di formulir registrasi.
+ */
+export const EXPIRY_DOC_TYPES = [
+  "SKET Legalisir KPP",
+  "Form DGT",
+  "Surat Keterangan Domisili (SKD) / Certificate of Residence (COR)",
+];
+
+/**
+ * Dokumen yang hanya punya Tanggal Terbit (disimpan di valid_from), tanpa masa
+ * berlaku. Cerminan IssuedDateOnly di server dan DOCS_ISSUED_DATE_ONLY di
+ * formulir registrasi, ditambah Surat PKS / Surat Penawaran Harga.
+ */
+export const ISSUED_DATE_ONLY_DOC_TYPES = [
+  "NIB",
+  "Akta Pendirian",
+  "Surat Keterangan Non PKP",
+  "Surat Pengukuhan PKP (SPPKP)",
+  "Surat PKS",
+  "Surat Penawaran Harga",
+];
+
+/**
+ * Dokumen yang tidak ditanyai tanggal sama sekali — formulir registrasi pun
+ * tidak menanyakannya. Objek pajak yang mewajibkan masa berlaku tetap
+ * memunculkan kolomnya (lihat docDates).
+ */
+export const NO_DATE_DOC_TYPES = [
+  "NPWP",
+  "KTP",
+  "Sertifikat Badan Usaha / Kompetensi Kerja (SBU)",
+  "Bukti Setor PPh 0,5%",
+  "Surat Pernyataan Software License",
+  ...BANK_DOC_TYPES,
+];
+
+/**
+ * Tanggal apa saja yang ditanyakan untuk satu dokumen, dan mana yang wajib.
+ *
+ *   "none"   tanpa tanggal (NPWP, KTP, buku rekening, …)
+ *   "terbit" satu Tanggal Terbit (NIB, Akta, SPPKP, …)
+ *   "masa"   Berlaku Dari + Berlaku Sampai (SKB, SKET, dokumen objek pajak
+ *            bermasa berlaku, dan dokumen lain-lain yang namanya diketik
+ *            sendiri — keduanya opsional untuk yang terakhir)
+ *
+ * fromRequired / toRequired = tuntutan dari data vendornya (server), mis. objek
+ * pajak yang mensyaratkan masa berlaku. Tuntutan itu selalu menang: dokumen
+ * yang biasanya tanpa tanggal tetap ditanyai bila objek pajaknya mewajibkan.
+ */
+export function docDates(
+  docType: string,
+  fromRequired?: boolean,
+  toRequired?: boolean,
+): { mode: "none" | "terbit" | "masa"; terbitWajib: boolean; dariWajib: boolean; sampaiWajib: boolean } {
+  const t = docType.trim();
+  const skb = Boolean(fromRequired) || validFromRequired(t);
+  if (skb) return { mode: "masa", terbitWajib: false, dariWajib: true, sampaiWajib: true };
+  if (toRequired || EXPIRY_DOC_TYPES.includes(t)) {
+    return { mode: "masa", terbitWajib: false, dariWajib: false, sampaiWajib: true };
+  }
+  if (ISSUED_DATE_ONLY_DOC_TYPES.includes(t)) {
+    return { mode: "terbit", terbitWajib: issuedDateRequired(t), dariWajib: false, sampaiWajib: false };
+  }
+  if (NO_DATE_DOC_TYPES.includes(t)) return { mode: "none", terbitWajib: false, dariWajib: false, sampaiWajib: false };
+  return { mode: "masa", terbitWajib: false, dariWajib: false, sampaiWajib: false };
+}

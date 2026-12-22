@@ -109,6 +109,18 @@ func resetReview(v *model.Vendor, autoInternal bool) (out reviewReset, err error
 	}
 	cleared, _ := res.RowsAffected()
 
+	// 1b. Berkas yang dinyatakan supplier "sudah sesuai" tanpa diunggah ulang
+	//     diperiksa ULANG, bukan dibawa terkunci: verifikator harus tetap bisa
+	//     menolaknya bila tidak setuju (uji 2026-12-22). Persetujuan lamanya
+	//     dibuang, sama seperti berkas yang diganti.
+	for key := range DocConfirmations(v.ID) {
+		if _, err = database.DB.Exec(
+			`DELETE FROM vendor_field_reviews WHERE vendor_id = $1 AND field_key = $2`,
+			v.ID, key); err != nil {
+			return out, err
+		}
+	}
+
 	// Persetujuan yang tersisa adalah atas data yang tidak disentuh: terkunci.
 	if err = lockCarriedApprovals(v.ID); err != nil {
 		return out, err

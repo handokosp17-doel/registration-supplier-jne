@@ -52,10 +52,9 @@ func CorrectDocument(c *gin.Context) {
 		httpx.NotFound(c, "Registrasi tidak ditemukan")
 		return
 	}
-	// Alasannya sama dengan Correct: berkas yang berganti di tengah pemeriksaan
-	// membuat tim yang sedang mencentang menilai sesuatu yang sudah tidak ada.
-	if v.Status == workflow.StatusSubmitted {
-		httpx.Conflict(c, "Registrasi ini sedang dalam proses verifikasi, jadi dokumennya tidak bisa diedit sekarang.")
+	// Aturannya sama dengan Correct (lihat CorrectionBlocked).
+	if msg := CorrectionBlocked(v); msg != "" {
+		httpx.Conflict(c, msg)
 		return
 	}
 

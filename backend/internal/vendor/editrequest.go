@@ -592,7 +592,13 @@ func collectProposals(c *gin.Context, v *model.Vendor, in model.EditRequestInput
 					meta = &docMeta{}
 				}
 				if meta != nil {
-					if err := meta.check(v, jenis, false); err != nil {
+					// Kartu NPWP dibandingkan dengan NPWP yang DIAJUKAN bila
+					// nomornya ikut diubah dalam permintaan ini.
+					vv := *v
+					if x, ada := sent["vendor.npwp_16"]; ada {
+						vv.Npwp16 = x
+					}
+					if err := meta.check(&vv, jenis, false); err != nil {
 						return nil, err
 					}
 				}

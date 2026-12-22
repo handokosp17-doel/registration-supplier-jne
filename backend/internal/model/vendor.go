@@ -197,6 +197,17 @@ type VendorDocument struct {
 	// membuktikan satu rekening tertentu, bukan vendornya secara umum.
 	BankAccountID *int   `json:"bank_account_id"`
 	BankLabel     string `json:"bank_label"` // denormalisasi untuk tampilan
+
+	// Aturan tanggal dokumen ini menurut data vendornya SEKARANG (objek pajak
+	// bisa mewajibkan masa berlaku), dihitung saat dimuat — bukan disimpan.
+	// Layar ganti berkas memakainya supaya kolom tanggal yang wajib tampil
+	// dan bertanda wajib, bukan baru ketahuan saat server menolak.
+	ValidFromRequired bool `json:"valid_from_required,omitempty"`
+	ValidToRequired   bool `json:"valid_to_required,omitempty"`
+	// AnchorKey = key data yang dibuktikan dokumen ini (vendor.npwp_address,
+	// vendor.pkp_status, mapping.<id>, bank.<id>), "" bila berdiri sendiri.
+	// Halaman perbaikan supplier menaruh dokumennya tepat di bawah data itu.
+	AnchorKey string `json:"anchor_key,omitempty"`
 }
 
 // Vendor = satu registrasi supplier beserta seluruh data turunannya.
@@ -312,6 +323,12 @@ type Vendor struct {
 	// EditRequestStatus (yang dari supplier) supaya dashboard bisa menyaring
 	// keduanya sendiri-sendiri. Hanya diisi di endpoint staf.
 	InternalEditPending bool `json:"internal_edit_pending,omitempty"`
+
+	// MissingDocsCount = jumlah dokumen wajib yang belum diunggah untuk vendor
+	// hasil input internal yang masih berstatus submitted. Selama > 0,
+	// Procurement belum selesai dan Tax/Treasury belum dapat memverifikasi.
+	// Hanya diisi di endpoint staf.
+	MissingDocsCount int `json:"missing_docs_count,omitempty"`
 
 	CreatedAt string    `json:"created_at"`
 	Contacts  []Contact `json:"contacts"`

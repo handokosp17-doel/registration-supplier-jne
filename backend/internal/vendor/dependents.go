@@ -132,6 +132,9 @@ func directDependents(v *model.Vendor, key string) []string {
 // UnlockForRejection membuka field yang ditolak beserta kolom yang bergantung
 // padanya. Dipanggil saat hasil verifikasi menolak registrasi.
 func UnlockForRejection(db execer, v *model.Vendor, keys []string) ([]string, error) {
+	// Kode BOQ pada objek pajak tanpa Kode BOQ tidak pernah tampil di layar
+	// supplier — yang dibuka seluruh barisnya (lihat kodeboq_unlock.go).
+	keys = withoutHiddenKodeBoq(v, keys)
 	opened, err := Unlock(db, v.ID, keys, UnlockRejected, nil)
 	if err != nil {
 		return nil, err
