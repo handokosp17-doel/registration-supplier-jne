@@ -417,6 +417,7 @@ func List(c *gin.Context) {
 		httpx.Internal(c, "vendor.List/teams", err)
 		return
 	}
+	AttachMissingDocsCount(vendors)
 	if err := AttachEditRequestStatus(vendors); err != nil {
 		httpx.Internal(c, "vendor.List/editRequests", err)
 		return
@@ -455,6 +456,11 @@ func List(c *gin.Context) {
 // berstatus submitted dan bagian tim itu belum diselesaikan.
 func waitingForTeam(v model.Vendor, role string) bool {
 	if v.Status != workflow.StatusSubmitted {
+		return false
+	}
+	// Selama dokumen wajib vendor input internal belum lengkap diunggah
+	// Procurement, registrasi belum masuk antrean Tax maupun Treasury.
+	if v.MissingDocsCount > 0 && role != RoleProcurement {
 		return false
 	}
 	for _, t := range v.Teams {

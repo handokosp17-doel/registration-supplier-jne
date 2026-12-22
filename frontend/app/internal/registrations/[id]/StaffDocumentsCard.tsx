@@ -115,8 +115,11 @@ export default function StaffDocumentsCard({
 
   return (
     <section
+      id="dokumen-vendor"
       className={
-        embedded ? "" : "mb-5 rounded-2xl border border-info-200 bg-white p-4 shadow-sm sm:p-5"
+        embedded
+          ? "scroll-mt-24"
+          : "mb-5 scroll-mt-24 rounded-2xl border border-info-200 bg-white p-4 shadow-sm sm:p-5"
       }
     >
       {!embedded && (
@@ -137,7 +140,10 @@ export default function StaffDocumentsCard({
 
       {note && <p className="mt-3 text-xs font-semibold text-success-700">{note}</p>}
       {kurang > 0 && (
-        <p className="mt-3 text-xs font-semibold text-warning-700">{kurang} dokumen wajib belum diunggah.</p>
+        <p className="mt-3 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-xs font-semibold text-warning-800">
+          {kurang} dokumen wajib belum diunggah. Tim Tax dan Treasury baru dapat melakukan verifikasi setelah seluruh
+          dokumen wajib lengkap.
+        </p>
       )}
 
       <div className="mt-4 flex flex-col gap-2">

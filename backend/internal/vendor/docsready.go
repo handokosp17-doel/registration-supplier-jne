@@ -93,6 +93,12 @@ func NotifyDocsReady(vendorID int) {
 	if len(MissingRequiredDocs(v)) > 0 {
 		return
 	}
+	// Begitu dokumen wajib terakhir diunggah Procurement, bagian Procurement
+	// baru disetujui otomatis (kecuali saat verifikasi ulang permintaan ubah
+	// data) sehingga Tax & Treasury dapat mulai memverifikasi.
+	if !InEditReverify(v) {
+		AutoApproveInternal(v)
+	}
 	res, err := database.DB.Exec(`UPDATE vendors SET docs_ready_notified_at = now()
 		WHERE id = $1 AND docs_ready_notified_at IS NULL`, vendorID)
 	if err != nil {

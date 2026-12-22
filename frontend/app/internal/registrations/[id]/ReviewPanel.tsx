@@ -126,7 +126,13 @@ export default function ReviewPanel({
   const blocked = missingNote || missingColumns;
   const warningCount = reviewableFields.filter((f) => f.warning_level === "danger").length;
 
-  const editable = data.can_review;
+  const docsPending = Boolean(data.docs_pending_upload);
+  const missingDocs = data.missing_required_documents ?? [];
+  const missingDocLabels = missingDocs.map((s) =>
+    s.bank_label ? `${s.doc_type} (${s.bank_label})` : s.doc_type
+  );
+  const canUploadDocs = (data.my_permissions ?? []).includes("internal_create");
+  const editable = data.can_review && !docsPending;
 
   // Pengingat keluar halaman (UAT 2026-11-26): masih ada centang yang belum
   // disimpan, atau langkah 2 permintaan ubah data belum diselesaikan.
@@ -274,6 +280,31 @@ export default function ReviewPanel({
         {data.role_count > 1 && <ProgressBoard progress={data.progress} myRole={data.my_team || data.my_role} />}
 
         <StatusBanner data={data} />
+
+        {docsPending && (
+          <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-900">
+            <p className="font-bold">
+              Menunggu kelengkapan dokumen wajib oleh Procurement ({missingDocs.length} belum diunggah).
+            </p>
+            <p className="mt-1">
+              Tim Tax dan Treasury belum dapat menyetujui, menolak, atau menyelesaikan verifikasi sebelum seluruh
+              dokumen wajib diunggah satu per satu untuk vendor ini.
+            </p>
+            {missingDocLabels.length > 0 && (
+              <p className="mt-1.5">
+                Belum diunggah: <span className="font-semibold">{missingDocLabels.join(", ")}</span>.
+              </p>
+            )}
+            {canUploadDocs && (
+              <a
+                href="#dokumen-vendor"
+                className="mt-2 inline-flex items-center gap-1 rounded-lg bg-jne-navy px-3 py-1.5 text-xs font-semibold text-white transition-all hover:opacity-90"
+              >
+                Lengkapi dokumen sekarang ↑
+              </a>
+            )}
+          </div>
+        )}
 
         {step2Pending && (
           <div className="mb-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-900">

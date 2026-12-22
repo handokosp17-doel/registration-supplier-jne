@@ -22,6 +22,10 @@ export interface ReviewResponse {
   vendor: Vendor;
   /** Dokumen wajib menurut isian vendornya — dipakai kartu Dokumen Vendor. */
   required_documents?: RequiredDocSlot[];
+  /** Dokumen wajib yang belum diunggah untuk vendor input internal. */
+  missing_required_documents?: RequiredDocSlot[];
+  /** true bila vendor input internal masih menunggu dokumen wajib dari Procurement. */
+  docs_pending_upload?: boolean;
   /** Seluruh field registrasi — termasuk yang bukan bagian role ini, sebagai konteks. */
   fields: FieldRef[];
   reviews: FieldReview[];
